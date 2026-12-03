@@ -21,7 +21,7 @@ jobs:
             build-essential libvulkan-dev glslang-tools pkg-config \
             libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev \
             libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols \
-            libdecor-0-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev \
+            libdecor-0-dev libxss-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev \
             libgbm-dev libudev-dev libasound2-dev libpulse-dev \
             libpipewire-0.3-dev libfontconfig1-dev libfreetype6-dev
       - name: Configure
@@ -43,7 +43,7 @@ jobs:
             clang libvulkan-dev glslang-tools pkg-config \
             libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev \
             libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols \
-            libdecor-0-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev \
+            libdecor-0-dev libxss-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev \
             libgbm-dev libudev-dev libasound2-dev libpulse-dev \
             libpipewire-0.3-dev libfontconfig1-dev libfreetype6-dev
       - name: Configure
