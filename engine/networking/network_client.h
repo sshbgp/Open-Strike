@@ -114,6 +114,9 @@ class NetworkClient {
     [[nodiscard]] const BombSnapshot& bomb() const {
         return bomb_;
     }
+    [[nodiscard]] const std::vector<PlayerSnapshot>& latest_players() const {
+        return latest_players_;
+    }
     [[nodiscard]] uint8_t weapon_slot() const {
         return weapon_slot_;
     }
@@ -161,6 +164,7 @@ class NetworkClient {
     int16_t score_counter_terrorists_ = 0;
     float phase_time_left_ = 0.0f;
     BombSnapshot bomb_;
+    std::vector<PlayerSnapshot> latest_players_;
     uint8_t weapon_slot_ = 0;
     uint16_t ammo_ = 0;
     uint16_t reserve_ = 0;

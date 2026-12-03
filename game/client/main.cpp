@@ -99,6 +99,18 @@ void append_effect_quad(RenderMesh& mesh, const Vec3& center, const Vec3& right,
     mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
 }
 
+void append_effect_box(RenderMesh& mesh, const Vec3& center, const Vec3& half, const Vec3& color) {
+    const Vec3 x{half.x, 0.0f, 0.0f};
+    const Vec3 y{0.0f, half.y, 0.0f};
+    const Vec3 z{0.0f, 0.0f, half.z};
+    append_effect_quad(mesh, center + z, x, y, color, 1.0f);
+    append_effect_quad(mesh, center - z, x, -y, color, 1.0f);
+    append_effect_quad(mesh, center + x, -y, z, color, 1.0f);
+    append_effect_quad(mesh, center - x, y, z, color, 1.0f);
+    append_effect_quad(mesh, center + y, x, z, color, 1.0f);
+    append_effect_quad(mesh, center - y, -x, z, color, 1.0f);
+}
+
 void append_tracer(RenderMesh& mesh, const Tracer& tracer, const Vec3& camera_forward,
                    const Vec3& camera_right, const Vec3& camera_up) {
     const Vec3 direction = normalized(tracer.end - tracer.start);
@@ -1096,6 +1108,26 @@ int main(int argc, char** argv) {
                 std::clamp(particle.life / std::max(particle.max_life, 0.001f), 0.0f, 1.0f);
             append_effect_quad(effect_mesh, particle.position, camera_right, camera_up,
                                particle.color * fade, particle.size * (0.5f + fade * 0.5f));
+        }
+        if (network && network->clock_synced()) {
+            const double render_time = network->estimated_server_time(now);
+            for (const net::PlayerSnapshot& player : network->latest_players()) {
+                if (player.player_id == network->player_id() || !player.alive) {
+                    continue;
+                }
+                const net::InterpolatedPlayer interpolated =
+                    network->interpolator().interpolate_player(player.player_id, render_time);
+                if (!interpolated.valid) {
+                    continue;
+                }
+                const Vec3 color = player.team == 1   ? Vec3{0.95f, 0.55f, 0.15f}
+                                   : player.team == 2 ? Vec3{0.20f, 0.55f, 1.0f}
+                                                      : Vec3{0.7f, 0.7f, 0.7f};
+                const float half_height = 36.0f - interpolated.ducking * 9.0f;
+                append_effect_box(effect_mesh,
+                                  interpolated.position + Vec3{0.0f, 0.0f, half_height},
+                                  Vec3{16.0f, 16.0f, half_height}, color);
+            }
         }
         renderer.set_effect_mesh(effect_mesh);
 

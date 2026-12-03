@@ -197,6 +197,7 @@ void NetworkClient::receive(double now) {
         }
         predictor_.apply_snapshot(snapshot);
         interpolator_.add_snapshot(snapshot);
+        latest_players_ = snapshot.players;
         ++snapshots_received_;
 
         round_phase_ = snapshot.round_phase;
