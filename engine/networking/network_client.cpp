@@ -23,6 +23,7 @@ bool NetworkClient::open(std::string& error) {
 
     ClientHello hello;
     hello.client_nonce = 1;
+    hello.name = player_name_;
     if (!socket_.send_to(server_, serialize_client_hello(hello), error)) {
         return false;
     }
@@ -39,6 +40,7 @@ InputCommand NetworkClient::send_input(const MovementInput& input, float yaw_deg
     if (!welcome_received_ && now - last_hello_time_ >= 0.25) {
         ClientHello hello;
         hello.client_nonce = 1;
+        hello.name = player_name_;
         std::string hello_error;
         if (socket_.send_to(server_, serialize_client_hello(hello), hello_error)) {
             last_hello_time_ = now;

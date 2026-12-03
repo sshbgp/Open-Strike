@@ -3,6 +3,7 @@
 #include "engine/core/math.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace ose::game {
@@ -68,11 +69,14 @@ struct MatchConfig {
 
 struct MatchPlayer {
     uint32_t id = 0;
+    std::string name;
     Team team = Team::none;
     bool alive = true;
     int money = 0;
     int loss_streak = 0;
     bool has_bomb = false;
+    uint16_t kills = 0;
+    uint16_t deaths = 0;
 };
 
 struct BombState {
@@ -89,7 +93,7 @@ class Match {
   public:
     explicit Match(MatchConfig config = {});
 
-    void add_player(uint32_t player_id, Team team);
+    void add_player(uint32_t player_id, Team team, std::string name = {});
     void remove_player(uint32_t player_id);
     [[nodiscard]] MatchPlayer* find_player(uint32_t player_id);
     [[nodiscard]] const MatchPlayer* find_player(uint32_t player_id) const;

@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ose::net {
@@ -52,6 +53,9 @@ class NetworkClient {
     }
     [[nodiscard]] const Endpoint& server() const {
         return server_;
+    }
+    void set_player_name(std::string name) {
+        player_name_ = std::move(name);
     }
     [[nodiscard]] const std::string& last_error() const {
         return last_error_;
@@ -139,6 +143,7 @@ class NetworkClient {
   private:
     UdpSocket socket_;
     Endpoint server_;
+    std::string player_name_ = "Player";
     PredictingClient predictor_;
     SnapshotInterpolator interpolator_;
     uint64_t snapshots_received_ = 0;

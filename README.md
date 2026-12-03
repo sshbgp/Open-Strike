@@ -49,6 +49,7 @@ tree, checksums). It is not a Valve/Source BSP file.
 - `docs/ASSET_AUDIT.md`
 - `docs/MOVEMENT.md`
 - `docs/CHARACTER_RENDERING.md`
+- `docs/UI.md`
 - `THIRD_PARTY_ASSETS.md`
 - `docs/BSP_FORMAT.md`
 - `docs/CONTENT_WORKFLOW.txt`

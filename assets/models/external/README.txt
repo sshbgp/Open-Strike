@@ -1,7 +1,8 @@
 # External CC0 weapon assets
 
-These files are attached to the generated arm rig by
-`tools/blender/create_viewmodel.py` to produce `vm_m9.glb` and `vm_ak47.glb`.
+These CC0 weapon meshes are loaded at runtime as third-person world weapons and as
+the current first-person weapon mesh. The previous generated fake arm/knife viewmodels
+were removed.
 
 | File | Source | License |
 |---|---|---|

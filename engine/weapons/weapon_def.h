@@ -72,7 +72,7 @@ struct WeaponDef {
     float penetration_power = 1.0f;
 
     // Presentation metadata edited by Wrench. Gameplay does not depend on these.
-    std::string viewmodel = "assets/models/vm_m9.glb";
+    std::string viewmodel = "assets/models/external/ak47_quaternius_cc0.glb";
     std::string skin_name = "Default";
     std::string skin_texture;
 };

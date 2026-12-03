@@ -118,6 +118,7 @@ ClientSession* GameServer::find_or_create_session(const net::Endpoint& endpoint,
 
     ClientSession created;
     created.player_id = next_player_id_++;
+    created.name = "Player " + std::to_string(created.player_id);
     created.endpoint = endpoint;
     created.last_seen = now;
     created.team = choose_team();
@@ -132,7 +133,7 @@ ClientSession* GameServer::find_or_create_session(const net::Endpoint& endpoint,
     created.armor = 0.0f;
     created.alive = true;
 
-    match_.add_player(created.player_id, created.team);
+    match_.add_player(created.player_id, created.team, created.name);
     if (match_.phase() == game::RoundPhase::warmup) {
         match_.start();
         last_round_number_ = match_.round_number();
@@ -181,6 +182,12 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
         ClientSession* session = find_or_create_session(from, now);
         if (session == nullptr || !packet_allowed(*session)) {
             return {};
+        }
+        if (!hello.name.empty()) {
+            session->name = hello.name.substr(0, 32);
+            if (game::MatchPlayer* player = match_.find_player(session->player_id)) {
+                player->name = session->name;
+            }
         }
         net::ServerWelcome welcome;
         welcome.player_id = session->player_id;
@@ -552,6 +559,7 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
         }
         if (!target->alive) {
             target->died_last_round = true;
+            target->last_killer_id = shooter.player_id;
             match_.on_player_killed(shooter.player_id, target->player_id);
         }
         log::info("player {} hit player {} {} for {:.1f} (hp {:.0f}, rewind {})", shooter.player_id,
@@ -590,6 +598,7 @@ void GameServer::respawn_session(ClientSession& session) {
     }
     session.alive = true;
     session.died_last_round = false;
+    session.last_killer_id = 0;
 }
 
 void GameServer::respawn_all() {
@@ -736,7 +745,8 @@ net::WorldSnapshot GameServer::build_snapshot() const {
         player.jump_held = session.state.jump_held;
         player.team = static_cast<uint8_t>(session.team);
         player.alive = session.alive;
-        if (const game::MatchPlayer* match_player = match_.find_player(session.player_id)) {
+        const game::MatchPlayer* match_player = match_.find_player(session.player_id);
+        if (match_player != nullptr) {
             player.money = match_player->money;
         }
         const WeaponState& weapon_state = active_weapon_state(session);
@@ -746,6 +756,14 @@ net::WorldSnapshot GameServer::build_snapshot() const {
         player.reloading = weapon_state.reloading;
         player.last_processed_command = session.last_processed_command;
         player.yaw_degrees = session.last_yaw_degrees;
+        player.name = session.name;
+        player.kills = match_player != nullptr ? match_player->kills : 0;
+        player.deaths = match_player != nullptr ? match_player->deaths : 0;
+        player.ping_ms =
+            session.has_rtt
+                ? static_cast<uint16_t>(std::clamp(session.rtt_seconds * 1000.0, 0.0, 65535.0))
+                : 0;
+        player.last_killer_id = session.last_killer_id;
         snapshot.players.push_back(player);
     }
     return snapshot;

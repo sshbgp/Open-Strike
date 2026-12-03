@@ -9,16 +9,15 @@ under `assets/models/`.
 - Bone chain: `camera_root` -> `arms_root` -> upper arms -> forearms -> hands.
 - Socket bone: `weapon_socket` (right hand or configured hand).
 - Separate meshes:
-  - `vm_arms` (shared arms/gloves)
-  - `vm_knife`, `vm_rifle` (weapon meshes; attach to socket)
-- Actions: `idle`, `walk`, `run`, `draw`, `fire`, `reload`, `inspect`,
-  `knife_slash`, `knife_stab`.
+  - `fp_arms` (shared arms/gloves)
+  - `w_rifle`, `w_pistol` (third-person weapon meshes attached to sockets)
+- Actions: `idle`, `walk`, `run`, `draw`, `fire`, `reload`, `inspect`.
 - No root motion; viewmodel stays camera-space.
 
 ## Export
 
 Use `tools/blender/export_viewmodel.py` from Blender's Scripting tab with the
-armature and skinned meshes selected. Output goes to `assets/models/vm_<name>.glb`.
+armature and skinned meshes selected. Output goes to `assets/models/fp_<name>.glb`.
 
 ## Scale
 

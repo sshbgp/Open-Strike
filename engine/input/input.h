@@ -23,6 +23,7 @@ enum class InputAction : int {
     buy,
     buy_rifle,
     buy_armor,
+    scoreboard,
     console,
     count,
 };
@@ -49,13 +50,14 @@ struct InputFrame {
     ButtonState jump;
     ButtonState crouch;
     ButtonState walk;
-    ButtonState fire;      // primary mouse button
-    ButtonState reload;    // R
-    ButtonState use;       // E (plant/defuse)
-    ButtonState buy;       // B (toggle buy menu)
-    ButtonState buy_rifle; // 1
-    ButtonState buy_armor; // 2
-    ButtonState console;   // ~ / grave
+    ButtonState fire;       // primary mouse button
+    ButtonState reload;     // R
+    ButtonState use;        // E (plant/defuse)
+    ButtonState buy;        // B (toggle buy menu)
+    ButtonState buy_rifle;  // 1
+    ButtonState buy_armor;  // 2
+    ButtonState scoreboard; // Tab
+    ButtonState console;    // ~ / grave
 
     bool quit = false;
 

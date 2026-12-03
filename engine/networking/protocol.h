@@ -7,13 +7,14 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
 namespace ose::net {
 
 inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
-inline constexpr uint8_t kProtocolVersion = 3;
+inline constexpr uint8_t kProtocolVersion = 4;
 inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
 
 enum class PacketType : uint8_t {
@@ -33,6 +34,7 @@ enum class PacketType : uint8_t {
 
 struct ClientHello {
     uint32_t client_nonce = 0;
+    std::string name = "Player";
 };
 
 struct ServerWelcome {
@@ -100,6 +102,7 @@ struct InputCommand {
 
 struct PlayerSnapshot {
     uint32_t player_id = 0;
+    std::string name = "Player";
     Vec3 position{};
     Vec3 velocity{};
     float health = 100.0f;
@@ -116,6 +119,10 @@ struct PlayerSnapshot {
     bool reloading = false;
     uint32_t last_processed_command = 0;
     float yaw_degrees = 0.0f;
+    uint16_t kills = 0;
+    uint16_t deaths = 0;
+    uint16_t ping_ms = 0;
+    uint32_t last_killer_id = 0;
 };
 
 struct WorldSnapshot {
@@ -165,6 +172,11 @@ class ByteWriter {
     }
     void boolean(bool value) {
         u8(value ? 1 : 0);
+    }
+    void string(const std::string& value) {
+        const std::size_t size = std::min<std::size_t>(value.size(), 255);
+        u8(static_cast<uint8_t>(size));
+        data_.insert(data_.end(), value.begin(), value.begin() + static_cast<std::ptrdiff_t>(size));
     }
 
     [[nodiscard]] const std::vector<uint8_t>& data() const {
@@ -246,6 +258,16 @@ class ByteReader {
             return false;
         }
         value = byte != 0;
+        return true;
+    }
+    bool string(std::string& value, std::size_t max_size = 255) {
+        uint8_t size = 0;
+        if (!u8(size) || size > max_size || offset_ + size > data_.size()) {
+            ok_ = false;
+            return false;
+        }
+        value.assign(reinterpret_cast<const char*>(data_.data() + offset_), size);
+        offset_ += size;
         return true;
     }
 

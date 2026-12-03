@@ -206,6 +206,7 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
     for (uint16_t i = 0; i < count; ++i) {
         const PlayerSnapshot& player = snapshot.players[i];
         writer.u32(player.player_id);
+        writer.string(player.name);
         writer.vec3(player.position);
         writer.vec3(player.velocity);
         writer.f32(player.health);
@@ -228,6 +229,10 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
         writer.u8(flags);
         writer.u32(player.last_processed_command);
         writer.f32(player.yaw_degrees);
+        writer.u16(player.kills);
+        writer.u16(player.deaths);
+        writer.u16(player.ping_ms);
+        writer.u32(player.last_killer_id);
     }
     return writer.take();
 }
@@ -274,13 +279,16 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
     for (PlayerSnapshot& player : parsed.players) {
         uint8_t flags = 0;
         uint32_t money = 0;
-        if (!reader.u32(player.player_id) || !reader.vec3(player.position) ||
-            !reader.vec3(player.velocity) || !reader.f32(player.health) ||
-            !reader.f32(player.armor) || !reader.f32(player.ducking) || !reader.u8(player.team) ||
+        if (!reader.u32(player.player_id) || !reader.string(player.name, 32) ||
+            !reader.vec3(player.position) || !reader.vec3(player.velocity) ||
+            !reader.f32(player.health) || !reader.f32(player.armor) ||
+            !reader.f32(player.ducking) || !reader.u8(player.team) ||
             !reader.boolean(player.alive) || !reader.u32(money) || !reader.u8(player.weapon_slot) ||
             !reader.u16(player.ammo) || !reader.u16(player.reserve) ||
             !reader.boolean(player.reloading) || !reader.u8(flags) ||
-            !reader.u32(player.last_processed_command) || !reader.f32(player.yaw_degrees)) {
+            !reader.u32(player.last_processed_command) || !reader.f32(player.yaw_degrees) ||
+            !reader.u16(player.kills) || !reader.u16(player.deaths) ||
+            !reader.u16(player.ping_ms) || !reader.u32(player.last_killer_id)) {
             return false;
         }
         player.money = static_cast<int32_t>(money);
@@ -298,6 +306,7 @@ std::vector<uint8_t> serialize_client_hello(const ClientHello& hello) {
     writer.u8(kProtocolVersion);
     writer.u8(static_cast<uint8_t>(PacketType::client_hello));
     writer.u32(hello.client_nonce);
+    writer.string(hello.name);
     return writer.take();
 }
 
@@ -308,7 +317,7 @@ bool deserialize_client_hello(std::span<const uint8_t> data, ClientHello& hello)
     uint8_t type = 0;
     ClientHello parsed;
     if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) ||
-        !reader.u32(parsed.client_nonce)) {
+        !reader.u32(parsed.client_nonce) || !reader.string(parsed.name, 32)) {
         return false;
     }
     if (magic != kProtocolMagic || version != kProtocolVersion ||

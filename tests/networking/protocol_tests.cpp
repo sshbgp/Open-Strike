@@ -41,6 +41,7 @@ TEST(Protocol, SnapshotRoundTrip) {
     snapshot.players.resize(2);
 
     snapshot.players[0].player_id = 1;
+    snapshot.players[0].name = "Alpha";
     snapshot.players[0].position = {10.0f, 20.0f, 30.0f};
     snapshot.players[0].velocity = {1.0f, 2.0f, 3.0f};
     snapshot.players[0].health = 87.0f;
@@ -50,6 +51,10 @@ TEST(Protocol, SnapshotRoundTrip) {
     snapshot.players[0].jump_held = false;
     snapshot.players[0].last_processed_command = 77;
     snapshot.players[0].yaw_degrees = 45.0f;
+    snapshot.players[0].kills = 7;
+    snapshot.players[0].deaths = 3;
+    snapshot.players[0].ping_ms = 23;
+    snapshot.players[0].last_killer_id = 2;
 
     snapshot.players[1].player_id = 2;
     snapshot.players[1].position = {-10.0f, -20.0f, -30.0f};
@@ -75,6 +80,11 @@ TEST(Protocol, SnapshotRoundTrip) {
     EXPECT_FALSE(decoded.players[0].jump_held);
     EXPECT_EQ(decoded.players[0].last_processed_command, 77u);
     EXPECT_FLOAT_EQ(decoded.players[0].yaw_degrees, 45.0f);
+    EXPECT_EQ(decoded.players[0].name, "Alpha");
+    EXPECT_EQ(decoded.players[0].kills, 7);
+    EXPECT_EQ(decoded.players[0].deaths, 3);
+    EXPECT_EQ(decoded.players[0].ping_ms, 23);
+    EXPECT_EQ(decoded.players[0].last_killer_id, 2u);
     EXPECT_FALSE(decoded.players[1].grounded);
     EXPECT_TRUE(decoded.players[1].jump_held);
 }
@@ -109,10 +119,11 @@ TEST(Protocol, RejectsWrongPacketType) {
 } // namespace
 
 TEST(Protocol, HelloWelcomeAndShotRoundTrip) {
-    const ClientHello hello{0xDEADBEEF};
+    const ClientHello hello{0xDEADBEEF, "Tester"};
     ClientHello decoded_hello;
     ASSERT_TRUE(deserialize_client_hello(serialize_client_hello(hello), decoded_hello));
     EXPECT_EQ(decoded_hello.client_nonce, hello.client_nonce);
+    EXPECT_EQ(decoded_hello.name, hello.name);
 
     ServerWelcome welcome;
     welcome.player_id = 7;
@@ -169,6 +180,11 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     player.reserve = 61;
     player.reloading = true;
     player.yaw_degrees = 180.0f;
+    player.name = "Bravo";
+    player.kills = 11;
+    player.deaths = 4;
+    player.ping_ms = 41;
+    player.last_killer_id = 3;
     snapshot.players.push_back(player);
 
     WorldSnapshot decoded;
@@ -191,6 +207,11 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     EXPECT_EQ(decoded.players[0].reserve, 61);
     EXPECT_TRUE(decoded.players[0].reloading);
     EXPECT_FLOAT_EQ(decoded.players[0].yaw_degrees, 180.0f);
+    EXPECT_EQ(decoded.players[0].name, "Bravo");
+    EXPECT_EQ(decoded.players[0].kills, 11);
+    EXPECT_EQ(decoded.players[0].deaths, 4);
+    EXPECT_EQ(decoded.players[0].ping_ms, 41);
+    EXPECT_EQ(decoded.players[0].last_killer_id, 3u);
 
     BuyRequest buy{9, 1};
     BuyRequest decoded_buy;

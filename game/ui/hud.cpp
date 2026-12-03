@@ -155,6 +155,76 @@ void draw_weapon(ImDrawList* draw, const HudState& state, const Rect& r, float s
     }
 }
 
+void draw_kill_feed(ImDrawList* draw, const HudState& state, float width, float height,
+                    float scale) {
+    if (state.kill_feed.empty()) {
+        return;
+    }
+    const Rect area = kill_feed_rect(width, height);
+    const int count = std::min<int>(static_cast<int>(state.kill_feed.size()), 6);
+    for (int i = 0; i < count; ++i) {
+        const KillFeedEntry& entry = state.kill_feed[static_cast<std::size_t>(
+            state.kill_feed.size() - 1 - static_cast<std::size_t>(i))];
+        const float row_h = 26.0f * scale;
+        const float y = area.y + static_cast<float>(i) * (row_h + 4.0f * scale);
+        const Rect row{area.x + area.w * 0.30f, y, area.w * 0.70f, row_h};
+        draw->AddRectFilled(tl(row), br(row), IM_COL32(8, 10, 14, 210), 4.0f);
+        draw->AddRect(tl(row), br(row), IM_COL32(255, 255, 255, 35), 4.0f);
+        text(draw, {row.x + 8.0f * scale, row.y + 5.0f * scale}, 12.0f * scale, kText, "%s  >  %s",
+             entry.killer.c_str(), entry.victim.c_str());
+    }
+}
+
+void draw_scoreboard(ImDrawList* draw, const HudState& state, float width, float height,
+                     float scale) {
+    draw->AddRectFilled({0.0f, 0.0f}, {width, height}, IM_COL32(0, 0, 0, 185));
+    const float panel_w = width * 0.68f;
+    const float panel_h = height * 0.62f;
+    const Rect panel{(width - panel_w) * 0.5f, (height - panel_h) * 0.5f, panel_w, panel_h};
+    draw->AddRectFilled(tl(panel), br(panel), IM_COL32(11, 14, 19, 248), 8.0f);
+    draw->AddRect(tl(panel), br(panel), IM_COL32(255, 255, 255, 55), 8.0f, 0, 1.5f);
+
+    text(draw, {panel.x + 24.0f * scale, panel.y + 18.0f * scale}, 24.0f * scale, kText,
+         "SCOREBOARD");
+    char header[128];
+    std::snprintf(header, sizeof(header), "T %d   :   CT %d", state.score_t, state.score_ct);
+    text(draw, {panel.x + 24.0f * scale, panel.y + 50.0f * scale}, 18.0f * scale, kMuted, "%s",
+         header);
+
+    const float column_x = panel.x + panel.w * 0.52f;
+    text(draw, {column_x, panel.y + 18.0f * scale}, 12.0f * scale, kMuted, "K");
+    text(draw, {column_x + 42.0f * scale, panel.y + 18.0f * scale}, 12.0f * scale, kMuted, "D");
+    text(draw, {column_x + 84.0f * scale, panel.y + 18.0f * scale}, 12.0f * scale, kMuted, "PING");
+    text(draw, {column_x + 140.0f * scale, panel.y + 18.0f * scale}, 12.0f * scale, kMuted,
+         "MONEY");
+
+    float y = panel.y + 82.0f * scale;
+    const float row_h = 24.0f * scale;
+    for (const ScoreboardPlayer& player : state.scoreboard) {
+        if (y + row_h > panel.bottom() - 12.0f * scale) {
+            break;
+        }
+        const ImU32 team_color = player.team == 1 ? kTeamT : kTeamCT;
+        draw->AddRectFilled(
+            {panel.x + 12.0f * scale, y}, {panel.right() - 12.0f * scale, y + row_h - 2.0f * scale},
+            player.local ? IM_COL32(50, 68, 92, 220) : IM_COL32(20, 24, 31, 210), 3.0f);
+        draw->AddRectFilled({panel.x + 12.0f * scale, y},
+                            {panel.x + 16.0f * scale, y + row_h - 2.0f * scale}, team_color);
+        const ImU32 name_color = player.alive ? kText : kMuted;
+        text(draw, {panel.x + 24.0f * scale, y + 4.0f * scale}, 13.0f * scale, name_color, "%s",
+             player.name.c_str());
+        text(draw, {column_x, y + 4.0f * scale}, 13.0f * scale, kText, "%u",
+             static_cast<unsigned>(player.kills));
+        text(draw, {column_x + 42.0f * scale, y + 4.0f * scale}, 13.0f * scale, kMuted, "%u",
+             static_cast<unsigned>(player.deaths));
+        text(draw, {column_x + 84.0f * scale, y + 4.0f * scale}, 13.0f * scale, kMuted, "%u",
+             static_cast<unsigned>(player.ping_ms));
+        text(draw, {column_x + 140.0f * scale, y + 4.0f * scale}, 13.0f * scale, kMoney, "$%d",
+             player.money);
+        y += row_h;
+    }
+}
+
 void draw_buy_menu(ImDrawList* draw, const HudState& state, float width, float height,
                    float scale) {
     draw->AddRectFilled({0.0f, 0.0f}, {width, height}, IM_COL32(0, 0, 0, 175));
@@ -220,6 +290,11 @@ void draw_hud(const HudState& state) {
     draw_money(draw, state, money_rect(width, height), scale);
     draw_health_ammo(draw, state, health_ammo_rect(width, height), scale);
     draw_weapon(draw, state, weapon_rect(width, height), scale);
+    draw_kill_feed(draw, state, width, height, scale);
+
+    if (state.show_scoreboard) {
+        draw_scoreboard(draw, state, width, height, scale);
+    }
 
     if (state.buy_menu_open) {
         draw_buy_menu(draw, state, width, height, scale);

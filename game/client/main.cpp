@@ -1,6 +1,5 @@
 // Open-Strike client.
 
-#include "engine/audio/audio.h"
 #include "engine/console/console.h"
 #include "engine/core/clock.h"
 #include "engine/core/frame_stats.h"
@@ -183,76 +182,6 @@ struct ViewmodelBob {
     float lateral = 0.0f;
 };
 
-struct ViewmodelTransform {
-    Vec3 center{};
-    Vec3 offset{};
-    float scale = 1.0f;
-    float rotate_x_degrees = 0.0f;
-    float rotate_y_degrees = 0.0f;
-};
-
-[[nodiscard]] Vec3 rotate_x(const Vec3& value, float degrees) {
-    const float radians = degrees * (kPi / 180.0f);
-    const float c = std::cos(radians);
-    const float s = std::sin(radians);
-    return {value.x, value.y * c - value.z * s, value.y * s + value.z * c};
-}
-
-[[nodiscard]] Vec3 rotate_y(const Vec3& value, float degrees) {
-    const float radians = degrees * (kPi / 180.0f);
-    const float c = std::cos(radians);
-    const float s = std::sin(radians);
-    return {value.x * c + value.z * s, value.y, -value.x * s + value.z * c};
-}
-
-[[nodiscard]] ViewmodelTransform compute_viewmodel_transform(const maps::SkinnedModel& model) {
-    ViewmodelTransform transform;
-    maps::GeometryMesh bind;
-    maps::sample_skinned_model(model, -1, 0.0f, bind);
-    if (bind.vertices.empty()) {
-        return transform;
-    }
-    Vec3 min = bind.vertices.front().position;
-    Vec3 max = min;
-    for (const maps::GeometryVertex& vertex : bind.vertices) {
-        min = {std::min(min.x, vertex.position.x), std::min(min.y, vertex.position.y),
-               std::min(min.z, vertex.position.z)};
-        max = {std::max(max.x, vertex.position.x), std::max(max.y, vertex.position.y),
-               std::max(max.z, vertex.position.z)};
-    }
-    const Vec3 extent = max - min;
-    const Vec3 center = (min + max) * 0.5f;
-    if (extent.y >= extent.x && extent.y >= extent.z) {
-        transform.rotate_x_degrees = -90.0f;
-    } else if (extent.x > extent.z) {
-        transform.rotate_y_degrees = 90.0f;
-    }
-    const float longest = std::max({extent.x, extent.y, extent.z, 0.001f});
-    transform.scale = 28.0f / longest;
-    transform.center = center;
-    transform.offset = {0.0f, 0.0f, 0.0f};
-    (void)center;
-    return transform;
-}
-
-[[nodiscard]] RenderMesh to_viewmodel_render_mesh(const maps::GeometryMesh& geometry,
-                                                  const ViewmodelTransform& transform) {
-    RenderMesh mesh;
-    mesh.vertices.reserve(geometry.vertices.size());
-    for (const maps::GeometryVertex& vertex : geometry.vertices) {
-        Vec3 position = vertex.position - transform.center;
-        position = rotate_x(position, transform.rotate_x_degrees);
-        position = rotate_y(position, transform.rotate_y_degrees);
-        position = position * transform.scale + transform.offset;
-        Vec3 normal = rotate_x(vertex.normal, transform.rotate_x_degrees);
-        normal = rotate_y(normal, transform.rotate_y_degrees);
-        mesh.vertices.push_back(
-            {position, normal, vertex.color, vertex.u, vertex.v, vertex.material});
-    }
-    mesh.indices = geometry.indices;
-    return mesh;
-}
-
 [[nodiscard]] std::string lower_copy(std::string_view text) {
     std::string value{text};
     std::transform(value.begin(), value.end(), value.begin(),
@@ -394,6 +323,7 @@ int main(int argc, char** argv) {
     int mouse_dpi = 800;
     DisplayMode initial_display_mode = DisplayMode::fullscreen_windowed;
     std::string connect_address;
+    std::string player_name = "Player";
     std::string map_path = "assets/maps/os_foundry.bsp";
     bool force_buy_menu = false;
     bool start_console = false;
@@ -419,6 +349,11 @@ int main(int argc, char** argv) {
             map_path = argv[++i];
         } else if (arg == "--connect" && i + 1 < argc) {
             connect_address = argv[++i];
+        } else if (arg == "--name" && i + 1 < argc) {
+            player_name = argv[++i];
+            if (player_name.size() > 32) {
+                player_name.resize(32);
+            }
         } else if (arg == "--buy-menu") {
             force_buy_menu = true;
         } else if (arg == "--console") {
@@ -467,25 +402,6 @@ int main(int argc, char** argv) {
     platform.set_relative_mouse(true);
     log::info("Mouse: sensitivity {:.2f}, m_yaw {:.3f}, m_pitch {:.3f}, raw relative input",
               mouse_sensitivity, mouse_yaw, mouse_pitch);
-
-    AudioEngine audio;
-    std::string audio_error;
-    if (audio.init(audio_error)) {
-        for (const auto& [name, path] : std::array<std::pair<const char*, const char*>, 6>{
-                 std::pair{"gunshot_rifle", "assets/audio/gunshot_rifle.wav"},
-                 std::pair{"footstep", "assets/audio/footstep.wav"},
-                 std::pair{"reload", "assets/audio/reload.wav"},
-                 std::pair{"jump", "assets/audio/jump.wav"},
-                 std::pair{"land", "assets/audio/land.wav"},
-                 std::pair{"ui_click", "assets/audio/ui_click.wav"}}) {
-            std::string clip_error;
-            if (!audio.load_clip(name, path, clip_error)) {
-                log::warn("{}", clip_error);
-            }
-        }
-    } else {
-        log::warn("Audio disabled: {}", audio_error);
-    }
 
     MovementRules rules = make_movement_rules(movement_profile);
     rules.fixed_dt = 1.0 / 128.0;
@@ -553,6 +469,7 @@ int main(int argc, char** argv) {
     if (!connect_address.empty()) {
         network = std::make_unique<net::NetworkClient>(
             rules, world, parse_endpoint(connect_address), rules.fixed_dt);
+        network->set_player_name(player_name);
         std::string net_error;
         if (!network->open(net_error)) {
             log::error("Network client failed: {}", net_error);
@@ -575,8 +492,14 @@ int main(int argc, char** argv) {
     int console_history_index = -1;
     std::vector<Tracer> tracers;
     std::vector<Particle> particles;
-    double footstep_timer = 0.0;
-    bool previous_grounded = true;
+    struct KillFeedDisplay {
+        std::string killer;
+        std::string victim;
+        double expires = 0.0;
+    };
+    std::vector<KillFeedDisplay> kill_feed;
+    std::unordered_map<uint32_t, bool> previous_alive;
+    std::unordered_map<uint32_t, std::string> previous_names;
     DisplayMode current_display_mode = platform.display_mode();
     std::vector<DisplayResolution> resolutions = platform.available_resolutions();
     int settings_width = window_width;
@@ -586,73 +509,23 @@ int main(int argc, char** argv) {
     WeaponState weapon_state;
     weapon.reset(weapon_state);
 
-    maps::SkinnedModel viewmodel_asset;
+    maps::GeometryMesh static_viewmodel_source;
     std::string viewmodel_error;
-    const std::string initial_viewmodel =
-        weapon.def().viewmodel.empty() ? "assets/models/vm_m9.glb" : weapon.def().viewmodel;
-    const bool has_skinned_viewmodel =
-        maps::load_skinned_gltf(initial_viewmodel, viewmodel_asset, viewmodel_error);
-    if (!has_skinned_viewmodel) {
-        log::warn("Skinned viewmodel unavailable, using placeholder: {}", viewmodel_error);
+    const bool has_static_viewmodel = maps::load_gltf_mesh(
+        "assets/models/external/ak47_quaternius_cc0.glb", static_viewmodel_source, viewmodel_error);
+    if (has_static_viewmodel) {
+        renderer.set_viewmodel_mesh(to_world_weapon_render_mesh(static_viewmodel_source, 28.0f));
+        log::info("First-person weapon mesh: {} vertices (no placeholder arms)",
+                  static_viewmodel_source.vertices.size());
     } else {
-        log::info("Loaded skinned viewmodel: {} vertices, {} joints, {} clips",
-                  viewmodel_asset.vertices.size(), viewmodel_asset.joints.size(),
-                  viewmodel_asset.clips.size());
+        log::warn("First-person weapon unavailable: {}", viewmodel_error);
     }
-    int idle_clip = find_clip(viewmodel_asset, "idle");
-    int walk_clip = find_clip(viewmodel_asset, "walk");
-    int fire_clip = find_clip(viewmodel_asset, "fire");
-    int reload_clip = find_clip(viewmodel_asset, "reload");
-    int viewmodel_clip = idle_clip;
-    int viewmodel_previous_clip = idle_clip;
-    maps::AnimationStateMachine viewmodel_anim;
     struct RemoteAnimation {
         maps::AnimationStateMachine machine;
         float run_weight = 0.0f;
     };
     std::unordered_map<uint32_t, RemoteAnimation> remote_anims;
-    double viewmodel_clip_start = now_seconds();
-    double viewmodel_previous_start = viewmodel_clip_start;
-    double viewmodel_blend_start = -1.0;
-    double viewmodel_fire_until = 0.0;
-    ViewmodelTransform viewmodel_transform = compute_viewmodel_transform(viewmodel_asset);
     ViewmodelBob viewmodel_bob;
-    auto switch_viewmodel = [&](const std::string& name) {
-        std::string path;
-        if (name == "knife") {
-            path = "assets/models/vm_knife.glb";
-        } else if (name == "m9") {
-            path = "assets/models/vm_m9.glb";
-        } else if (name == "m9_old") {
-            path = "assets/models/vm_m9.glb";
-        } else if (name == "ak47") {
-            path = "assets/models/vm_ak47.glb";
-        } else if (name == "ak47_old") {
-            path = "assets/models/vm_ak47.glb";
-        } else if (name.ends_with(".glb")) {
-            path = name;
-        } else {
-            path = "assets/models/vm_" + name + ".glb";
-        }
-        maps::SkinnedModel loaded;
-        std::string load_error;
-        if (!maps::load_skinned_gltf(path, loaded, load_error)) {
-            return false;
-        }
-        viewmodel_asset = std::move(loaded);
-        idle_clip = find_clip(viewmodel_asset, "idle");
-        walk_clip = find_clip(viewmodel_asset, "walk");
-        fire_clip = find_clip(viewmodel_asset, "fire");
-        reload_clip = find_clip(viewmodel_asset, "reload");
-        viewmodel_clip = idle_clip;
-        viewmodel_previous_clip = idle_clip;
-        viewmodel_clip_start = now_seconds();
-        viewmodel_previous_start = viewmodel_clip_start;
-        viewmodel_blend_start = -1.0;
-        viewmodel_transform = compute_viewmodel_transform(viewmodel_asset);
-        log::info("Viewmodel switched to {} ({} vertices)", path, viewmodel_asset.vertices.size());
-        return true;
-    };
 
     maps::SkinnedModel remote_player_asset = maps::make_blockout_player_model();
     const int remote_idle_clip = find_clip(remote_player_asset, "idle");
@@ -783,7 +656,7 @@ int main(int argc, char** argv) {
     console.register_cvar("r_reflex", "1", "0 off, 1 on, 2 on + boost", CvarFlags::archive);
     console.register_cvar("r_boost_player_contrast", "1", "Boost player contrast",
                           CvarFlags::archive);
-    console.register_cvar("volume", "1.0", "Master volume (audio backend pending)",
+    console.register_cvar("volume", "1.0", "Master volume (no audio assets installed)",
                           CvarFlags::archive);
     console.register_cvar("snd_mute", "0", "Mute all audio", CvarFlags::archive);
     console.register_cvar("snd_musicvolume", "1.0", "Music volume", CvarFlags::archive);
@@ -928,19 +801,6 @@ int main(int argc, char** argv) {
                                  c.print("Use Esc > Mouse / Keyboard to rebind keys.");
                              });
 
-    console.register_command("viewmodel", "Switch viewmodel: viewmodel knife|m9|ak47|<path>",
-                             [&](Console& c, const std::vector<std::string>& args) {
-                                 if (args.size() < 2) {
-                                     c.print("usage: viewmodel knife|m9|ak47|<path.glb>");
-                                     return;
-                                 }
-                                 if (switch_viewmodel(args[1])) {
-                                     c.print("Viewmodel: " + args[1]);
-                                 } else {
-                                     c.print("Could not load viewmodel: " + args[1]);
-                                 }
-                             });
-
     console.register_command("switchhands", "Toggle left/right viewmodel hand",
                              [&](Console& c, const std::vector<std::string>&) {
                                  const bool left = !c.get_bool("cl_prefer_lefthanded");
@@ -999,11 +859,6 @@ int main(int argc, char** argv) {
         if (settings_open || console_open) {
             frame = InputFrame{};
         }
-        if (audio.valid()) {
-            audio.set_master_volume(console.get_float("volume", 1.0f));
-            audio.set_muted(console.get_bool("snd_mute", false));
-        }
-
         const float yaw_start = yaw_degrees;
         const LookDelta look = look_delta_from_mouse(frame.mouse_dx, frame.mouse_dy,
                                                      mouse_sensitivity, mouse_yaw, mouse_pitch);
@@ -1063,6 +918,39 @@ int main(int argc, char** argv) {
         if (network) {
             network->receive(now);
             state = network->predicted_state();
+            const auto players = network->latest_players();
+            std::unordered_map<uint32_t, std::string> current_names;
+            for (const net::PlayerSnapshot& player : players) {
+                current_names[player.player_id] = player.name;
+            }
+            for (const net::PlayerSnapshot& player : players) {
+                const auto previous = previous_alive.find(player.player_id);
+                if (previous != previous_alive.end() && previous->second && !player.alive) {
+                    std::string killer = "World";
+                    if (player.last_killer_id != 0) {
+                        const auto current = current_names.find(player.last_killer_id);
+                        if (current != current_names.end()) {
+                            killer = current->second;
+                        } else {
+                            const auto old = previous_names.find(player.last_killer_id);
+                            if (old != previous_names.end()) {
+                                killer = old->second;
+                            }
+                        }
+                    }
+                    kill_feed.push_back({killer, player.name, now + 6.0});
+                }
+                previous_alive[player.player_id] = player.alive;
+                previous_names[player.player_id] = player.name;
+            }
+            kill_feed.erase(std::remove_if(kill_feed.begin(), kill_feed.end(),
+                                           [now](const KillFeedDisplay& entry) {
+                                               return entry.expires <= now;
+                                           }),
+                            kill_feed.end());
+            while (kill_feed.size() > 6) {
+                kill_feed.erase(kill_feed.begin());
+            }
             if (!logged_welcome && network->welcome_received()) {
                 log::info("Server assigned player {} ({}, hp {:.0f})", network->player_id(),
                           network->team() == 1 ? "T" : "CT", network->health());
@@ -1093,9 +981,6 @@ int main(int argc, char** argv) {
         // Weapon state, reload and hitscan firing.
         weapon.tick(weapon_state, now);
         if (frame.reload.pressed) {
-            if (audio.valid()) {
-                audio.play("reload", 0.7f);
-            }
             (void)weapon.start_reload(weapon_state, now);
         }
         if (!buy_menu_open && frame.fire.down) {
@@ -1116,7 +1001,6 @@ int main(int argc, char** argv) {
             ShotEvent shot;
             if (weapon.try_fire(weapon_state, now, fire, shot)) {
                 shot_fired = true;
-                viewmodel_fire_until = now + 0.35;
                 if (network) {
                     // Server-authoritative hit registration with lag compensation.
                     if (last_client_tick > 0) {
@@ -1136,9 +1020,6 @@ int main(int argc, char** argv) {
                 }
             }
             if (shot_fired) {
-                if (audio.valid()) {
-                    audio.play("gunshot_rifle", 0.85f);
-                }
                 Vec3 effect_end = fire.origin + fire.direction * 3000.0f;
                 Vec3 effect_normal{0.0f, 0.0f, 1.0f};
                 float nearest = 3000.0f;
@@ -1170,72 +1051,6 @@ int main(int argc, char** argv) {
                     particles.push_back(spark);
                 }
             }
-        }
-
-        if (has_skinned_viewmodel) {
-            maps::AnimationContext animation_context;
-            animation_context.horizontal_speed = length_2d(state.velocity);
-            animation_context.vertical_speed = state.velocity.z;
-            animation_context.ducking = state.ducking;
-            animation_context.grounded = state.grounded;
-            animation_context.firing = now < viewmodel_fire_until;
-            animation_context.reloading =
-                weapon_state.reloading || (network && network->reloading());
-            viewmodel_anim.update(animation_context, static_cast<float>(frame_time));
-            int wanted = idle_clip;
-            switch (viewmodel_anim.state()) {
-            case maps::AnimationState::fire:
-                wanted = fire_clip;
-                break;
-            case maps::AnimationState::reload:
-                wanted = reload_clip;
-                break;
-            case maps::AnimationState::walk:
-            case maps::AnimationState::run:
-            case maps::AnimationState::crouch_walk:
-                wanted = walk_clip;
-                break;
-            case maps::AnimationState::idle:
-            case maps::AnimationState::crouch_idle:
-            case maps::AnimationState::jump:
-            case maps::AnimationState::fall:
-            case maps::AnimationState::land:
-            case maps::AnimationState::switching:
-            case maps::AnimationState::inspect:
-            case maps::AnimationState::death:
-            case maps::AnimationState::hit:
-                wanted = idle_clip;
-                break;
-            }
-            if (wanted < 0) {
-                wanted = idle_clip;
-            }
-            if (wanted != viewmodel_clip) {
-                viewmodel_previous_clip = viewmodel_clip;
-                viewmodel_previous_start = viewmodel_clip_start;
-                viewmodel_clip = wanted;
-                viewmodel_clip_start = now;
-                viewmodel_blend_start = now;
-            }
-            maps::GeometryMesh animated;
-            constexpr double kViewmodelBlendSeconds = 0.12;
-            const float blend =
-                viewmodel_blend_start < 0.0
-                    ? 1.0f
-                    : static_cast<float>(std::clamp(
-                          (now - viewmodel_blend_start) / kViewmodelBlendSeconds, 0.0, 1.0));
-            if (blend < 1.0f && viewmodel_previous_clip >= 0) {
-                maps::sample_skinned_model_blend(
-                    viewmodel_asset, viewmodel_previous_clip,
-                    static_cast<float>(now - viewmodel_previous_start), viewmodel_clip,
-                    static_cast<float>(now - viewmodel_clip_start), blend, animated);
-            } else {
-                viewmodel_blend_start = -1.0;
-                maps::sample_skinned_model(viewmodel_asset, viewmodel_clip,
-                                           static_cast<float>(now - viewmodel_clip_start),
-                                           animated);
-            }
-            renderer.set_viewmodel_mesh(to_viewmodel_render_mesh(animated, viewmodel_transform));
         }
 
         RenderCamera camera;
@@ -1316,23 +1131,6 @@ int main(int argc, char** argv) {
             viewmodel_render.position.x += lateral * 0.2f;
             viewmodel_render.position.y += vertical * 0.1f;
             viewmodel_render.position.z -= vertical * 0.4f;
-        }
-
-        if (audio.valid()) {
-            const float speed_now = length_2d(state.velocity);
-            if (state.grounded && speed_now > 20.0f) {
-                footstep_timer -= frame_time;
-                if (footstep_timer <= 0.0) {
-                    audio.play("footstep", std::clamp(speed_now / 250.0f, 0.25f, 0.75f));
-                    footstep_timer = std::clamp(0.52f - speed_now * 0.0011f, 0.22f, 0.52f);
-                }
-            } else {
-                footstep_timer = std::min(footstep_timer, 0.05);
-            }
-            if (!previous_grounded && state.grounded) {
-                audio.play("land", 0.55f);
-            }
-            previous_grounded = state.grounded;
         }
 
         renderer.set_viewmodel(viewmodel_render);
@@ -1475,6 +1273,32 @@ int main(int argc, char** argv) {
                 hud.alive = network->alive();
                 hud.weapon_slot = network->weapon_slot();
                 hud.reloading = network->reloading();
+                hud.show_scoreboard = frame.scoreboard.down;
+                for (const net::PlayerSnapshot& player : network->latest_players()) {
+                    ui::ScoreboardPlayer row;
+                    row.name = player.name;
+                    row.team = player.team;
+                    row.kills = player.kills;
+                    row.deaths = player.deaths;
+                    row.ping_ms = player.ping_ms;
+                    row.money = player.money;
+                    row.alive = player.alive;
+                    row.local = player.player_id == network->player_id();
+                    hud.scoreboard.push_back(std::move(row));
+                }
+                std::sort(hud.scoreboard.begin(), hud.scoreboard.end(),
+                          [](const ui::ScoreboardPlayer& a, const ui::ScoreboardPlayer& b) {
+                              if (a.team != b.team) {
+                                  return a.team < b.team;
+                              }
+                              if (a.kills != b.kills) {
+                                  return a.kills > b.kills;
+                              }
+                              return a.name < b.name;
+                          });
+                for (const KillFeedDisplay& entry : kill_feed) {
+                    hud.kill_feed.push_back({entry.killer, entry.victim});
+                }
             } else {
                 hud.health = 100;
                 hud.armor = 0;
@@ -1597,7 +1421,7 @@ int main(int argc, char** argv) {
                         }
                         ImGui::Spacing();
                         bool vsync = console.get_bool("vsync");
-                        if (ImGui::Checkbox("VSync (stored, renderer pending)", &vsync)) {
+                        if (ImGui::Checkbox("VSync (not implemented in backend)", &vsync)) {
                             (void)console.set_cvar("vsync", vsync ? "1" : "0");
                         }
                         float fov = console.get_float("fov", 90.0f);
@@ -1839,7 +1663,8 @@ int main(int argc, char** argv) {
                         ImGui::EndTabItem();
                     }
                     if (ImGui::BeginTabItem("Audio")) {
-                        ImGui::TextUnformatted("Audio backend is not connected yet.");
+                        ImGui::TextUnformatted(
+                            "No audio assets are installed. Placeholder sounds were removed.");
                         float volume = console.get_float("volume", 1.0f);
                         if (ImGui::SliderFloat("Master volume", &volume, 0.0f, 1.0f, "%.2f")) {
                             (void)console.set_cvar("volume", std::format("{:.2f}", volume));
@@ -1867,6 +1692,10 @@ int main(int argc, char** argv) {
                         if (ImGui::Checkbox("Network graph (stored)", &netgraph)) {
                             (void)console.set_cvar("net_graph", netgraph ? "1" : "0");
                         }
+                        bool showmovement = console.get_bool("cl_showmovement");
+                        if (ImGui::Checkbox("Show movement diagnostics", &showmovement)) {
+                            (void)console.set_cvar("cl_showmovement", showmovement ? "1" : "0");
+                        }
                         bool cheats = console.get_bool("sv_cheats", true);
                         if (ImGui::Checkbox("sv_cheats (development)", &cheats)) {
                             (void)console.set_cvar("sv_cheats", cheats ? "1" : "0");
@@ -1876,7 +1705,7 @@ int main(int argc, char** argv) {
                             (void)console.set_cvar("cl_radar_scale", std::format("{:.2f}", radar));
                         }
                         ImGui::Spacing();
-                        ImGui::TextUnformatted("Crosshair (stored; renderer pending)");
+                        ImGui::TextUnformatted("Crosshair");
                         float size = console.get_float("cl_crosshairsize", 5.0f);
                         if (ImGui::SliderFloat("Size", &size, 0.0f, 20.0f, "%.1f")) {
                             (void)console.set_cvar("cl_crosshairsize", std::format("{:.1f}", size));
@@ -2152,9 +1981,6 @@ int main(int argc, char** argv) {
         }
 
         // Allow Alt+F4 / window close to be handled promptly next iteration.
-        if (audio.valid() && frame.jump.pressed) {
-            audio.play("jump", 0.45f);
-        }
         running = platform.valid();
         ++frame_count;
         if (max_frames > 0 && frame_count >= max_frames) {
@@ -2172,7 +1998,6 @@ int main(int argc, char** argv) {
     if (network) {
         network->close();
     }
-    audio.shutdown();
     renderer.shutdown();
     platform.destroy();
     log::info("Client exited after {} simulation ticks and {} shots; frames {} "

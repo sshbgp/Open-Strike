@@ -1,13 +1,7 @@
-# Open-Strike starter audio
+# Open-Strike audio assets
 
-Original 48 kHz mono WAV assets generated for Open-Strike. Apache-2.0 with the
-project's original assets.
+No audio assets are currently shipped. The previous generated placeholder WAVs were
+removed because they were not production-compatible Counter-Strike-quality sounds.
 
-- gunshot_rifle.wav — rifle shot placeholder
-- footstep.wav — footstep placeholder
-- reload.wav — mechanical reload placeholder
-- jump.wav — jump effort/impact
-- land.wav — landing thump
-- ui_click.wav — UI click
-
-These are functional placeholders for the audio backend, not final production sound.
+Add only original or properly licensed audio here. Runtime loading is intentionally
+disabled until real assets and the positional audio event system are implemented.

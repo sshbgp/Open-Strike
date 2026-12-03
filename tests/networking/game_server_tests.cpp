@@ -240,6 +240,16 @@ TEST(GameServer, ServerShotAppliesDamageWithRewind) {
     ASSERT_NE(target_after, nullptr);
     EXPECT_LT(target_after->health, 100.0f);
     EXPECT_FALSE(target_after->alive);
+
+    const WorldSnapshot scored = game.build_snapshot();
+    for (const PlayerSnapshot& player : scored.players) {
+        if (player.player_id == 1) {
+            EXPECT_EQ(player.kills, 1);
+        } else if (player.player_id == 2) {
+            EXPECT_EQ(player.deaths, 1);
+            EXPECT_EQ(player.last_killer_id, 1u);
+        }
+    }
 }
 
 TEST(GameServer, ShotStopsAtAuthoritativeMapWall) {

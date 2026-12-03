@@ -32,6 +32,8 @@ const char* input_action_name(InputAction action) {
         return "Buy rifle";
     case InputAction::buy_armor:
         return "Buy armour";
+    case InputAction::scoreboard:
+        return "Scoreboard";
     case InputAction::console:
         return "Console";
     case InputAction::count:

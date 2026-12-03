@@ -51,6 +51,7 @@ void apply_default_bindings(std::array<int, SDL_SCANCODE_COUNT>& bindings) {
     bind(SDL_SCANCODE_B, InputAction::buy);
     bind(SDL_SCANCODE_1, InputAction::buy_rifle);
     bind(SDL_SCANCODE_2, InputAction::buy_armor);
+    bind(SDL_SCANCODE_TAB, InputAction::scoreboard);
     bind(SDL_SCANCODE_GRAVE, InputAction::console);
 }
 
@@ -296,6 +297,7 @@ bool Platform::poll(InputFrame& frame) {
     frame.buy = impl_->button(static_cast<int>(InputAction::buy));
     frame.buy_rifle = impl_->button(static_cast<int>(InputAction::buy_rifle));
     frame.buy_armor = impl_->button(static_cast<int>(InputAction::buy_armor));
+    frame.scoreboard = impl_->button(static_cast<int>(InputAction::scoreboard));
     frame.console = impl_->button(static_cast<int>(InputAction::console));
     frame.quit = impl_->quit;
     return true;

@@ -416,30 +416,6 @@ TEST(PlayerModel, BuildsBlockoutSkeletonAndAnimatedPalette) {
     EXPECT_TRUE(socket_moves);
 }
 
-TEST(SkinnedGltf, LoadsAndSamplesGeneratedViewmodel) {
-#ifdef OS_SOURCE_DIR
-    const std::filesystem::path path =
-        std::filesystem::path{OS_SOURCE_DIR} / "assets" / "models" / "vm_knife.glb";
-    ose::maps::SkinnedModel model;
-    std::string error;
-    ASSERT_TRUE(ose::maps::load_skinned_gltf(path.string(), model, error)) << error;
-    EXPECT_GT(model.vertices.size(), 20u);
-    EXPECT_GE(model.clips.size(), 3u);
-    EXPECT_FALSE(model.joints.empty());
-
-    ose::maps::GeometryMesh bind;
-    ose::maps::sample_skinned_model(model, -1, 0.0f, bind);
-    ASSERT_EQ(bind.vertices.size(), model.vertices.size());
-    EXPECT_TRUE(std::isfinite(bind.vertices.front().position.x));
-
-    ose::maps::GeometryMesh posed;
-    ose::maps::sample_skinned_model(model, 1, 0.05f, posed);
-    ASSERT_EQ(posed.vertices.size(), bind.vertices.size());
-#else
-    GTEST_SKIP() << "OS_SOURCE_DIR is not defined";
-#endif
-}
-
 } // namespace
 
 TEST(GltfAssets, LoadsExternalCc0WeaponModels) {
@@ -452,29 +428,6 @@ TEST(GltfAssets, LoadsExternalCc0WeaponModels) {
         ASSERT_TRUE(ose::maps::load_gltf_mesh(path.string(), mesh, error)) << name << ": " << error;
         EXPECT_FALSE(mesh.vertices.empty()) << name;
         EXPECT_FALSE(mesh.indices.empty()) << name;
-    }
-#else
-    GTEST_SKIP() << "OS_SOURCE_DIR is not defined";
-#endif
-}
-
-TEST(SkinnedGltf, LoadsCombinedCc0Viewmodels) {
-#ifdef OS_SOURCE_DIR
-    for (const char* name : {"vm_m9.glb", "vm_ak47.glb", "vm_knife.glb"}) {
-        const std::filesystem::path path =
-            std::filesystem::path{OS_SOURCE_DIR} / "assets" / "models" / name;
-        ose::maps::SkinnedModel model;
-        std::string error;
-        ASSERT_TRUE(ose::maps::load_skinned_gltf(path.string(), model, error))
-            << name << ": " << error;
-        EXPECT_GT(model.vertices.size(), 100u) << name;
-        EXPECT_GE(model.clips.size(), 3u) << name;
-        for (const std::uint32_t index : model.indices) {
-            ASSERT_LT(index, model.vertices.size()) << name;
-        }
-        ose::maps::GeometryMesh mesh;
-        ose::maps::sample_skinned_model(model, 0, 0.1f, mesh);
-        EXPECT_EQ(mesh.vertices.size(), model.vertices.size()) << name;
     }
 #else
     GTEST_SKIP() << "OS_SOURCE_DIR is not defined";

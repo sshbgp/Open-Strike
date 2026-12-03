@@ -20,13 +20,17 @@ namespace {
 
 Match::Match(MatchConfig config) : config_(config) {}
 
-void Match::add_player(uint32_t player_id, Team team) {
+void Match::add_player(uint32_t player_id, Team team, std::string name) {
     if (MatchPlayer* existing = find_player(player_id)) {
         existing->team = team;
+        if (!name.empty()) {
+            existing->name = std::move(name);
+        }
         return;
     }
     MatchPlayer player;
     player.id = player_id;
+    player.name = std::move(name);
     player.team = team;
     player.money = config_.starting_money;
     player.loss_streak = config_.start_loss_streak;
@@ -357,8 +361,10 @@ void Match::on_player_killed(uint32_t killer_id, uint32_t victim_id) {
     }
     victim->alive = false;
 
+    victim->deaths = static_cast<uint16_t>(victim->deaths + 1);
     if (MatchPlayer* killer = find_player(killer_id);
         killer != nullptr && killer->id != victim->id) {
+        killer->kills = static_cast<uint16_t>(killer->kills + 1);
         if (is_enemy(killer->team, victim->team)) {
             killer->money += config_.kill_reward;
 

@@ -60,6 +60,7 @@ struct GameServerConfig {
 
 struct ClientSession {
     uint32_t player_id = 0;
+    std::string name;
     net::Endpoint endpoint;
     MovementState state;
     uint32_t last_processed_command = 0;
@@ -67,6 +68,7 @@ struct ClientSession {
     MovementInput last_input{};
     bool has_last_input = false;
     float last_yaw_degrees = 0.0f;
+    uint32_t last_killer_id = 0;
     double last_seen = 0.0;
     float health = 100.0f;
     float armor = 0.0f;
