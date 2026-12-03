@@ -2,6 +2,7 @@
 
 #include "engine/core/math.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -36,6 +37,30 @@ struct RenderChunk {
     RenderMesh mesh;
     Vec3 bounds_min{};
     Vec3 bounds_max{};
+};
+
+struct RenderSkinnedVertex {
+    Vec3 position{};
+    Vec3 normal{0.0f, 0.0f, 1.0f};
+    Vec3 color{0.5f, 0.5f, 0.5f};
+    float u = 0.0f;
+    float v = 0.0f;
+    float material = 0.0f;
+    std::array<std::uint32_t, 4> joints{};
+    std::array<float, 4> weights{};
+};
+
+struct RenderSkinnedModel {
+    std::vector<RenderSkinnedVertex> vertices;
+    std::vector<std::uint32_t> indices;
+};
+
+struct RenderSkinnedPlayer {
+    Vec3 position{};
+    Vec3 tint{1.0f, 1.0f, 1.0f};
+    float yaw_degrees = 0.0f;
+    float scale = 1.0f;
+    std::vector<std::array<float, 16>> joints;
 };
 
 struct RenderViewmodel {
@@ -86,6 +111,8 @@ class VulkanRenderer {
     void set_world_chunks(std::span<const RenderChunk> chunks);
     void set_effect_mesh(const RenderMesh& mesh);
     void set_viewmodel_mesh(const RenderMesh& mesh);
+    void set_skinned_model(const RenderSkinnedModel& model);
+    void set_skinned_players(std::span<const RenderSkinnedPlayer> players);
     void set_scene_visible(bool visible);
     void set_viewmodel_visible(bool visible);
     [[nodiscard]] bool draw(float r, float g, float b);

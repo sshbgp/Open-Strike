@@ -14,6 +14,7 @@
 #include "engine/weapons/combat.h"
 #include "engine/weapons/weapon.h"
 #include "game/maps/map_geometry.h"
+#include "game/maps/player_model.h"
 #include "game/maps/skinned_gltf.h"
 #include "game/maps/wmap_loader.h"
 #include "game/ui/hud.h"
@@ -100,16 +101,53 @@ void append_effect_quad(RenderMesh& mesh, const Vec3& center, const Vec3& right,
     mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
 }
 
-void append_effect_box(RenderMesh& mesh, const Vec3& center, const Vec3& half, const Vec3& color) {
-    const Vec3 x{half.x, 0.0f, 0.0f};
-    const Vec3 y{0.0f, half.y, 0.0f};
-    const Vec3 z{0.0f, 0.0f, half.z};
-    append_effect_quad(mesh, center + z, x, y, color, 1.0f);
-    append_effect_quad(mesh, center - z, x, -y, color, 1.0f);
-    append_effect_quad(mesh, center + x, -y, z, color, 1.0f);
-    append_effect_quad(mesh, center - x, y, z, color, 1.0f);
-    append_effect_quad(mesh, center + y, x, z, color, 1.0f);
-    append_effect_quad(mesh, center - y, -x, z, color, 1.0f);
+void append_effect_line(RenderMesh& mesh, const Vec3& a, const Vec3& b, const Vec3& color,
+                        float thickness, const Vec3& camera_forward, const Vec3& camera_right) {
+    const Vec3 direction = normalized(b - a);
+    Vec3 side = normalized(cross(direction, camera_forward));
+    if (length_squared(side) < 1.0e-6f) {
+        side = camera_right;
+    }
+    const Vec3 up = normalized(cross(side, direction));
+    const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
+    mesh.vertices.push_back({a - side * thickness, up, color, 0.0f, 0.0f, 0.0f});
+    mesh.vertices.push_back({a + side * thickness, up, color, 1.0f, 0.0f, 0.0f});
+    mesh.vertices.push_back({b + side * thickness, up, color, 1.0f, 1.0f, 0.0f});
+    mesh.vertices.push_back({b - side * thickness, up, color, 0.0f, 1.0f, 0.0f});
+    mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+}
+
+void append_effect_wire_box(RenderMesh& mesh, const Aabb& box, const Vec3& color,
+                            const Vec3& camera_forward, const Vec3& camera_right) {
+    const std::array<Vec3, 8> corners{{
+        {box.min.x, box.min.y, box.min.z},
+        {box.max.x, box.min.y, box.min.z},
+        {box.max.x, box.max.y, box.min.z},
+        {box.min.x, box.max.y, box.min.z},
+        {box.min.x, box.min.y, box.max.z},
+        {box.max.x, box.min.y, box.max.z},
+        {box.max.x, box.max.y, box.max.z},
+        {box.min.x, box.max.y, box.max.z},
+    }};
+    constexpr std::array<std::pair<int, int>, 12> edges{{
+        {0, 1},
+        {1, 2},
+        {2, 3},
+        {3, 0},
+        {4, 5},
+        {5, 6},
+        {6, 7},
+        {7, 4},
+        {0, 4},
+        {1, 5},
+        {2, 6},
+        {3, 7},
+    }};
+    for (const auto& [a, b] : edges) {
+        append_effect_line(mesh, corners[static_cast<std::size_t>(a)],
+                           corners[static_cast<std::size_t>(b)], color, 0.35f, camera_forward,
+                           camera_right);
+    }
 }
 
 void append_tracer(RenderMesh& mesh, const Tracer& tracer, const Vec3& camera_forward,
@@ -235,6 +273,26 @@ struct ViewmodelTransform {
         }
     }
     return -1;
+}
+
+[[nodiscard]] ose::RenderSkinnedModel
+to_render_skinned_model(const ose::maps::SkinnedModel& model) {
+    ose::RenderSkinnedModel mesh;
+    mesh.vertices.reserve(model.vertices.size());
+    for (const ose::maps::SkinVertex& source : model.vertices) {
+        ose::RenderSkinnedVertex vertex;
+        vertex.position = source.vertex.position;
+        vertex.normal = source.vertex.normal;
+        vertex.color = source.vertex.color;
+        vertex.u = source.vertex.u;
+        vertex.v = source.vertex.v;
+        vertex.material = source.vertex.material;
+        vertex.joints = source.joints;
+        vertex.weights = source.weights;
+        mesh.vertices.push_back(vertex);
+    }
+    mesh.indices = model.indices;
+    return mesh;
 }
 
 [[nodiscard]] ose::RenderMesh to_render_mesh(const ose::maps::GeometryMesh& geometry) {
@@ -533,6 +591,14 @@ int main(int argc, char** argv) {
         return true;
     };
 
+    maps::SkinnedModel remote_player_asset = maps::make_blockout_player_model();
+    const int remote_idle_clip = find_clip(remote_player_asset, "idle");
+    const int remote_run_clip = find_clip(remote_player_asset, "run");
+    renderer.set_skinned_model(to_render_skinned_model(remote_player_asset));
+    log::info("Remote player model: {} vertices, {} joints, {} clips",
+              remote_player_asset.vertices.size(), remote_player_asset.joints.size(),
+              remote_player_asset.clips.size());
+
     CombatWorld combat_world;
     combat_world.targets.push_back(make_local_target());
     std::string last_shot_status = "ready";
@@ -597,6 +663,7 @@ int main(int argc, char** argv) {
                           CvarFlags::archive);
     console.register_cvar("r_drawviewmodel", "1", "Draw the first-person viewmodel",
                           CvarFlags::archive);
+    console.register_cvar("r_drawhitboxes", "0", "Draw remote-player hitboxes", CvarFlags::archive);
     console.register_cvar("cl_bob", "1", "Enable viewmodel bob", CvarFlags::archive);
     console.register_cvar("cl_bobcycle", "0.98", "Viewmodel bob cycle", CvarFlags::archive);
     console.register_cvar("cl_bobup", "0.5", "Viewmodel bob up fraction", CvarFlags::archive);
@@ -1182,8 +1249,10 @@ int main(int argc, char** argv) {
             append_effect_quad(effect_mesh, particle.position, camera_right, camera_up,
                                particle.color * fade, particle.size * (0.5f + fade * 0.5f));
         }
+        std::vector<RenderSkinnedPlayer> remote_players;
         if (network && network->clock_synced()) {
             const double render_time = network->estimated_server_time(now);
+            const bool draw_hitboxes = console.get_bool("r_drawhitboxes", false);
             for (const net::PlayerSnapshot& player : network->latest_players()) {
                 if (player.player_id == network->player_id() || !player.alive) {
                     continue;
@@ -1193,15 +1262,40 @@ int main(int argc, char** argv) {
                 if (!interpolated.valid) {
                     continue;
                 }
-                const Vec3 color = player.team == 1   ? Vec3{0.95f, 0.55f, 0.15f}
-                                   : player.team == 2 ? Vec3{0.20f, 0.55f, 1.0f}
-                                                      : Vec3{0.7f, 0.7f, 0.7f};
-                const float half_height = 36.0f - interpolated.ducking * 9.0f;
-                append_effect_box(effect_mesh,
-                                  interpolated.position + Vec3{0.0f, 0.0f, half_height},
-                                  Vec3{16.0f, 16.0f, half_height}, color);
+                const Vec3 tint = player.team == 1   ? Vec3{0.95f, 0.55f, 0.15f}
+                                  : player.team == 2 ? Vec3{0.20f, 0.55f, 1.0f}
+                                                     : Vec3{0.7f, 0.7f, 0.7f};
+                const float speed = length_2d(interpolated.velocity);
+                const float run_weight = std::clamp((speed - 35.0f) / 160.0f, 0.0f, 1.0f);
+                const auto idle_palette = maps::sample_skin_palette(
+                    remote_player_asset, remote_idle_clip, static_cast<float>(now));
+                const auto run_palette = maps::sample_skin_palette(
+                    remote_player_asset, remote_run_clip, static_cast<float>(now));
+                RenderSkinnedPlayer render_player;
+                render_player.position = interpolated.position;
+                render_player.yaw_degrees = interpolated.yaw_degrees;
+                render_player.tint = tint;
+                render_player.joints =
+                    maps::blend_skin_palettes(idle_palette, run_palette, run_weight);
+                remote_players.push_back(std::move(render_player));
+
+                if (draw_hitboxes) {
+                    const HitboxSet hitboxes =
+                        make_player_hitboxes(interpolated.position, interpolated.ducking);
+                    constexpr std::array<Vec3, static_cast<std::size_t>(HitGroup::count)> colors{{
+                        {1.0f, 0.20f, 0.18f},
+                        {1.0f, 0.82f, 0.22f},
+                        {1.0f, 0.48f, 0.16f},
+                        {0.30f, 0.95f, 0.42f},
+                    }};
+                    for (std::size_t group = 0; group < colors.size(); ++group) {
+                        append_effect_wire_box(effect_mesh, hitboxes.boxes[group], colors[group],
+                                               camera_forward, camera_right);
+                    }
+                }
             }
         }
+        renderer.set_skinned_players(remote_players);
         renderer.set_effect_mesh(effect_mesh);
 
         if (renderer.ui_available() && renderer.begin_ui_frame()) {

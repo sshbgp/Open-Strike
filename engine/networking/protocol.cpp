@@ -227,6 +227,7 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
         }
         writer.u8(flags);
         writer.u32(player.last_processed_command);
+        writer.f32(player.yaw_degrees);
     }
     return writer.take();
 }
@@ -279,7 +280,7 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
             !reader.boolean(player.alive) || !reader.u32(money) || !reader.u8(player.weapon_slot) ||
             !reader.u16(player.ammo) || !reader.u16(player.reserve) ||
             !reader.boolean(player.reloading) || !reader.u8(flags) ||
-            !reader.u32(player.last_processed_command)) {
+            !reader.u32(player.last_processed_command) || !reader.f32(player.yaw_degrees)) {
             return false;
         }
         player.money = static_cast<int32_t>(money);

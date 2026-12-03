@@ -595,6 +595,7 @@ void GameServer::tick(double now) {
                 input = command.movement;
                 session.last_input = input;
                 session.has_last_input = true;
+                session.last_yaw_degrees = command.yaw_degrees;
                 session.command_ticks.emplace_back(command.client_tick, server_tick_);
                 while (session.command_ticks.size() > kMaxCommandTicks) {
                     session.command_ticks.pop_front();
@@ -694,6 +695,7 @@ net::WorldSnapshot GameServer::build_snapshot() const {
         player.reserve = static_cast<uint16_t>(std::max(0, weapon_state.reserve_ammo));
         player.reloading = weapon_state.reloading;
         player.last_processed_command = session.last_processed_command;
+        player.yaw_degrees = session.last_yaw_degrees;
         snapshot.players.push_back(player);
     }
     return snapshot;

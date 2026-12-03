@@ -1,6 +1,7 @@
 #include "engine/networking/snapshot_interpolation.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace ose::net {
 namespace {
@@ -47,6 +48,7 @@ InterpolatedPlayer SnapshotInterpolator::interpolate_player(uint32_t player_id,
         result.position = player->position;
         result.velocity = player->velocity;
         result.ducking = player->ducking;
+        result.yaw_degrees = player->yaw_degrees;
         result.grounded = player->grounded;
         return result;
     }
@@ -60,6 +62,7 @@ InterpolatedPlayer SnapshotInterpolator::interpolate_player(uint32_t player_id,
         result.position = player->position;
         result.velocity = player->velocity;
         result.ducking = player->ducking;
+        result.yaw_degrees = player->yaw_degrees;
         result.grounded = player->grounded;
         return result;
     }
@@ -85,6 +88,8 @@ InterpolatedPlayer SnapshotInterpolator::interpolate_player(uint32_t player_id,
     result.position = a->position + (b->position - a->position) * t;
     result.velocity = a->velocity + (b->velocity - a->velocity) * t;
     result.ducking = a->ducking + (b->ducking - a->ducking) * t;
+    const float yaw_delta = std::remainder(b->yaw_degrees - a->yaw_degrees, 360.0f);
+    result.yaw_degrees = a->yaw_degrees + yaw_delta * t;
     result.grounded = a->grounded;
     return result;
 }

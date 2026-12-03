@@ -53,6 +53,7 @@ set(OS_SHADERS
     ${OS_SHADER_OUTPUT_DIR}/triangle.frag.spv
     ${OS_SHADER_OUTPUT_DIR}/mesh.vert.spv
     ${OS_SHADER_OUTPUT_DIR}/mesh.frag.spv
+    ${OS_SHADER_OUTPUT_DIR}/skinned.vert.spv
     ${OS_SHADER_OUTPUT_DIR}/shadow.vert.spv
     ${OS_SHADER_OUTPUT_DIR}/shadow.frag.spv
     ${OS_SHADER_OUTPUT_DIR}/sky.vert.spv
@@ -92,6 +93,15 @@ add_custom_command(
             -o ${OS_SHADER_OUTPUT_DIR}/mesh.frag.spv
     DEPENDS ${OS_SHADER_SOURCE_DIR}/mesh.frag
     COMMENT "Compiling mesh.frag"
+    VERBATIM
+)
+
+add_custom_command(
+    OUTPUT ${OS_SHADER_OUTPUT_DIR}/skinned.vert.spv
+    COMMAND ${GLSLANG_VALIDATOR} -V ${OS_SHADER_SOURCE_DIR}/skinned.vert
+            -o ${OS_SHADER_OUTPUT_DIR}/skinned.vert.spv
+    DEPENDS ${OS_SHADER_SOURCE_DIR}/skinned.vert
+    COMMENT "Compiling skinned.vert"
     VERBATIM
 )
 

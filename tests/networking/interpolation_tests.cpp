@@ -46,8 +46,10 @@ TEST(Interpolation, LerpsBetweenSnapshotsWithExplicitDelay) {
 TEST(Interpolation, InterpolatesVelocityAndDucking) {
     WorldSnapshot older = make_snapshot(0.0, 0.0f, 10.0f);
     older.players[0].ducking = 0.0f;
+    older.players[0].yaw_degrees = 10.0f;
     WorldSnapshot newer = make_snapshot(1.0, 100.0f, 20.0f);
     newer.players[0].ducking = 1.0f;
+    newer.players[0].yaw_degrees = 50.0f;
 
     SnapshotInterpolator interpolator{0.25};
     interpolator.add_snapshot(older);
@@ -57,6 +59,7 @@ TEST(Interpolation, InterpolatesVelocityAndDucking) {
     ASSERT_TRUE(player.valid);
     EXPECT_NEAR(player.velocity.x, 15.0f, 1.0e-4f);
     EXPECT_NEAR(player.ducking, 0.5f, 1.0e-4f);
+    EXPECT_NEAR(player.yaw_degrees, 30.0f, 1.0e-4f);
 }
 
 TEST(Interpolation, UnknownPlayerIsInvalid) {

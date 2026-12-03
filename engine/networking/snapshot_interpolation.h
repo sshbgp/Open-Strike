@@ -12,6 +12,7 @@ struct InterpolatedPlayer {
     Vec3 position{};
     Vec3 velocity{};
     float ducking = 0.0f;
+    float yaw_degrees = 0.0f;
     bool grounded = true;
 };
 

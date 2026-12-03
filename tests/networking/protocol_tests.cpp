@@ -49,6 +49,7 @@ TEST(Protocol, SnapshotRoundTrip) {
     snapshot.players[0].grounded = true;
     snapshot.players[0].jump_held = false;
     snapshot.players[0].last_processed_command = 77;
+    snapshot.players[0].yaw_degrees = 45.0f;
 
     snapshot.players[1].player_id = 2;
     snapshot.players[1].position = {-10.0f, -20.0f, -30.0f};
@@ -73,6 +74,7 @@ TEST(Protocol, SnapshotRoundTrip) {
     EXPECT_TRUE(decoded.players[0].grounded);
     EXPECT_FALSE(decoded.players[0].jump_held);
     EXPECT_EQ(decoded.players[0].last_processed_command, 77u);
+    EXPECT_FLOAT_EQ(decoded.players[0].yaw_degrees, 45.0f);
     EXPECT_FALSE(decoded.players[1].grounded);
     EXPECT_TRUE(decoded.players[1].jump_held);
 }
@@ -166,6 +168,7 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     player.ammo = 29;
     player.reserve = 61;
     player.reloading = true;
+    player.yaw_degrees = 180.0f;
     snapshot.players.push_back(player);
 
     WorldSnapshot decoded;
@@ -187,6 +190,7 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     EXPECT_EQ(decoded.players[0].ammo, 29);
     EXPECT_EQ(decoded.players[0].reserve, 61);
     EXPECT_TRUE(decoded.players[0].reloading);
+    EXPECT_FLOAT_EQ(decoded.players[0].yaw_degrees, 180.0f);
 
     BuyRequest buy{9, 1};
     BuyRequest decoded_buy;

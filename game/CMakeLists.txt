@@ -19,6 +19,7 @@ add_library(os_mapdoc STATIC
     maps/gltf_loader.cpp
     maps/trenchbroom_import.cpp
     maps/skinned_gltf.cpp
+    maps/player_model.cpp
 )
 
 target_include_directories(os_mapdoc PUBLIC ${PROJECT_SOURCE_DIR})

@@ -163,12 +163,26 @@ choose_surface_format(const std::vector<VkSurfaceFormatKHR>& formats) {
     return buffer;
 }
 
+constexpr std::size_t kMaxSkinJoints = 64;
+constexpr std::size_t kMaxSkinnedPlayers = 64;
+constexpr VkDeviceSize kSkinPaletteStride = 8192; // 1024-byte aligned
+constexpr VkDeviceSize kSkinPaletteRange = 4112;  // 64 mat4 + tint vec4
+
+struct SkinPalette {
+    std::array<glm::mat4, kMaxSkinJoints> joints{};
+    glm::vec4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+};
+static_assert(sizeof(SkinPalette) == kSkinPaletteRange,
+              "skin palette layout must match the shader std430 block");
+
 struct MeshVertex {
     glm::vec3 position;
     glm::vec3 normal;
     glm::vec3 color;
     glm::vec2 uv;
     float material = 0.0f;
+    glm::vec4 bone_weights{0.0f};
+    glm::vec4 bone_indices{0.0f};
 };
 
 struct MeshData {
@@ -254,6 +268,27 @@ void append_box(MeshData& mesh, glm::vec3 center, glm::vec3 half, glm::vec3 colo
             {std::max(box.half.x, 0.01f), std::max(box.half.y, 0.01f), std::max(box.half.z, 0.01f)},
             {box.color.x, box.color.y, box.color.z});
     }
+    return mesh;
+}
+
+[[nodiscard]] MeshData make_mesh_from_skinned_model(const RenderSkinnedModel& source) {
+    MeshData mesh;
+    mesh.vertices.reserve(source.vertices.size());
+    for (const RenderSkinnedVertex& vertex : source.vertices) {
+        MeshVertex output;
+        output.position = {vertex.position.x, vertex.position.y, vertex.position.z};
+        output.normal = {vertex.normal.x, vertex.normal.y, vertex.normal.z};
+        output.color = {vertex.color.x, vertex.color.y, vertex.color.z};
+        output.uv = {vertex.u, vertex.v};
+        output.material = vertex.material;
+        output.bone_weights = {vertex.weights[0], vertex.weights[1], vertex.weights[2],
+                               vertex.weights[3]};
+        output.bone_indices = {
+            static_cast<float>(vertex.joints[0]), static_cast<float>(vertex.joints[1]),
+            static_cast<float>(vertex.joints[2]), static_cast<float>(vertex.joints[3])};
+        mesh.vertices.push_back(output);
+    }
+    mesh.indices = source.indices;
     return mesh;
 }
 
@@ -462,6 +497,7 @@ struct VulkanRenderer::Impl {
     bool world_bounds_valid = false;
     VkPipelineLayout pipeline_layout = VK_NULL_HANDLE;
     VkPipeline graphics_pipeline = VK_NULL_HANDLE;
+    VkPipeline skinned_pipeline = VK_NULL_HANDLE;
     VkPipeline sky_pipeline = VK_NULL_HANDLE;
     std::vector<VkFramebuffer> framebuffers;
     std::vector<VkFramebuffer> overlay_framebuffers;
@@ -487,6 +523,11 @@ struct VulkanRenderer::Impl {
     bool use_world_chunks = false;
     GpuMesh effect_mesh;
     GpuMesh viewmodel_mesh;
+    GpuMesh skinned_mesh;
+    std::vector<RenderSkinnedPlayer> skinned_players;
+    VkBuffer skin_palette_buffer = VK_NULL_HANDLE;
+    VkDeviceMemory skin_palette_memory = VK_NULL_HANDLE;
+    void* skin_palette_mapped = nullptr;
     RenderCamera camera;
     RenderViewmodel viewmodel;
     bool scene_visible = true;
@@ -752,7 +793,7 @@ struct VulkanRenderer::Impl {
     }
 
     bool create_material_descriptor_layout(std::string& error) {
-        std::array<VkDescriptorSetLayoutBinding, 3> bindings{};
+        std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
         bindings[0].binding = 0;
         bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         bindings[0].descriptorCount = 1;
@@ -765,6 +806,10 @@ struct VulkanRenderer::Impl {
         bindings[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         bindings[2].descriptorCount = 1;
         bindings[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        bindings[3].binding = 3;
+        bindings[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+        bindings[3].descriptorCount = 1;
+        bindings[3].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
 
         VkDescriptorSetLayoutCreateInfo create_info{};
         create_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -936,6 +981,15 @@ struct VulkanRenderer::Impl {
     }
 
     void destroy_material_resources() {
+        if (skin_palette_buffer != VK_NULL_HANDLE) {
+            vkDestroyBuffer(device, skin_palette_buffer, nullptr);
+            skin_palette_buffer = VK_NULL_HANDLE;
+        }
+        if (skin_palette_memory != VK_NULL_HANDLE) {
+            vkFreeMemory(device, skin_palette_memory, nullptr);
+            skin_palette_memory = VK_NULL_HANDLE;
+        }
+        skin_palette_mapped = nullptr;
         if (material_descriptor_pool != VK_NULL_HANDLE) {
             vkDestroyDescriptorPool(device, material_descriptor_pool, nullptr);
             material_descriptor_pool = VK_NULL_HANDLE;
@@ -1189,11 +1243,13 @@ struct VulkanRenderer::Impl {
             return false;
         }
 
-        std::array<VkDescriptorPoolSize, 2> pool_sizes{};
+        std::array<VkDescriptorPoolSize, 3> pool_sizes{};
         pool_sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         pool_sizes[0].descriptorCount = 2;
         pool_sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         pool_sizes[1].descriptorCount = 1;
+        pool_sizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+        pool_sizes[2].descriptorCount = 1;
         VkDescriptorPoolCreateInfo pool_info{};
         pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         pool_info.maxSets = 1;
@@ -1225,6 +1281,32 @@ struct VulkanRenderer::Impl {
         write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         write.pImageInfo = &image_info_descriptor;
         vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+
+        const VkDeviceSize palette_size = kSkinPaletteStride * kMaxSkinnedPlayers;
+        if (!create_buffer(palette_size,
+                           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                           skin_palette_buffer, skin_palette_memory, error)) {
+            return false;
+        }
+        if (!vk_ok(
+                vkMapMemory(device, skin_palette_memory, 0, palette_size, 0, &skin_palette_mapped),
+                "vkMapMemory(skin palette)", error)) {
+            return false;
+        }
+        std::memset(skin_palette_mapped, 0, static_cast<std::size_t>(palette_size));
+
+        VkDescriptorBufferInfo palette_info{};
+        palette_info.buffer = skin_palette_buffer;
+        palette_info.offset = 0;
+        palette_info.range = kSkinPaletteRange;
+        VkWriteDescriptorSet palette_write{};
+        palette_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        palette_write.dstSet = material_descriptor_set;
+        palette_write.dstBinding = 3;
+        palette_write.descriptorCount = 1;
+        palette_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+        palette_write.pBufferInfo = &palette_info;
+        vkUpdateDescriptorSets(device, 1, &palette_write, 0, nullptr);
         return true;
     }
 
@@ -1802,6 +1884,48 @@ struct VulkanRenderer::Impl {
         }
     }
 
+    void set_skinned_model(const RenderSkinnedModel& source) {
+        if (device == VK_NULL_HANDLE) {
+            return;
+        }
+        vkDeviceWaitIdle(device);
+        destroy_gpu_mesh(skinned_mesh);
+        const MeshData mesh = make_mesh_from_skinned_model(source);
+        if (mesh.vertices.empty() || mesh.indices.empty()) {
+            return;
+        }
+        std::string error;
+        if (!create_gpu_mesh(mesh, skinned_mesh, error)) {
+            log::error("Skinned model upload failed: {}", error);
+        }
+    }
+
+    void set_skinned_players(std::span<const RenderSkinnedPlayer> players) {
+        if (device == VK_NULL_HANDLE || skin_palette_mapped == nullptr) {
+            return;
+        }
+        vkDeviceWaitIdle(device);
+        skinned_players.assign(players.begin(), players.end());
+        if (skinned_players.size() > kMaxSkinnedPlayers) {
+            skinned_players.resize(kMaxSkinnedPlayers);
+        }
+        auto* bytes = static_cast<std::byte*>(skin_palette_mapped);
+        for (std::size_t i = 0; i < skinned_players.size(); ++i) {
+            const RenderSkinnedPlayer& player = skinned_players[i];
+            SkinPalette palette;
+            const std::size_t joint_count = std::min(player.joints.size(), kMaxSkinJoints);
+            for (std::size_t joint = 0; joint < joint_count; ++joint) {
+                for (std::size_t column = 0; column < 4; ++column) {
+                    for (std::size_t row = 0; row < 4; ++row) {
+                        palette.joints[joint][column][row] = player.joints[joint][column * 4 + row];
+                    }
+                }
+            }
+            palette.tint = {player.tint.x, player.tint.y, player.tint.z, 1.0f};
+            std::memcpy(bytes + i * kSkinPaletteStride, &palette, sizeof(palette));
+        }
+    }
+
     void destroy_world_chunks() {
         for (WorldChunk& chunk : world_chunks) {
             destroy_gpu_mesh(chunk.mesh);
@@ -2262,6 +2386,163 @@ struct VulkanRenderer::Impl {
         return vk_ok(result, "vkCreateGraphicsPipelines", error);
     }
 
+    bool create_skinned_pipeline(std::string& error) {
+        const std::string shader_dir{OS_SHADER_DIR};
+        const std::vector<char> vertex_code =
+            read_binary_file(shader_dir + "/skinned.vert.spv", error);
+        if (vertex_code.empty()) {
+            return false;
+        }
+        const std::vector<char> fragment_code =
+            read_binary_file(shader_dir + "/mesh.frag.spv", error);
+        if (fragment_code.empty()) {
+            return false;
+        }
+
+        VkShaderModuleCreateInfo module_info{};
+        module_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        module_info.codeSize = vertex_code.size();
+        module_info.pCode = reinterpret_cast<const uint32_t*>(vertex_code.data());
+
+        VkShaderModule vertex_module = VK_NULL_HANDLE;
+        if (!vk_ok(vkCreateShaderModule(device, &module_info, nullptr, &vertex_module),
+                   "vkCreateShaderModule(vertex)", error)) {
+            return false;
+        }
+
+        module_info.codeSize = fragment_code.size();
+        module_info.pCode = reinterpret_cast<const uint32_t*>(fragment_code.data());
+
+        VkShaderModule fragment_module = VK_NULL_HANDLE;
+        if (!vk_ok(vkCreateShaderModule(device, &module_info, nullptr, &fragment_module),
+                   "vkCreateShaderModule(fragment)", error)) {
+            vkDestroyShaderModule(device, vertex_module, nullptr);
+            return false;
+        }
+
+        std::array<VkPipelineShaderStageCreateInfo, 2> stages{};
+        stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        stages[0].module = vertex_module;
+        stages[0].pName = "main";
+        stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        stages[1].module = fragment_module;
+        stages[1].pName = "main";
+
+        VkVertexInputBindingDescription binding{};
+        binding.binding = 0;
+        binding.stride = sizeof(MeshVertex);
+        binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+
+        std::array<VkVertexInputAttributeDescription, 7> attributes{};
+        attributes[0].location = 0;
+        attributes[0].binding = 0;
+        attributes[0].format = VK_FORMAT_R32G32B32_SFLOAT;
+        attributes[0].offset = offsetof(MeshVertex, position);
+        attributes[1].location = 1;
+        attributes[1].binding = 0;
+        attributes[1].format = VK_FORMAT_R32G32B32_SFLOAT;
+        attributes[1].offset = offsetof(MeshVertex, color);
+        attributes[2].location = 2;
+        attributes[2].binding = 0;
+        attributes[2].format = VK_FORMAT_R32G32B32_SFLOAT;
+        attributes[2].offset = offsetof(MeshVertex, normal);
+        attributes[3].location = 3;
+        attributes[3].binding = 0;
+        attributes[3].format = VK_FORMAT_R32G32_SFLOAT;
+        attributes[3].offset = offsetof(MeshVertex, uv);
+        attributes[4].location = 4;
+        attributes[4].binding = 0;
+        attributes[4].format = VK_FORMAT_R32_SFLOAT;
+        attributes[4].offset = offsetof(MeshVertex, material);
+        attributes[5].location = 5;
+        attributes[5].binding = 0;
+        attributes[5].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+        attributes[5].offset = offsetof(MeshVertex, bone_weights);
+        attributes[6].location = 6;
+        attributes[6].binding = 0;
+        attributes[6].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+        attributes[6].offset = offsetof(MeshVertex, bone_indices);
+
+        VkPipelineVertexInputStateCreateInfo vertex_input{};
+        vertex_input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+        vertex_input.vertexBindingDescriptionCount = 1;
+        vertex_input.pVertexBindingDescriptions = &binding;
+        vertex_input.vertexAttributeDescriptionCount = static_cast<uint32_t>(attributes.size());
+        vertex_input.pVertexAttributeDescriptions = attributes.data();
+
+        VkPipelineInputAssemblyStateCreateInfo input_assembly{};
+        input_assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+        input_assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        input_assembly.primitiveRestartEnable = VK_FALSE;
+
+        VkPipelineViewportStateCreateInfo viewport_state{};
+        viewport_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+        viewport_state.viewportCount = 1;
+        viewport_state.scissorCount = 1;
+
+        VkPipelineRasterizationStateCreateInfo rasterization{};
+        rasterization.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+        rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+        rasterization.cullMode = VK_CULL_MODE_NONE;
+        rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        rasterization.lineWidth = 1.0f;
+
+        VkPipelineMultisampleStateCreateInfo multisampling{};
+        multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+        multisampling.rasterizationSamples = msaa_samples;
+
+        VkPipelineColorBlendAttachmentState blend_attachment{};
+        blend_attachment.blendEnable = VK_FALSE;
+        blend_attachment.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                          VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+
+        VkPipelineColorBlendStateCreateInfo color_blending{};
+        color_blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+        color_blending.attachmentCount = 1;
+        color_blending.pAttachments = &blend_attachment;
+
+        const std::array<VkDynamicState, 2> dynamic_states{VK_DYNAMIC_STATE_VIEWPORT,
+                                                           VK_DYNAMIC_STATE_SCISSOR};
+        VkPipelineDynamicStateCreateInfo dynamic_state{};
+        dynamic_state.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+        dynamic_state.dynamicStateCount = static_cast<uint32_t>(dynamic_states.size());
+        dynamic_state.pDynamicStates = dynamic_states.data();
+
+        VkPipelineDepthStencilStateCreateInfo depth_stencil{};
+        depth_stencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+        depth_stencil.depthTestEnable = VK_TRUE;
+        depth_stencil.depthWriteEnable = VK_TRUE;
+        depth_stencil.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+        depth_stencil.depthBoundsTestEnable = VK_FALSE;
+        depth_stencil.stencilTestEnable = VK_FALSE;
+
+        VkGraphicsPipelineCreateInfo create_info{};
+        create_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+        create_info.stageCount = static_cast<uint32_t>(stages.size());
+        create_info.pStages = stages.data();
+        create_info.pVertexInputState = &vertex_input;
+        create_info.pInputAssemblyState = &input_assembly;
+        create_info.pViewportState = &viewport_state;
+        create_info.pRasterizationState = &rasterization;
+        create_info.pMultisampleState = &multisampling;
+        create_info.pColorBlendState = &color_blending;
+        create_info.pDepthStencilState = &depth_stencil;
+        create_info.pDynamicState = &dynamic_state;
+        create_info.layout = pipeline_layout;
+        create_info.renderPass = render_pass;
+        create_info.subpass = 0;
+
+        const VkResult result = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &create_info,
+                                                          nullptr, &skinned_pipeline);
+
+        vkDestroyShaderModule(device, vertex_module, nullptr);
+        vkDestroyShaderModule(device, fragment_module, nullptr);
+
+        return vk_ok(result, "vkCreateGraphicsPipelines", error);
+    }
+
     bool create_sky_pipeline(std::string& error) {
         const std::string shader_dir{OS_SHADER_DIR};
         const std::vector<char> vertex_code = read_binary_file(shader_dir + "/sky.vert.spv", error);
@@ -2675,6 +2956,9 @@ struct VulkanRenderer::Impl {
         if (!create_graphics_pipeline(error)) {
             return false;
         }
+        if (!create_skinned_pipeline(error)) {
+            return false;
+        }
         if (!create_sky_pipeline(error)) {
             return false;
         }
@@ -2786,6 +3070,10 @@ struct VulkanRenderer::Impl {
         if (graphics_pipeline != VK_NULL_HANDLE) {
             vkDestroyPipeline(device, graphics_pipeline, nullptr);
             graphics_pipeline = VK_NULL_HANDLE;
+        }
+        if (skinned_pipeline != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device, skinned_pipeline, nullptr);
+            skinned_pipeline = VK_NULL_HANDLE;
         }
         if (render_pass != VK_NULL_HANDLE) {
             vkDestroyRenderPass(device, render_pass, nullptr);
@@ -2957,10 +3245,12 @@ struct VulkanRenderer::Impl {
         scissor.offset = {0, 0};
         scissor.extent = swapchain_extent;
 
+        const uint32_t zero_dynamic_offset = 0;
         vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics_pipeline);
         if (material_descriptor_set != VK_NULL_HANDLE) {
             vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                    pipeline_layout, 0, 1, &material_descriptor_set, 0, nullptr);
+                                    pipeline_layout, 0, 1, &material_descriptor_set, 1,
+                                    &zero_dynamic_offset);
         }
         vkCmdSetViewport(command_buffer, 0, 1, &viewport);
         vkCmdSetScissor(command_buffer, 0, 1, &scissor);
@@ -3001,7 +3291,8 @@ struct VulkanRenderer::Impl {
         vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics_pipeline);
         if (material_descriptor_set != VK_NULL_HANDLE) {
             vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                    pipeline_layout, 0, 1, &material_descriptor_set, 0, nullptr);
+                                    pipeline_layout, 0, 1, &material_descriptor_set, 1,
+                                    &zero_dynamic_offset);
         }
 
         auto draw_mesh = [&](const GpuMesh& mesh, const glm::mat4& model,
@@ -3049,6 +3340,42 @@ struct VulkanRenderer::Impl {
             if (effect_mesh.index_count > 0) {
                 draw_mesh(effect_mesh, glm::mat4(1.0f), view_proj);
             }
+        }
+
+        if (scene_visible && skinned_pipeline != VK_NULL_HANDLE && skinned_mesh.index_count > 0 &&
+            !skinned_players.empty() && material_descriptor_set != VK_NULL_HANDLE) {
+            VkPipeline skinned = skinned_pipeline;
+            vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, skinned);
+            const glm::mat4 skinned_view_proj = projection * view;
+            for (std::size_t i = 0; i < skinned_players.size(); ++i) {
+                const RenderSkinnedPlayer& player = skinned_players[i];
+                if (player.joints.empty()) {
+                    continue;
+                }
+                glm::mat4 model =
+                    glm::translate(glm::mat4(1.0f), glm::vec3{player.position.x, player.position.y,
+                                                              player.position.z});
+                model = glm::rotate(model, glm::radians(player.yaw_degrees),
+                                    glm::vec3{0.0f, 0.0f, 1.0f});
+                model = glm::scale(model, glm::vec3{std::max(player.scale, 0.01f)});
+                PushConstants constants{model, skinned_view_proj};
+                vkCmdPushConstants(command_buffer, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0,
+                                   sizeof(constants), &constants);
+                const uint32_t dynamic_offset = static_cast<uint32_t>(i * kSkinPaletteStride);
+                vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                        pipeline_layout, 0, 1, &material_descriptor_set, 1,
+                                        &dynamic_offset);
+                const VkDeviceSize vertex_offset = 0;
+                vkCmdBindVertexBuffers(command_buffer, 0, 1, &skinned_mesh.vertex_buffer,
+                                       &vertex_offset);
+                vkCmdBindIndexBuffer(command_buffer, skinned_mesh.index_buffer, 0,
+                                     VK_INDEX_TYPE_UINT32);
+                vkCmdDrawIndexed(command_buffer, skinned_mesh.index_count, 1, 0, 0, 0);
+            }
+            vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics_pipeline);
+            vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                    pipeline_layout, 0, 1, &material_descriptor_set, 1,
+                                    &zero_dynamic_offset);
         }
 
         // First-person viewmodel: clear depth and render with its own FOV.
@@ -3184,6 +3511,7 @@ struct VulkanRenderer::Impl {
             destroy_gpu_mesh(world_mesh);
             destroy_gpu_mesh(effect_mesh);
             destroy_gpu_mesh(viewmodel_mesh);
+            destroy_gpu_mesh(skinned_mesh);
 
             if (command_pool != VK_NULL_HANDLE) {
                 vkDestroyCommandPool(device, command_pool, nullptr);
@@ -3324,6 +3652,18 @@ std::uint64_t VulkanRenderer::ui_texture_id(UiTextureHandle handle) const {
 void VulkanRenderer::set_viewmodel_mesh(const RenderMesh& mesh) {
     if (impl_) {
         impl_->set_viewmodel_mesh(mesh);
+    }
+}
+
+void VulkanRenderer::set_skinned_model(const RenderSkinnedModel& model) {
+    if (impl_) {
+        impl_->set_skinned_model(model);
+    }
+}
+
+void VulkanRenderer::set_skinned_players(std::span<const RenderSkinnedPlayer> players) {
+    if (impl_) {
+        impl_->set_skinned_players(players);
     }
 }
 

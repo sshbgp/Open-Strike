@@ -13,7 +13,7 @@
 namespace ose::net {
 
 inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
-inline constexpr uint8_t kProtocolVersion = 2;
+inline constexpr uint8_t kProtocolVersion = 3;
 inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
 
 enum class PacketType : uint8_t {
@@ -115,6 +115,7 @@ struct PlayerSnapshot {
     uint16_t reserve = 0;
     bool reloading = false;
     uint32_t last_processed_command = 0;
+    float yaw_degrees = 0.0f;
 };
 
 struct WorldSnapshot {

@@ -266,6 +266,87 @@ void append_meshes(const cgltf_node& node, const cgltf_skin* skin, SkinnedModel&
     return -1;
 }
 
+[[nodiscard]] std::vector<Mat4> compute_skin_matrices(const SkinnedModel& model, int clip_index,
+                                                      float time) {
+    std::vector<std::array<float, 3>> translations(model.joints.size());
+    std::vector<std::array<float, 4>> rotations(model.joints.size());
+    std::vector<std::array<float, 3>> scales(model.joints.size());
+    for (std::size_t i = 0; i < model.joints.size(); ++i) {
+        translations[i] = model.joints[i].bind_translation;
+        rotations[i] = model.joints[i].bind_rotation;
+        scales[i] = model.joints[i].bind_scale;
+    }
+
+    if (clip_index >= 0 && clip_index < static_cast<int>(model.clips.size())) {
+        const AnimationClip& clip = model.clips[static_cast<std::size_t>(clip_index)];
+        const float t = std::fmod(std::max(time, 0.0f), std::max(clip.duration, 0.001f));
+        for (const AnimationChannel& channel : clip.channels) {
+            if (channel.joint < 0 || channel.joint >= static_cast<int>(model.joints.size()) ||
+                channel.values.empty()) {
+                continue;
+            }
+            std::size_t index = 0;
+            float blend = 0.0f;
+            if (channel.times.size() > 1) {
+                const auto it = std::upper_bound(channel.times.begin(), channel.times.end(), t);
+                index = static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(
+                    it - channel.times.begin() - 1, 0,
+                    static_cast<std::ptrdiff_t>(channel.times.size() - 2)));
+                const float t0 = channel.times[index];
+                const float t1 = channel.times[index + 1];
+                blend = std::clamp((t - t0) / std::max(t1 - t0, 1.0e-6f), 0.0f, 1.0f);
+            }
+            const auto& a = channel.values[index];
+            const auto& b = channel.values[std::min(index + 1, channel.values.size() - 1)];
+            if (channel.path == AnimationPath::rotation) {
+                rotations[static_cast<std::size_t>(channel.joint)] = slerp(a, b, blend);
+            } else if (channel.path == AnimationPath::translation) {
+                translations[static_cast<std::size_t>(channel.joint)] =
+                    lerp_array(std::array<float, 3>{a[0], a[1], a[2]},
+                               std::array<float, 3>{b[0], b[1], b[2]}, blend);
+            } else {
+                scales[static_cast<std::size_t>(channel.joint)] =
+                    lerp_array(std::array<float, 3>{a[0], a[1], a[2]},
+                               std::array<float, 3>{b[0], b[1], b[2]}, blend);
+            }
+        }
+    }
+
+    std::vector<Mat4> world(model.joints.size(), identity());
+    std::vector<bool> solved(model.joints.size(), false);
+    const auto solve = [&](auto&& self, int index) -> Mat4 {
+        if (index < 0 || index >= static_cast<int>(model.joints.size())) {
+            return identity();
+        }
+        if (solved[static_cast<std::size_t>(index)]) {
+            return world[static_cast<std::size_t>(index)];
+        }
+        const SkinJoint& joint = model.joints[static_cast<std::size_t>(index)];
+        const Mat4 local = from_trs(translations[static_cast<std::size_t>(index)],
+                                    rotations[static_cast<std::size_t>(index)],
+                                    scales[static_cast<std::size_t>(index)]);
+        world[static_cast<std::size_t>(index)] = multiply(self(self, joint.parent), local);
+        solved[static_cast<std::size_t>(index)] = true;
+        return world[static_cast<std::size_t>(index)];
+    };
+    for (int i = 0; i < static_cast<int>(model.joints.size()); ++i) {
+        (void)solve(solve, i);
+    }
+
+    std::vector<Mat4> skin_matrices(model.joints.size(), identity());
+    for (std::size_t i = 0; i < model.joints.size(); ++i) {
+        const Mat4 inverse_bind = [&] {
+            Mat4 result{};
+            std::copy(model.joints[i].inverse_bind.begin(), model.joints[i].inverse_bind.end(),
+                      result.begin());
+            return result;
+        }();
+        skin_matrices[i] = multiply(world[i], inverse_bind);
+    }
+
+    return skin_matrices;
+}
+
 } // namespace
 
 bool load_skinned_gltf(const std::string& path, SkinnedModel& model, std::string& error) {
@@ -386,82 +467,7 @@ void sample_skinned_model(const SkinnedModel& model, int clip_index, float time,
     out.indices = model.indices;
     out.vertices.reserve(model.vertices.size());
 
-    std::vector<std::array<float, 3>> translations(model.joints.size());
-    std::vector<std::array<float, 4>> rotations(model.joints.size());
-    std::vector<std::array<float, 3>> scales(model.joints.size());
-    for (std::size_t i = 0; i < model.joints.size(); ++i) {
-        translations[i] = model.joints[i].bind_translation;
-        rotations[i] = model.joints[i].bind_rotation;
-        scales[i] = model.joints[i].bind_scale;
-    }
-
-    if (clip_index >= 0 && clip_index < static_cast<int>(model.clips.size())) {
-        const AnimationClip& clip = model.clips[static_cast<std::size_t>(clip_index)];
-        const float t = std::fmod(std::max(time, 0.0f), std::max(clip.duration, 0.001f));
-        for (const AnimationChannel& channel : clip.channels) {
-            if (channel.joint < 0 || channel.joint >= static_cast<int>(model.joints.size()) ||
-                channel.values.empty()) {
-                continue;
-            }
-            std::size_t index = 0;
-            float blend = 0.0f;
-            if (channel.times.size() > 1) {
-                const auto it = std::upper_bound(channel.times.begin(), channel.times.end(), t);
-                index = static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(
-                    it - channel.times.begin() - 1, 0,
-                    static_cast<std::ptrdiff_t>(channel.times.size() - 2)));
-                const float t0 = channel.times[index];
-                const float t1 = channel.times[index + 1];
-                blend = std::clamp((t - t0) / std::max(t1 - t0, 1.0e-6f), 0.0f, 1.0f);
-            }
-            const auto& a = channel.values[index];
-            const auto& b = channel.values[std::min(index + 1, channel.values.size() - 1)];
-            if (channel.path == AnimationPath::rotation) {
-                rotations[static_cast<std::size_t>(channel.joint)] = slerp(a, b, blend);
-            } else if (channel.path == AnimationPath::translation) {
-                translations[static_cast<std::size_t>(channel.joint)] =
-                    lerp_array(std::array<float, 3>{a[0], a[1], a[2]},
-                               std::array<float, 3>{b[0], b[1], b[2]}, blend);
-            } else {
-                scales[static_cast<std::size_t>(channel.joint)] =
-                    lerp_array(std::array<float, 3>{a[0], a[1], a[2]},
-                               std::array<float, 3>{b[0], b[1], b[2]}, blend);
-            }
-        }
-    }
-
-    std::vector<Mat4> world(model.joints.size(), identity());
-    std::vector<bool> solved(model.joints.size(), false);
-    const auto solve = [&](auto&& self, int index) -> Mat4 {
-        if (index < 0 || index >= static_cast<int>(model.joints.size())) {
-            return identity();
-        }
-        if (solved[static_cast<std::size_t>(index)]) {
-            return world[static_cast<std::size_t>(index)];
-        }
-        const SkinJoint& joint = model.joints[static_cast<std::size_t>(index)];
-        const Mat4 local = from_trs(translations[static_cast<std::size_t>(index)],
-                                    rotations[static_cast<std::size_t>(index)],
-                                    scales[static_cast<std::size_t>(index)]);
-        world[static_cast<std::size_t>(index)] = multiply(self(self, joint.parent), local);
-        solved[static_cast<std::size_t>(index)] = true;
-        return world[static_cast<std::size_t>(index)];
-    };
-    for (int i = 0; i < static_cast<int>(model.joints.size()); ++i) {
-        (void)solve(solve, i);
-    }
-
-    std::vector<Mat4> skin_matrices(model.joints.size(), identity());
-    for (std::size_t i = 0; i < model.joints.size(); ++i) {
-        const Mat4 inverse_bind = [&] {
-            Mat4 result{};
-            std::copy(model.joints[i].inverse_bind.begin(), model.joints[i].inverse_bind.end(),
-                      result.begin());
-            return result;
-        }();
-        skin_matrices[i] = multiply(world[i], inverse_bind);
-    }
-
+    const std::vector<Mat4> skin_matrices = compute_skin_matrices(model, clip_index, time);
     for (const SkinVertex& source : model.vertices) {
         Vec3 position{};
         Vec3 normal{};
@@ -483,6 +489,27 @@ void sample_skinned_model(const SkinnedModel& model, int clip_index, float time,
         }
         out.vertices.push_back(vertex);
     }
+}
+
+std::vector<std::array<float, 16>> sample_skin_palette(const SkinnedModel& model, int clip,
+                                                       float time) {
+    return compute_skin_matrices(model, clip, time);
+}
+
+std::vector<std::array<float, 16>> blend_skin_palettes(const std::vector<std::array<float, 16>>& a,
+                                                       const std::vector<std::array<float, 16>>& b,
+                                                       float blend) {
+    if (a.size() != b.size()) {
+        return blend < 0.5f ? a : b;
+    }
+    const float t = std::clamp(blend, 0.0f, 1.0f);
+    std::vector<std::array<float, 16>> result = a;
+    for (std::size_t joint = 0; joint < result.size(); ++joint) {
+        for (std::size_t i = 0; i < 16; ++i) {
+            result[joint][i] = a[joint][i] + (b[joint][i] - a[joint][i]) * t;
+        }
+    }
+    return result;
 }
 
 void sample_skinned_model_blend(const SkinnedModel& model, int clip_a, float time_a, int clip_b,

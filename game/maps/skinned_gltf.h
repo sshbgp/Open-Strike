@@ -57,6 +57,16 @@ struct SkinnedModel {
 [[nodiscard]] bool load_skinned_gltf(const std::string& path, SkinnedModel& model,
                                      std::string& error);
 
+// Computes the final skinning matrices for a clip/time. Each matrix is
+// column-major, matching glTF and the renderer's palette layout.
+[[nodiscard]] std::vector<std::array<float, 16>> sample_skin_palette(const SkinnedModel& model,
+                                                                     int clip, float time);
+
+// Linear matrix blend used to crossfade two sampled palettes.
+[[nodiscard]] std::vector<std::array<float, 16>>
+blend_skin_palettes(const std::vector<std::array<float, 16>>& a,
+                    const std::vector<std::array<float, 16>>& b, float blend);
+
 // CPU-skins the model at `time` into a standard geometry mesh. `clip` < 0
 // produces the bind pose.
 void sample_skinned_model(const SkinnedModel& model, int clip, float time, GeometryMesh& out);

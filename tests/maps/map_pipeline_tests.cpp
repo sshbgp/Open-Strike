@@ -1,5 +1,6 @@
 #include "game/maps/gltf_loader.h"
 #include "game/maps/map_geometry.h"
+#include "game/maps/player_model.h"
 #include "game/maps/skinned_gltf.h"
 #include "game/maps/trenchbroom_import.h"
 #include "game/maps/wmap_loader.h"
@@ -223,6 +224,32 @@ TEST_F(MapPipelineTest, ValidatesRuntimeMapRequirements) {
     site.box = {{0.0f, 0.0f, 0.0f}, {32.0f, 32.0f, 32.0f}};
     map.bombsites.push_back(site);
     EXPECT_TRUE(ose::maps::validate_runtime_map(map).empty());
+}
+
+TEST(PlayerModel, BuildsBlockoutSkeletonAndAnimatedPalette) {
+    const ose::maps::SkinnedModel model = ose::maps::make_blockout_player_model();
+    EXPECT_GE(model.vertices.size(), 100u);
+    EXPECT_FALSE(model.indices.empty());
+    EXPECT_EQ(model.joints.size(), 8u);
+    ASSERT_GE(model.clips.size(), 2u);
+
+    const auto bind = ose::maps::sample_skin_palette(model, -1, 0.0f);
+    const auto run = ose::maps::sample_skin_palette(model, 1, 0.2f);
+    ASSERT_EQ(bind.size(), model.joints.size());
+    ASSERT_EQ(run.size(), model.joints.size());
+    bool differs = false;
+    for (std::size_t joint = 0; joint < bind.size(); ++joint) {
+        for (std::size_t i = 0; i < 16; ++i) {
+            if (std::abs(bind[joint][i] - run[joint][i]) > 1.0e-4f) {
+                differs = true;
+            }
+        }
+    }
+    EXPECT_TRUE(differs);
+
+    const auto blended = ose::maps::blend_skin_palettes(bind, run, 0.5f);
+    ASSERT_EQ(blended.size(), bind.size());
+    EXPECT_TRUE(std::isfinite(blended.front().front()));
 }
 
 TEST(SkinnedGltf, LoadsAndSamplesGeneratedViewmodel) {

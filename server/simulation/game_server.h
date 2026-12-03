@@ -42,6 +42,7 @@ struct ClientSession {
     uint32_t last_client_tick = 0;
     MovementInput last_input{};
     bool has_last_input = false;
+    float last_yaw_degrees = 0.0f;
     double last_seen = 0.0;
     float health = 100.0f;
     float armor = 0.0f;
