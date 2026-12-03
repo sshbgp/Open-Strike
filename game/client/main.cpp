@@ -1,5 +1,6 @@
 // Open-Strike client.
 
+#include "engine/audio/audio.h"
 #include "engine/console/console.h"
 #include "engine/core/clock.h"
 #include "engine/core/frame_stats.h"
@@ -355,6 +356,25 @@ int main(int argc, char** argv) {
     log::info("Mouse: sensitivity {:.2f}, m_yaw {:.3f}, m_pitch {:.3f}, raw relative input",
               mouse_sensitivity, mouse_yaw, mouse_pitch);
 
+    AudioEngine audio;
+    std::string audio_error;
+    if (audio.init(audio_error)) {
+        for (const auto& [name, path] : std::array<std::pair<const char*, const char*>, 6>{
+                 std::pair{"gunshot_rifle", "assets/audio/gunshot_rifle.wav"},
+                 std::pair{"footstep", "assets/audio/footstep.wav"},
+                 std::pair{"reload", "assets/audio/reload.wav"},
+                 std::pair{"jump", "assets/audio/jump.wav"},
+                 std::pair{"land", "assets/audio/land.wav"},
+                 std::pair{"ui_click", "assets/audio/ui_click.wav"}}) {
+            std::string clip_error;
+            if (!audio.load_clip(name, path, clip_error)) {
+                log::warn("{}", clip_error);
+            }
+        }
+    } else {
+        log::warn("Audio disabled: {}", audio_error);
+    }
+
     MovementRules rules = make_movement_rules(movement_profile);
     rules.fixed_dt = 1.0 / 128.0;
     log::info("Movement profile: {}", movement_profile_name(movement_profile));
@@ -446,6 +466,8 @@ int main(int argc, char** argv) {
     int console_history_index = -1;
     std::vector<Tracer> tracers;
     std::vector<Particle> particles;
+    double footstep_timer = 0.0;
+    bool previous_grounded = true;
     DisplayMode current_display_mode = platform.display_mode();
     std::vector<DisplayResolution> resolutions = platform.available_resolutions();
     int settings_width = window_width;
@@ -825,6 +847,10 @@ int main(int argc, char** argv) {
         if (settings_open || console_open) {
             frame = InputFrame{};
         }
+        if (audio.valid()) {
+            audio.set_master_volume(console.get_float("volume", 1.0f));
+            audio.set_muted(console.get_bool("snd_mute", false));
+        }
 
         const LookDelta look = look_delta_from_mouse(frame.mouse_dx, frame.mouse_dy,
                                                      mouse_sensitivity, mouse_yaw, mouse_pitch);
@@ -903,6 +929,9 @@ int main(int argc, char** argv) {
         // Weapon state, reload and hitscan firing.
         weapon.tick(weapon_state, now);
         if (frame.reload.pressed) {
+            if (audio.valid()) {
+                audio.play("reload", 0.7f);
+            }
             (void)weapon.start_reload(weapon_state, now);
         }
         if (!buy_menu_open && frame.fire.down) {
@@ -943,6 +972,9 @@ int main(int argc, char** argv) {
                 }
             }
             if (shot_fired) {
+                if (audio.valid()) {
+                    audio.play("gunshot_rifle", 0.85f);
+                }
                 Vec3 effect_end = fire.origin + fire.direction * 3000.0f;
                 Vec3 effect_normal{0.0f, 0.0f, 1.0f};
                 float nearest = 3000.0f;
@@ -1076,6 +1108,23 @@ int main(int argc, char** argv) {
             viewmodel_render.position.x += lateral * 0.2f;
             viewmodel_render.position.y += vertical * 0.1f;
             viewmodel_render.position.z -= vertical * 0.4f;
+        }
+
+        if (audio.valid()) {
+            const float speed_now = length_2d(state.velocity);
+            if (state.grounded && speed_now > 20.0f) {
+                footstep_timer -= frame_time;
+                if (footstep_timer <= 0.0) {
+                    audio.play("footstep", std::clamp(speed_now / 250.0f, 0.25f, 0.75f));
+                    footstep_timer = std::clamp(0.52f - speed_now * 0.0011f, 0.22f, 0.52f);
+                }
+            } else {
+                footstep_timer = std::min(footstep_timer, 0.05);
+            }
+            if (!previous_grounded && state.grounded) {
+                audio.play("land", 0.55f);
+            }
+            previous_grounded = state.grounded;
         }
 
         renderer.set_viewmodel(viewmodel_render);
@@ -1818,6 +1867,9 @@ int main(int argc, char** argv) {
         }
 
         // Allow Alt+F4 / window close to be handled promptly next iteration.
+        if (audio.valid() && frame.jump.pressed) {
+            audio.play("jump", 0.45f);
+        }
         running = platform.valid();
         ++frame_count;
         if (max_frames > 0 && frame_count >= max_frames) {
@@ -1835,6 +1887,7 @@ int main(int argc, char** argv) {
     if (network) {
         network->close();
     }
+    audio.shutdown();
     renderer.shutdown();
     platform.destroy();
     log::info("Client exited after {} simulation ticks and {} shots; frames {} "

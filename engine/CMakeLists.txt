@@ -63,4 +63,5 @@ os_set_warnings(os_net)
 add_library(OpenStrike::Net ALIAS os_net)
 
 add_subdirectory(platform)
+add_subdirectory(audio)
 add_subdirectory(renderer)
