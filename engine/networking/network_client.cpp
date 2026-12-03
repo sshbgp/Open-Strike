@@ -163,6 +163,22 @@ void NetworkClient::receive(double now) {
             continue;
         }
 
+        if (*type == PacketType::time_ping) {
+            TimePing ping;
+            if (deserialize_time_ping(datagram.data, ping)) {
+                TimePong pong;
+                pong.sequence = ping.sequence;
+                pong.client_time = ping.client_time;
+                pong.server_time = clock_sync_.estimated_server_time(now);
+                pong.server_tick = 0;
+                std::string send_error;
+                if (!socket_.send_to(server_, serialize_time_pong(pong), send_error)) {
+                    last_error_ = send_error;
+                }
+            }
+            continue;
+        }
+
         if (*type == PacketType::time_pong) {
             TimePong pong;
             if (deserialize_time_pong(datagram.data, pong)) {

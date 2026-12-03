@@ -64,6 +64,12 @@ struct ClientSession {
     uint64_t packets_rejected = 0;
     double packet_window_start = 0.0;
     uint32_t packets_in_window = 0;
+    double rtt_seconds = 0.0;
+    bool has_rtt = false;
+    uint32_t next_time_ping_sequence = 1;
+    double next_time_ping_time = 0.0;
+    uint32_t pending_time_ping_sequence = 0;
+    double pending_time_ping_sent = 0.0;
 };
 
 struct ServerMessage {
@@ -88,6 +94,7 @@ class GameServer {
     [[nodiscard]] net::WorldSnapshot build_snapshot() const;
     [[nodiscard]] std::vector<std::pair<net::Endpoint, std::vector<uint8_t>>>
     build_snapshot_packets() const;
+    [[nodiscard]] std::vector<ServerMessage> build_time_sync_packets(double now);
 
     [[nodiscard]] const std::vector<ClientSession>& sessions() const {
         return sessions_;

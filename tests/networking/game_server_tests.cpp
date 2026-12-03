@@ -512,3 +512,26 @@ TEST(GameServer, AnswersTimePingWithServerClock) {
     EXPECT_DOUBLE_EQ(pong.server_time, game.server_time());
     EXPECT_EQ(pong.server_tick, game.tick_count());
 }
+TEST(GameServer, ServerInitiatedTimeSyncMeasuresRtt) {
+    GameServer game{test_config(1), test_rules(), CollisionWorld{}};
+    const Endpoint endpoint{"127.0.0.1", 6400};
+    (void)game.handle_packet(endpoint, serialize_client_hello({}), 0.0);
+
+    const auto pings = game.build_time_sync_packets(10.0);
+    ASSERT_EQ(pings.size(), 1u);
+    TimePing ping;
+    ASSERT_TRUE(deserialize_time_ping(pings.front().data, ping));
+    EXPECT_TRUE(game.build_time_sync_packets(10.5).empty());
+
+    TimePong pong;
+    pong.sequence = ping.sequence;
+    pong.client_time = ping.client_time;
+    pong.server_time = 0.0;
+    pong.server_tick = 0;
+    (void)game.handle_packet(endpoint, serialize_time_pong(pong), 10.05);
+
+    ASSERT_EQ(game.client_count(), 1u);
+    const ClientSession& session = game.sessions().front();
+    EXPECT_TRUE(session.has_rtt);
+    EXPECT_NEAR(session.rtt_seconds, 0.05, 1e-9);
+}

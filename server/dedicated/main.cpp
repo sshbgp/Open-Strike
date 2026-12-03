@@ -221,6 +221,15 @@ int main(int argc, char** argv) {
             accumulator = 0.0; // drop excess rather than spiral
         }
 
+        for (const auto& message : game.build_time_sync_packets(now)) {
+            std::string send_error;
+            if (socket.send_to(message.endpoint, message.data, send_error)) {
+                ++packets_out;
+            } else {
+                log::warn("send time sync to {}: {}", message.endpoint.to_string(), send_error);
+            }
+        }
+
         snapshot_timer += frame_time;
         if (snapshot_timer >= snapshot_interval) {
             snapshot_timer = 0.0;

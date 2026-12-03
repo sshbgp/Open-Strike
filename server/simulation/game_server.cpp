@@ -181,6 +181,28 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
         return {};
     }
 
+    case net::PacketType::time_pong: {
+        net::TimePong pong;
+        if (!net::deserialize_time_pong(data, pong)) {
+            return {};
+        }
+        ClientSession* session = find_session(from);
+        if (session == nullptr || !packet_allowed(*session)) {
+            return {};
+        }
+        session->last_seen = now;
+        if (pong.sequence == session->pending_time_ping_sequence) {
+            const double rtt = now - session->pending_time_ping_sent;
+            if (rtt >= 0.0 && rtt <= 2.0) {
+                session->rtt_seconds =
+                    session->has_rtt ? session->rtt_seconds * 0.8 + rtt * 0.2 : rtt;
+                session->has_rtt = true;
+            }
+            session->pending_time_ping_sequence = 0;
+        }
+        return {};
+    }
+
     case net::PacketType::time_ping: {
         net::TimePing ping;
         if (!net::deserialize_time_ping(data, ping)) {
@@ -437,8 +459,10 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
             break;
         }
     }
+    const double measured_rewind = shooter.has_rtt ? shooter.rtt_seconds + 0.05 : kMaxRewindSeconds;
+    const double rewind_limit = std::clamp(measured_rewind, 0.05, kMaxRewindSeconds);
     const auto max_rewind_ticks =
-        static_cast<uint32_t>(std::max(1.0, kMaxRewindSeconds / config_.tick_seconds));
+        static_cast<uint32_t>(std::max(1.0, rewind_limit / config_.tick_seconds));
     const uint32_t min_tick = server_tick_ > max_rewind_ticks ? server_tick_ - max_rewind_ticks : 0;
     rewind_tick = std::clamp(rewind_tick, min_tick, server_tick_);
 
@@ -673,6 +697,23 @@ net::WorldSnapshot GameServer::build_snapshot() const {
         snapshot.players.push_back(player);
     }
     return snapshot;
+}
+
+std::vector<ServerMessage> GameServer::build_time_sync_packets(double now) {
+    std::vector<ServerMessage> packets;
+    for (ClientSession& session : sessions_) {
+        if (now < session.next_time_ping_time) {
+            continue;
+        }
+        net::TimePing ping;
+        ping.sequence = session.next_time_ping_sequence++;
+        ping.client_time = now;
+        session.pending_time_ping_sequence = ping.sequence;
+        session.pending_time_ping_sent = now;
+        session.next_time_ping_time = now + 1.0;
+        packets.push_back({session.endpoint, net::serialize_time_ping(ping)});
+    }
+    return packets;
 }
 
 std::vector<std::pair<net::Endpoint, std::vector<uint8_t>>>
