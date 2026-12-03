@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/core/math.h"
 #include "engine/weapons/weapon_def.h"
 
 #include <string>
@@ -48,6 +49,7 @@ struct MapObject {
     float d = 0.0f;
     float h = 0.0f;
     float slope_height = 0.0f;
+    std::vector<Plane> planes;
     float angle = 0.0f;
     std::string material = "dev_grey";
     std::string property;

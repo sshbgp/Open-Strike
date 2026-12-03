@@ -12,8 +12,15 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 namespace {
+
+[[nodiscard]] std::vector<ose::Plane> box_planes(const ose::Aabb& box) {
+    return {{{1.0f, 0.0f, 0.0f}, box.max.x}, {{-1.0f, 0.0f, 0.0f}, -box.min.x},
+            {{0.0f, 1.0f, 0.0f}, box.max.y}, {{0.0f, -1.0f, 0.0f}, -box.min.y},
+            {{0.0f, 0.0f, 1.0f}, box.max.z}, {{0.0f, 0.0f, -1.0f}, -box.min.z}};
+}
 
 constexpr const char* kMap = R"({
 "classname" "worldspawn"
@@ -102,6 +109,14 @@ TEST_F(MapPipelineTest, ImportsTrenchBroomEntitiesAndBrushBounds) {
     ASSERT_EQ(map.brushes.size(), 1u);
     EXPECT_FLOAT_EQ(map.brushes[0].box.min.x, -64.0f);
     EXPECT_FLOAT_EQ(map.brushes[0].box.max.z, 64.0f);
+    ASSERT_EQ(map.brushes[0].planes.size(), 6u);
+    bool found_top = false;
+    for (const ose::Plane& plane : map.brushes[0].planes) {
+        if (plane.normal.z > 0.99f && std::abs(plane.distance - 64.0f) < 0.01f) {
+            found_top = true;
+        }
+    }
+    EXPECT_TRUE(found_top);
     ASSERT_EQ(map.terrorist_spawns.size(), 1u);
     EXPECT_FLOAT_EQ(map.terrorist_spawns[0].position.z, 32.0f);
     ASSERT_EQ(map.bombsites.size(), 1u);
@@ -124,6 +139,37 @@ TEST_F(MapPipelineTest, SavesAndReloadsRuntimeMap) {
     EXPECT_EQ(loaded.brushes.size(), imported.brushes.size());
     EXPECT_EQ(loaded.terrorist_spawns.size(), imported.terrorist_spawns.size());
     EXPECT_EQ(loaded.bombsites.size(), imported.bombsites.size());
+    ASSERT_EQ(loaded.brushes.size(), 1u);
+    ASSERT_EQ(loaded.brushes[0].planes.size(), imported.brushes[0].planes.size());
+    for (const ose::Plane& plane : loaded.brushes[0].planes) {
+        EXPECT_TRUE(ose::is_finite(plane.normal));
+        EXPECT_TRUE(std::isfinite(plane.distance));
+    }
+}
+
+TEST_F(MapPipelineTest, RendersConvexBrushFaces) {
+    ose::maps::RuntimeMap map;
+    ose::maps::MapBrush brush;
+    brush.box = {{-32.0f, -32.0f, 0.0f}, {32.0f, 32.0f, 64.0f}};
+    brush.planes = box_planes(brush.box);
+    brush.material = "dev_grey";
+    map.brushes.push_back(brush);
+
+    const ose::maps::GeometryMesh geometry = ose::maps::build_map_geometry(map);
+    ASSERT_EQ(geometry.vertices.size(), 24u);
+    ASSERT_EQ(geometry.indices.size(), 36u);
+    float min_x = geometry.vertices.front().position.x;
+    float max_z = geometry.vertices.front().position.z;
+    for (const ose::maps::GeometryVertex& vertex : geometry.vertices) {
+        min_x = std::min(min_x, vertex.position.x);
+        max_z = std::max(max_z, vertex.position.z);
+        EXPECT_NEAR(ose::length(vertex.normal), 1.0f, 0.001f);
+    }
+    EXPECT_FLOAT_EQ(min_x, -32.0f);
+    EXPECT_FLOAT_EQ(max_z, 64.0f);
+    for (const std::uint32_t index : geometry.indices) {
+        EXPECT_LT(index, geometry.vertices.size());
+    }
 }
 
 TEST_F(MapPipelineTest, LoadsGltfTriangle) {

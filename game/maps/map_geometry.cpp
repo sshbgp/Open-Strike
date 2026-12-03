@@ -62,10 +62,130 @@ void append_face(GeometryMesh& mesh, const RuntimeMap& map, const Vec3& a, const
                         {first, first + 1, first + 2, first, first + 2, first + 3});
 }
 
+void append_polygon(GeometryMesh& mesh, const RuntimeMap& map, const std::vector<Vec3>& points,
+                    const Vec3& normal, const MaterialInfo& material) {
+    if (points.size() < 3) {
+        return;
+    }
+    Vec3 center{};
+    for (const Vec3& point : points) {
+        center += point;
+    }
+    center = center / static_cast<float>(points.size());
+    const Vec3 color = shade(map, center, normal, material.color);
+    const Vec3 u_axis = normalized(points[1] - points[0]);
+    const Vec3 v_axis = normalized(cross(normal, u_axis));
+
+    const uint32_t first = static_cast<uint32_t>(mesh.vertices.size());
+    for (const Vec3& point : points) {
+        GeometryVertex vertex;
+        vertex.position = point;
+        vertex.normal = normal;
+        vertex.color = color;
+        vertex.u = dot(point - points[0], u_axis) / 64.0f;
+        vertex.v = dot(point - points[0], v_axis) / 64.0f;
+        vertex.material = static_cast<float>(material.layer);
+        mesh.vertices.push_back(vertex);
+    }
+    for (std::size_t i = 1; i + 1 < points.size(); ++i) {
+        mesh.indices.push_back(first);
+        mesh.indices.push_back(first + static_cast<uint32_t>(i));
+        mesh.indices.push_back(first + static_cast<uint32_t>(i) + 1);
+    }
+}
+
+[[nodiscard]] std::vector<Vec3> face_polygon(const std::vector<Plane>& planes,
+                                             std::size_t face_index) {
+    const Plane& face = planes[face_index];
+    std::vector<Vec3> points;
+    for (std::size_t j = 0; j < planes.size(); ++j) {
+        if (j == face_index) {
+            continue;
+        }
+        for (std::size_t k = j + 1; k < planes.size(); ++k) {
+            if (k == face_index) {
+                continue;
+            }
+            const Plane& b = planes[j];
+            const Plane& c = planes[k];
+            const float determinant = dot(face.normal, cross(b.normal, c.normal));
+            if (std::abs(determinant) < 1.0e-5f) {
+                continue;
+            }
+            const Vec3 point = (cross(b.normal, c.normal) * face.distance +
+                                cross(c.normal, face.normal) * b.distance +
+                                cross(face.normal, b.normal) * c.distance) /
+                               determinant;
+
+            bool inside = true;
+            for (const Plane& plane : planes) {
+                if (dot(plane.normal, point) - plane.distance > 0.05f) {
+                    inside = false;
+                    break;
+                }
+            }
+            if (!inside) {
+                continue;
+            }
+            bool duplicate = false;
+            for (const Vec3& existing : points) {
+                if (length_squared(existing - point) < 0.01f) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate) {
+                points.push_back(point);
+            }
+        }
+    }
+    if (points.size() < 3) {
+        return {};
+    }
+
+    Vec3 center{};
+    for (const Vec3& point : points) {
+        center += point;
+    }
+    center = center / static_cast<float>(points.size());
+    const Vec3 u_axis = normalized(points.front() - center);
+    const Vec3 v_axis = cross(face.normal, u_axis);
+    std::sort(points.begin(), points.end(), [&](const Vec3& lhs, const Vec3& rhs) {
+        const Vec3 a = lhs - center;
+        const Vec3 b = rhs - center;
+        return std::atan2(dot(a, v_axis), dot(a, u_axis)) <
+               std::atan2(dot(b, v_axis), dot(b, u_axis));
+    });
+
+    const Vec3 winding = cross(points[1] - points[0], points[2] - points[0]);
+    if (dot(winding, face.normal) < 0.0f) {
+        std::reverse(points.begin(), points.end());
+    }
+    return points;
+}
+
+std::size_t append_convex_brush(GeometryMesh& mesh, const RuntimeMap& map, const MapBrush& brush,
+                                const MaterialInfo& material) {
+    std::size_t faces = 0;
+    for (std::size_t i = 0; i < brush.planes.size(); ++i) {
+        const std::vector<Vec3> points = face_polygon(brush.planes, i);
+        if (points.size() < 3) {
+            continue;
+        }
+        append_polygon(mesh, map, points, brush.planes[i].normal, material);
+        ++faces;
+    }
+    return faces;
+}
+
 void append_brush(GeometryMesh& mesh, const RuntimeMap& map, const MapBrush& brush) {
     const MaterialInfo material = material_info(brush.material);
     const Vec3 min = brush.box.min;
     const Vec3 max = brush.box.max;
+
+    if (brush.planes.size() >= 4 && append_convex_brush(mesh, map, brush, material) > 0) {
+        return;
+    }
 
     if (brush.slope_height != 0.0f) {
         const Vec3 top0{min.x, min.y, max.z};

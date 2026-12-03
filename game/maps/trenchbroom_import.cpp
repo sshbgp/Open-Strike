@@ -154,6 +154,26 @@ void finish_brush(Brush& brush) {
     }
     brush.bounds = {min, max};
     brush.valid = found;
+    if (!found) {
+        return;
+    }
+
+    // TrenchBroom winding can define either side of the solid consistently.
+    // Make every plane outward-facing so the runtime convention is always
+    // dot(normal, point) <= distance inside the brush.
+    const Vec3 center = (min + max) * 0.5f;
+    std::size_t outside = 0;
+    for (const Face& face : brush.faces) {
+        if (dot(face.normal, center) - face.distance > 0.0f) {
+            ++outside;
+        }
+    }
+    if (outside * 2 > brush.faces.size()) {
+        for (Face& face : brush.faces) {
+            face.normal = -face.normal;
+            face.distance = -face.distance;
+        }
+    }
 }
 
 [[nodiscard]] Brush parse_brush(const std::vector<std::string>& tokens, std::size_t& index) {
@@ -277,6 +297,12 @@ void append_brushes(RuntimeMap& map, const Entity& entity) {
         if (!brush.faces.empty() && !brush.faces.front().texture.empty()) {
             output.material = brush.faces.front().texture;
         }
+        output.planes.reserve(brush.faces.size());
+        for (const Face& face : brush.faces) {
+            if (is_finite(face.normal) && std::isfinite(face.distance)) {
+                output.planes.push_back({face.normal, face.distance});
+            }
+        }
         map.brushes.push_back(std::move(output));
     }
 }
@@ -366,7 +392,7 @@ bool save_runtime_map(const std::string& path, const RuntimeMap& map, std::strin
     try {
         json root;
         root["format"] = "openstrike-wmap";
-        root["version"] = 1;
+        root["version"] = 2;
         root["name"] = map.name;
         root["author"] = map.author;
         root["objects"] = json::array();
@@ -386,7 +412,28 @@ bool save_runtime_map(const std::string& path, const RuntimeMap& map, std::strin
                                        {"property", property}});
         };
         for (const MapBrush& brush : map.brushes) {
-            push_box("brush", brush.box, brush.name, brush.material, "");
+            json item = {{"kind", "brush"},
+                         {"name", brush.name},
+                         {"x", brush.box.min.x},
+                         {"y", brush.box.min.y},
+                         {"z", brush.box.min.z},
+                         {"w", brush.box.max.x - brush.box.min.x},
+                         {"d", brush.box.max.y - brush.box.min.y},
+                         {"h", brush.box.max.z - brush.box.min.z},
+                         {"angle", 0.0f},
+                         {"material", brush.material},
+                         {"property", ""},
+                         {"slope_height", brush.slope_height}};
+            if (!brush.planes.empty()) {
+                item["planes"] = json::array();
+                for (const Plane& plane : brush.planes) {
+                    item["planes"].push_back({{"nx", plane.normal.x},
+                                              {"ny", plane.normal.y},
+                                              {"nz", plane.normal.z},
+                                              {"distance", plane.distance}});
+                }
+            }
+            root["objects"].push_back(std::move(item));
         }
         for (const MapSpawn& spawn : map.terrorist_spawns) {
             root["objects"].push_back({{"kind", "terrorist_spawn"},

@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <limits>
+#include <vector>
 
 namespace {
 
@@ -40,6 +41,23 @@ struct Harness {
     MovementInput input;
     input.wish_dir = {1.0f, 0.0f, 0.0f};
     return input;
+}
+
+[[nodiscard]] std::vector<Plane> box_planes(const Aabb& box) {
+    return {{{1.0f, 0.0f, 0.0f}, box.max.x}, {{-1.0f, 0.0f, 0.0f}, -box.min.x},
+            {{0.0f, 1.0f, 0.0f}, box.max.y}, {{0.0f, -1.0f, 0.0f}, -box.min.y},
+            {{0.0f, 0.0f, 1.0f}, box.max.z}, {{0.0f, 0.0f, -1.0f}, -box.min.z}};
+}
+
+[[nodiscard]] std::vector<Plane> wedge_planes(const Aabb& box, float rise) {
+    const float width = box.max.x - box.min.x;
+    const Plane top{normalized({-rise, 0.0f, width}), 0.0f};
+    return {{{1.0f, 0.0f, 0.0f}, box.max.x},
+            {{-1.0f, 0.0f, 0.0f}, -box.min.x},
+            {{0.0f, 1.0f, 0.0f}, box.max.y},
+            {{0.0f, -1.0f, 0.0f}, -box.min.y},
+            {top.normal, dot(top.normal, {box.min.x, box.min.y, box.max.z})},
+            {{0.0f, 0.0f, -1.0f}, -box.min.z}};
 }
 
 } // namespace
@@ -258,4 +276,82 @@ TEST(Slopes, SlopeRiseIsDeterministic) {
     const MovementState b = run();
     EXPECT_EQ(a.position.x, b.position.x);
     EXPECT_EQ(a.position.z, b.position.z);
+}
+
+TEST(Convex, WallStopsAndSlides) {
+    Harness h;
+    const Aabb box{{100.0f, -200.0f, 0.0f}, {132.0f, 200.0f, 72.0f}};
+    h.world.add_convex(box, box_planes(box));
+    h.state.velocity = {250.0f, 250.0f, 0.0f};
+
+    MovementInput input;
+    input.wish_dir = {1.0f, 1.0f, 0.0f};
+    h.ticks(96, input);
+
+    EXPECT_LE(h.state.position.x, 84.5f);
+    EXPECT_GT(h.state.position.y, 80.0f);
+    EXPECT_GT(h.state.velocity.y, 0.0f);
+    EXPECT_FALSE(
+        h.world.hull_overlaps_solid(h.state.position, h.movement.hull_half_extents(h.state)));
+}
+
+TEST(Convex, ThinWallStopsHighSpeedSweep) {
+    Harness h;
+    const Aabb box{{100.0f, -200.0f, 0.0f}, {104.0f, 200.0f, 72.0f}};
+    h.world.add_convex(box, box_planes(box));
+    h.state.velocity = {20000.0f, 0.0f, 0.0f};
+
+    h.tick(MovementInput{});
+
+    EXPECT_LE(h.state.position.x, 84.5f);
+    EXPECT_LE(h.state.velocity.x, 0.0f);
+}
+
+TEST(Convex, PlayerWalksUpWedge) {
+    Harness h;
+    const Aabb box{{0.0f, -100.0f, 0.0f}, {300.0f, 100.0f, 40.0f}};
+    const Aabb bounds{{0.0f, -100.0f, 0.0f}, {300.0f, 100.0f, 104.0f}};
+    h.world.add_convex(bounds, wedge_planes(box, 64.0f));
+    h.state.position = {10.0f, 0.0f, 40.0f};
+    h.state.grounded = true;
+
+    h.ticks(96, forward_input());
+
+    EXPECT_GT(h.state.position.x, 100.0f);
+    EXPECT_GT(h.state.position.z, 55.0f);
+    EXPECT_TRUE(h.state.grounded);
+}
+
+TEST(Convex, FallingPlayerLandsOnSurface) {
+    Harness h;
+    const Aabb box{{0.0f, -100.0f, 0.0f}, {300.0f, 100.0f, 40.0f}};
+    h.world.add_convex(box, box_planes(box));
+    h.state.position = {150.0f, 0.0f, 200.0f};
+    h.state.grounded = false;
+
+    h.ticks(512, MovementInput{});
+
+    EXPECT_TRUE(h.state.grounded);
+    EXPECT_NEAR(h.state.position.z, 40.0f, 0.5f);
+}
+
+TEST(Convex, RepeatedSimulationIsDeterministic) {
+    auto run = []() {
+        Harness h;
+        const Aabb box{{100.0f, -200.0f, 0.0f}, {132.0f, 200.0f, 72.0f}};
+        h.world.add_convex(box, box_planes(box));
+        h.state.velocity = {250.0f, 120.0f, 0.0f};
+        MovementInput input;
+        input.wish_dir = {1.0f, 0.5f, 0.0f};
+        h.ticks(300, input);
+        return h.state;
+    };
+    const MovementState a = run();
+    const MovementState b = run();
+    EXPECT_EQ(a.position.x, b.position.x);
+    EXPECT_EQ(a.position.y, b.position.y);
+    EXPECT_EQ(a.position.z, b.position.z);
+    EXPECT_EQ(a.velocity.x, b.velocity.x);
+    EXPECT_EQ(a.velocity.y, b.velocity.y);
+    EXPECT_EQ(a.velocity.z, b.velocity.z);
 }

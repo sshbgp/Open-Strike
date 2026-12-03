@@ -18,12 +18,20 @@ struct Slope {
     float rise = 0.0f;
 };
 
+// Arbitrary convex solid described by outward-facing half-spaces. `bounds` is
+// only an acceleration/bounds hint; collision uses the plane list directly.
+struct ConvexBrush {
+    Aabb bounds;
+    std::vector<Plane> planes;
+};
+
 // Axis-aligned static collision world used by the headless simulation.
 //
 // Convention: a player's position is the centre of the *feet*, and the hull
 // extends from position.z to position.z + 2 * half_extents.z.
 //
-// Collision uses swept AABBs; convex brush collision is not implemented.
+// Collision uses swept AABBs for boxes; arbitrary convex brushes use iterative
+// substeps and plane projection to prevent tunnelling and support sliding.
 class CollisionWorld {
   public:
     void set_ground_height(float z) {
@@ -39,15 +47,24 @@ class CollisionWorld {
     void add_slope(const Aabb& box, float rise) {
         slopes_.push_back({box, rise});
     }
+    void add_convex(const Aabb& bounds, const std::vector<Plane>& planes) {
+        if (planes.size() >= 4) {
+            convex_.push_back({bounds, planes});
+        }
+    }
     void clear_boxes() {
         boxes_.clear();
         slopes_.clear();
+        convex_.clear();
     }
     [[nodiscard]] const std::vector<Aabb>& boxes() const {
         return boxes_;
     }
     [[nodiscard]] const std::vector<Slope>& slopes() const {
         return slopes_;
+    }
+    [[nodiscard]] const std::vector<ConvexBrush>& convex_brushes() const {
+        return convex_;
     }
 
     struct MoveResult {
@@ -72,6 +89,7 @@ class CollisionWorld {
 
     std::vector<Aabb> boxes_;
     std::vector<Slope> slopes_;
+    std::vector<ConvexBrush> convex_;
     float ground_z_ = 0.0f;
 };
 

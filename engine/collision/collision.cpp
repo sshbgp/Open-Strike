@@ -19,6 +19,124 @@ struct Expanded {
     return {box.min - half, box.max + half};
 }
 
+[[nodiscard]] float support_radius(const Plane& plane, const Vec3& half) {
+    return half.x * std::abs(plane.normal.x) + half.y * std::abs(plane.normal.y) +
+           half.z * std::abs(plane.normal.z);
+}
+
+struct ConvexContact {
+    bool valid = false;
+    Vec3 normal{};
+    float depth = 0.0f;
+};
+
+// Returns the nearest face that the hull is overlapping. The support radius
+// treats the hull as its exact projection onto each plane, so this also works
+// for slanted faces. A face only counts as separating when the whole hull is
+// outside it, not merely the hull centre.
+[[nodiscard]] bool convex_contact(const ConvexBrush& brush, const Vec3& center, const Vec3& half,
+                                  ConvexContact& contact) {
+    if (center.x + half.x < brush.bounds.min.x - kContactEpsilon ||
+        center.x - half.x > brush.bounds.max.x + kContactEpsilon ||
+        center.y + half.y < brush.bounds.min.y - kContactEpsilon ||
+        center.y - half.y > brush.bounds.max.y + kContactEpsilon ||
+        center.z + half.z < brush.bounds.min.z - kContactEpsilon ||
+        center.z - half.z > brush.bounds.max.z + kContactEpsilon) {
+        return false;
+    }
+
+    float best_depth = 1.0e30f;
+    Vec3 best_normal{};
+    for (const Plane& plane : brush.planes) {
+        const float radius = support_radius(plane, half);
+        const float min_support = dot(plane.normal, center) - radius;
+        if (min_support > plane.distance + kContactEpsilon) {
+            return false;
+        }
+        const float depth = plane.distance - min_support;
+        if (depth < best_depth) {
+            best_depth = depth;
+            best_normal = plane.normal;
+        }
+    }
+    if (best_depth == 1.0e30f) {
+        return false;
+    }
+    contact.valid = true;
+    contact.normal = best_normal;
+    contact.depth = std::max(best_depth, 0.0f);
+    return true;
+}
+
+void record_contact(const ConvexContact& contact, CollisionWorld::MoveResult& result) {
+    if (contact.normal.z > 0.7f) {
+        result.grounded = true;
+    }
+    const Vec3 absolute{std::abs(contact.normal.x), std::abs(contact.normal.y),
+                        std::abs(contact.normal.z)};
+    if (absolute.x >= absolute.y && absolute.x >= absolute.z) {
+        result.hit_x = true;
+    } else if (absolute.y >= absolute.z) {
+        result.hit_y = true;
+    } else {
+        result.hit_z = true;
+    }
+}
+
+[[nodiscard]] bool resolve_convex_overlaps(const std::vector<ConvexBrush>& brushes, Vec3& center,
+                                           Vec3& velocity, const Vec3& half,
+                                           CollisionWorld::MoveResult& result) {
+    bool pushed = false;
+    for (const ConvexBrush& brush : brushes) {
+        ConvexContact contact;
+        if (!convex_contact(brush, center, half, contact)) {
+            continue;
+        }
+        if (contact.depth > 0.0f) {
+            center += contact.normal * contact.depth;
+        }
+        const float normal_speed = dot(velocity, contact.normal);
+        if (normal_speed < 0.0f) {
+            velocity -= contact.normal * normal_speed;
+        }
+        record_contact(contact, result);
+        pushed = true;
+    }
+    return pushed;
+}
+
+void move_convex(const std::vector<ConvexBrush>& brushes, Vec3& center, Vec3& velocity,
+                 const Vec3& delta, const Vec3& half, CollisionWorld::MoveResult& result) {
+    if (brushes.empty()) {
+        return;
+    }
+
+    constexpr float kMaxSubstep = 4.0f;
+    const float distance = length(delta);
+    const int steps = std::clamp(static_cast<int>(std::ceil(distance / kMaxSubstep)), 1, 16);
+    const Vec3 step = delta / static_cast<float>(steps);
+    for (int substep = 0; substep < steps; ++substep) {
+        center += step;
+        for (int iteration = 0; iteration < 4; ++iteration) {
+            if (!resolve_convex_overlaps(brushes, center, velocity, half, result)) {
+                break;
+            }
+        }
+    }
+
+    // Keep resting contact and ground state stable even when there is no motion.
+    for (const ConvexBrush& brush : brushes) {
+        ConvexContact contact;
+        if (!convex_contact(brush, center, half, contact)) {
+            continue;
+        }
+        record_contact(contact, result);
+        if (contact.normal.z > 0.7f && velocity.z < 0.0f) {
+            velocity.z = 0.0f;
+        }
+    }
+}
+
 } // namespace
 
 CollisionWorld::MoveResult CollisionWorld::move_hull(Vec3& feet_position, Vec3& velocity,
@@ -65,10 +183,15 @@ CollisionWorld::MoveResult CollisionWorld::move_hull(Vec3& feet_position, Vec3& 
             velocity[static_cast<std::size_t>(axis)] = 0.0f;
             pushed = true;
         }
+        if (resolve_convex_overlaps(convex_, center, velocity, half_extents, result)) {
+            pushed = true;
+        }
         if (!pushed) {
             break;
         }
     }
+
+    const Vec3 move_start = center;
 
     // 2. Sweep each axis independently.
     for (int axis = 0; axis < 3; ++axis) {
@@ -177,6 +300,15 @@ CollisionWorld::MoveResult CollisionWorld::move_hull(Vec3& feet_position, Vec3& 
         }
     }
 
+    // Arbitrary convex brushes are resolved after the axis sweep. Replay the
+    // displacement from the pre-sweep centre in small substeps so thin brushes
+    // cannot be tunnelled through and slanted faces still slide.
+    if (!convex_.empty()) {
+        Vec3 convex_center = move_start;
+        move_convex(convex_, convex_center, velocity, center - move_start, half_extents, result);
+        center = convex_center;
+    }
+
     feet_position = {center.x, center.y, center.z - half_extents.z};
 
     // 3. Ground detection: standing on the plane or on top of a box.
@@ -202,6 +334,12 @@ CollisionWorld::MoveResult CollisionWorld::move_hull(Vec3& feet_position, Vec3& 
         const float t = std::clamp((center.x - box.min.x) / width, 0.0f, 1.0f);
         const float surface = box.max.z + slope.rise * t;
         if (std::abs(center.z - (surface + half_extents.z)) <= kGroundEpsilon) {
+            result.grounded = true;
+        }
+    }
+    for (const ConvexBrush& brush : convex_) {
+        ConvexContact contact;
+        if (convex_contact(brush, center, half_extents, contact) && contact.normal.z > 0.7f) {
             result.grounded = true;
         }
     }
@@ -236,6 +374,12 @@ bool CollisionWorld::hull_overlaps_solid(const Vec3& feet_position,
         const float t = std::clamp((center.x - box.min.x) / width, 0.0f, 1.0f);
         const float surface = box.max.z + slope.rise * t;
         if (center.z - half_extents.z < surface && center.z + half_extents.z > box.min.z) {
+            return true;
+        }
+    }
+    for (const ConvexBrush& brush : convex_) {
+        ConvexContact contact;
+        if (convex_contact(brush, center, half_extents, contact) && contact.depth > 0.0f) {
             return true;
         }
     }

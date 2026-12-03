@@ -403,11 +403,7 @@ int main(int argc, char** argv) {
     CollisionWorld world;
     if (has_map) {
         for (const maps::MapBrush& brush : runtime_map.brushes) {
-            if (brush.slope_height != 0.0f) {
-                world.add_slope(brush.box, brush.slope_height);
-            } else {
-                world.add_box(brush.box);
-            }
+            maps::add_brush_to_collision(world, brush);
         }
         const std::vector<maps::GeometryChunk> chunks = maps::build_map_chunks(runtime_map);
         std::vector<RenderChunk> render_chunks;

@@ -184,6 +184,17 @@ CompileResult compile_document(const WrenchMap& source) {
                                    {"d", object.d},
                                    {"h", object.h},
                                    {"slope_height", object.slope_height},
+                                   {"planes",
+                                    [&] {
+                                        json values = json::array();
+                                        for (const Plane& plane : object.planes) {
+                                            values.push_back({{"nx", plane.normal.x},
+                                                              {"ny", plane.normal.y},
+                                                              {"nz", plane.normal.z},
+                                                              {"distance", plane.distance}});
+                                        }
+                                        return values;
+                                    }()},
                                    {"angle", object.angle},
                                    {"material", object.material},
                                    {"property", object.property},

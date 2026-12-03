@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cmath>
 #include <fstream>
 
 namespace ose::maps {
@@ -67,6 +68,24 @@ bool load_runtime_map(const std::string& path, RuntimeMap& map, std::string& err
                     brush.slope_height = number_or(item, "slope_height", 0.0f);
                     brush.material = item.value("material", "default");
                     brush.name = item.value("name", "");
+                    for (const json& plane_value : item.value("planes", json::array())) {
+                        if (!plane_value.is_object()) {
+                            continue;
+                        }
+                        Plane plane;
+                        plane.normal = {number_or(plane_value, "nx", 0.0f),
+                                        number_or(plane_value, "ny", 0.0f),
+                                        number_or(plane_value, "nz", 0.0f)};
+                        plane.distance = number_or(plane_value, "distance", 0.0f);
+                        if (is_finite(plane.normal) && std::isfinite(plane.distance) &&
+                            length_squared(plane.normal) > 0.5f) {
+                            plane.normal = normalized(plane.normal);
+                            brush.planes.push_back(plane);
+                        }
+                    }
+                    if (brush.planes.size() < 4) {
+                        brush.planes.clear();
+                    }
                     parsed.brushes.push_back(std::move(brush));
                 }
             } else if (kind == "terrorist_spawn" || kind == "counter_terrorist_spawn") {

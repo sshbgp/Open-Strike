@@ -47,6 +47,12 @@ struct Vec3 {
     }
 };
 
+// Outward-facing half-space: the solid interior satisfies dot(normal, point) <= distance.
+struct Plane {
+    Vec3 normal{};
+    float distance = 0.0f;
+};
+
 [[nodiscard]] constexpr Vec3 operator+(Vec3 a, const Vec3& b) {
     return a += b;
 }

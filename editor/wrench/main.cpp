@@ -652,6 +652,7 @@ void copy_text(char* buffer, std::size_t size, const std::string& value) {
             brush.box = {{object.x, object.y, object.z},
                          {object.x + object.w, object.y + object.d, object.z + object.h}};
             brush.slope_height = object.slope_height;
+            brush.planes = object.planes;
             brush.material = object.material;
             brush.name = object.name;
             map.brushes.push_back(std::move(brush));
@@ -2067,11 +2068,7 @@ int main(int argc, char** argv) {
                 const maps::RuntimeMap runtime = runtime_map_from_editor(map);
                 first_person_world.clear_boxes();
                 for (const maps::MapBrush& brush : runtime.brushes) {
-                    if (brush.slope_height != 0.0f) {
-                        first_person_world.add_slope(brush.box, brush.slope_height);
-                    } else {
-                        first_person_world.add_box(brush.box);
-                    }
+                    maps::add_brush_to_collision(first_person_world, brush);
                 }
                 if (!first_person_initialized) {
                     const maps::MapSpawn* spawn = nullptr;

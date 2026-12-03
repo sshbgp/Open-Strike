@@ -1,6 +1,7 @@
 #include "editor/wrench/assets.h"
 #include "editor/wrench/compiler.h"
 #include "editor/wrench/document.h"
+#include "engine/collision/collision.h"
 
 #include <gtest/gtest.h>
 
@@ -14,6 +15,12 @@ using namespace ose::editor;
 
 [[nodiscard]] std::filesystem::path temp_file(const char* name) {
     return std::filesystem::temp_directory_path() / name;
+}
+
+[[nodiscard]] std::vector<Plane> box_planes(const Aabb& box) {
+    return {{{1.0f, 0.0f, 0.0f}, box.max.x}, {{-1.0f, 0.0f, 0.0f}, -box.min.x},
+            {{0.0f, 1.0f, 0.0f}, box.max.y}, {{0.0f, -1.0f, 0.0f}, -box.min.y},
+            {{0.0f, 0.0f, 1.0f}, box.max.z}, {{0.0f, 0.0f, -1.0f}, -box.min.z}};
 }
 
 TEST(WrenchDocument, MapRoundTrip) {
@@ -30,6 +37,7 @@ TEST(WrenchDocument, MapRoundTrip) {
     brush.d = 512.0f;
     brush.h = 128.0f;
     brush.material = "concrete";
+    brush.planes = box_planes({{-512.0f, -256.0f, 0.0f}, {512.0f, 256.0f, 128.0f}});
     map.objects.push_back(brush);
 
     MapObject spawn;
@@ -51,6 +59,8 @@ TEST(WrenchDocument, MapRoundTrip) {
     EXPECT_EQ(loaded.objects[0].kind, ObjectKind::brush);
     EXPECT_FLOAT_EQ(loaded.objects[0].w, 1024.0f);
     EXPECT_EQ(loaded.objects[0].material, "concrete");
+    EXPECT_EQ(loaded.objects[0].planes.size(), 6u);
+    EXPECT_FLOAT_EQ(loaded.objects[0].planes[0].normal.x, 1.0f);
     EXPECT_EQ(loaded.objects[1].kind, ObjectKind::terrorist_spawn);
     EXPECT_FLOAT_EQ(loaded.objects[1].angle, 90.0f);
     std::filesystem::remove(path);

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -263,6 +264,13 @@ bool save_map(const std::string& path, const WrenchMap& map, std::string& error)
             item["d"] = object.d;
             item["h"] = object.h;
             item["slope_height"] = object.slope_height;
+            item["planes"] = json::array();
+            for (const Plane& plane : object.planes) {
+                item["planes"].push_back({{"nx", plane.normal.x},
+                                          {"ny", plane.normal.y},
+                                          {"nz", plane.normal.z},
+                                          {"distance", plane.distance}});
+            }
             item["angle"] = object.angle;
             item["material"] = object.material;
             item["property"] = object.property;
@@ -333,6 +341,24 @@ bool load_map(const std::string& path, WrenchMap& map, std::string& error) {
             object.d = number_or(item, "d", 0.0f);
             object.h = number_or(item, "h", 0.0f);
             object.slope_height = number_or(item, "slope_height", 0.0f);
+            for (const json& plane_value : item.value("planes", json::array())) {
+                if (!plane_value.is_object()) {
+                    continue;
+                }
+                Plane plane;
+                plane.normal = {number_or(plane_value, "nx", 0.0f),
+                                number_or(plane_value, "ny", 0.0f),
+                                number_or(plane_value, "nz", 0.0f)};
+                plane.distance = number_or(plane_value, "distance", 0.0f);
+                if (is_finite(plane.normal) && std::isfinite(plane.distance) &&
+                    length_squared(plane.normal) > 0.5f) {
+                    plane.normal = normalized(plane.normal);
+                    object.planes.push_back(plane);
+                }
+            }
+            if (object.planes.size() < 4) {
+                object.planes.clear();
+            }
             object.angle = number_or(item, "angle", 0.0f);
             object.material = item.value("material", "default");
             object.property = item.value("property", "");
@@ -371,6 +397,7 @@ std::vector<MapObject> hollow_brush(const MapObject& brush, float thickness) {
         MapObject object = brush;
         object.id = generate_id();
         object.name = brush.name + "_" + suffix;
+        object.planes.clear();
         object.x = x;
         object.y = y;
         object.z = z;
@@ -427,6 +454,7 @@ std::vector<MapObject> subtract_brush(const MapObject& target, const MapObject& 
         MapObject object = target;
         object.id = generate_id();
         object.name = target.name + "_" + suffix;
+        object.planes.clear();
         object.x = x;
         object.y = y;
         object.z = z;
