@@ -7,10 +7,14 @@ add_library(os_wrench_core STATIC
 )
 
 target_include_directories(os_wrench_core PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_features(os_wrench_core PUBLIC cxx_std_23)
+target_compile_features(os_wrench_core PUBLIC cxx_std_26)
 target_link_libraries(os_wrench_core
     PUBLIC os_core os_weapons nlohmann_json::nlohmann_json
 )
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(os_wrench_core PRIVATE -Wno-deprecated-declarations)
+endif()
 if(WIN32)
     target_link_libraries(os_wrench_core PUBLIC shell32)
 endif()
@@ -25,5 +29,7 @@ add_executable(wrench
 target_link_libraries(wrench PRIVATE
     os_wrench_core os_mapdoc os_imgui os_renderer os_platform os_core os_input os_sim
 )
-target_compile_features(wrench PRIVATE cxx_std_23)
+target_compile_features(wrench PRIVATE cxx_std_26)
 os_set_warnings(wrench)
+
+os_copy_mingw_runtime(wrench)

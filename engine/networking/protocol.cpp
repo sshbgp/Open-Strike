@@ -12,17 +12,10 @@ constexpr uint8_t kFlagWalk = 1u << 2;
 constexpr uint8_t kFlagGrounded = 1u << 0;
 constexpr uint8_t kFlagJumpHeld = 1u << 1;
 
-} // namespace
-
-std::vector<uint8_t> serialize_input_command(const InputCommand& command) {
-    ByteWriter writer;
-    writer.u32(kProtocolMagic);
-    writer.u8(kProtocolVersion);
-    writer.u8(static_cast<uint8_t>(PacketType::input_command));
+void write_input_body(ByteWriter& writer, const InputCommand& command) {
     writer.u32(command.sequence);
     writer.u32(command.client_tick);
     writer.vec3(command.movement.wish_dir);
-
     uint8_t flags = 0;
     if (command.movement.jump) {
         flags |= kFlagJump;
@@ -35,12 +28,36 @@ std::vector<uint8_t> serialize_input_command(const InputCommand& command) {
     }
     writer.u8(flags);
     writer.f32(command.yaw_degrees);
+}
+
+bool read_input_body(ByteReader& reader, InputCommand& command) {
+    InputCommand parsed;
+    uint8_t flags = 0;
+    if (!reader.u32(parsed.sequence) || !reader.u32(parsed.client_tick) ||
+        !reader.vec3(parsed.movement.wish_dir) || !reader.u8(flags) ||
+        !reader.f32(parsed.yaw_degrees)) {
+        return false;
+    }
+    parsed.movement.jump = (flags & kFlagJump) != 0;
+    parsed.movement.crouch = (flags & kFlagCrouch) != 0;
+    parsed.movement.walk = (flags & kFlagWalk) != 0;
+    command = parsed;
+    return true;
+}
+
+} // namespace
+
+std::vector<uint8_t> serialize_input_command(const InputCommand& command) {
+    ByteWriter writer;
+    writer.u32(kProtocolMagic);
+    writer.u8(kProtocolVersion);
+    writer.u8(static_cast<uint8_t>(PacketType::input_command));
+    write_input_body(writer, command);
     return writer.take();
 }
 
 bool deserialize_input_command(std::span<const uint8_t> data, InputCommand& command) {
     ByteReader reader{data};
-
     uint32_t magic = 0;
     uint8_t version = 0;
     uint8_t type = 0;
@@ -51,20 +68,104 @@ bool deserialize_input_command(std::span<const uint8_t> data, InputCommand& comm
         type != static_cast<uint8_t>(PacketType::input_command)) {
         return false;
     }
+    return read_input_body(reader, command);
+}
 
-    InputCommand parsed;
-    uint8_t flags = 0;
-    if (!reader.u32(parsed.sequence) || !reader.u32(parsed.client_tick) ||
-        !reader.vec3(parsed.movement.wish_dir) || !reader.u8(flags) ||
-        !reader.f32(parsed.yaw_degrees)) {
+std::vector<uint8_t> serialize_input_batch(std::span<const InputCommand> commands) {
+    ByteWriter writer;
+    writer.u32(kProtocolMagic);
+    writer.u8(kProtocolVersion);
+    writer.u8(static_cast<uint8_t>(PacketType::input_batch));
+    const std::size_t count = std::min<std::size_t>(commands.size(), 16);
+    writer.u8(static_cast<uint8_t>(count));
+    for (std::size_t i = commands.size() - count; i < commands.size(); ++i) {
+        write_input_body(writer, commands[i]);
+    }
+    return writer.take();
+}
+
+bool deserialize_input_batch(std::span<const uint8_t> data, std::vector<InputCommand>& commands) {
+    ByteReader reader{data};
+    uint32_t magic = 0;
+    uint8_t version = 0;
+    uint8_t type = 0;
+    uint8_t count = 0;
+    if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) || !reader.u8(count)) {
         return false;
     }
+    if (magic != kProtocolMagic || version != kProtocolVersion ||
+        type != static_cast<uint8_t>(PacketType::input_batch) || count == 0 || count > 16) {
+        return false;
+    }
+    std::vector<InputCommand> parsed;
+    parsed.reserve(count);
+    for (uint8_t i = 0; i < count; ++i) {
+        InputCommand command;
+        if (!read_input_body(reader, command)) {
+            return false;
+        }
+        parsed.push_back(command);
+    }
+    commands = std::move(parsed);
+    return true;
+}
 
-    parsed.movement.jump = (flags & kFlagJump) != 0;
-    parsed.movement.crouch = (flags & kFlagCrouch) != 0;
-    parsed.movement.walk = (flags & kFlagWalk) != 0;
+std::vector<uint8_t> serialize_time_ping(const TimePing& ping) {
+    ByteWriter writer;
+    writer.u32(kProtocolMagic);
+    writer.u8(kProtocolVersion);
+    writer.u8(static_cast<uint8_t>(PacketType::time_ping));
+    writer.u32(ping.sequence);
+    writer.f64(ping.client_time);
+    return writer.take();
+}
 
-    command = parsed;
+bool deserialize_time_ping(std::span<const uint8_t> data, TimePing& ping) {
+    ByteReader reader{data};
+    uint32_t magic = 0;
+    uint8_t version = 0;
+    uint8_t type = 0;
+    TimePing parsed;
+    if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) ||
+        !reader.u32(parsed.sequence) || !reader.f64(parsed.client_time)) {
+        return false;
+    }
+    if (magic != kProtocolMagic || version != kProtocolVersion ||
+        type != static_cast<uint8_t>(PacketType::time_ping)) {
+        return false;
+    }
+    ping = parsed;
+    return true;
+}
+
+std::vector<uint8_t> serialize_time_pong(const TimePong& pong) {
+    ByteWriter writer;
+    writer.u32(kProtocolMagic);
+    writer.u8(kProtocolVersion);
+    writer.u8(static_cast<uint8_t>(PacketType::time_pong));
+    writer.u32(pong.sequence);
+    writer.f64(pong.client_time);
+    writer.f64(pong.server_time);
+    writer.u32(pong.server_tick);
+    return writer.take();
+}
+
+bool deserialize_time_pong(std::span<const uint8_t> data, TimePong& pong) {
+    ByteReader reader{data};
+    uint32_t magic = 0;
+    uint8_t version = 0;
+    uint8_t type = 0;
+    TimePong parsed;
+    if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) ||
+        !reader.u32(parsed.sequence) || !reader.f64(parsed.client_time) ||
+        !reader.f64(parsed.server_time) || !reader.u32(parsed.server_tick)) {
+        return false;
+    }
+    if (magic != kProtocolMagic || version != kProtocolVersion ||
+        type != static_cast<uint8_t>(PacketType::time_pong)) {
+        return false;
+    }
+    pong = parsed;
     return true;
 }
 
@@ -414,6 +515,9 @@ std::optional<PacketType> peek_packet_type(std::span<const uint8_t> data) {
     case PacketType::plant_request:
     case PacketType::defuse_request:
     case PacketType::reload_request:
+    case PacketType::input_batch:
+    case PacketType::time_ping:
+    case PacketType::time_pong:
         return static_cast<PacketType>(type);
     }
     return std::nullopt;

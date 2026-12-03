@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-gcc:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lukka/get-cmake@latest
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential libvulkan-dev glslang-tools pkg-config \
+            libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev \
+            libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols \
+            libdecor-0-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev \
+            libgbm-dev libudev-dev libasound2-dev libpulse-dev \
+            libpipewire-0.3-dev libfontconfig1-dev libfreetype6-dev
+      - name: Configure
+        run: cmake --preset linux-gcc-debug -DOS_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build --preset linux-gcc-debug
+      - name: Test
+        run: ctest --preset linux-gcc-debug
+
+  linux-clang-asan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lukka/get-cmake@latest
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang libvulkan-dev glslang-tools pkg-config \
+            libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev \
+            libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols \
+            libdecor-0-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev \
+            libgbm-dev libudev-dev libasound2-dev libpulse-dev \
+            libpipewire-0.3-dev libfontconfig1-dev libfreetype6-dev
+      - name: Configure
+        run: cmake --preset linux-clang-debug -DOS_ENABLE_SANITIZERS=ON
+      - name: Build
+        run: cmake --build --preset linux-clang-debug
+      - name: Test
+        run: ctest --preset linux-clang-debug
+
+  windows-msys2:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-vulkan-devel
+            mingw-w64-ucrt-x86_64-glslang
+      - name: Configure
+        shell: msys2 {0}
+        run: cmake --preset windows-gcc-debug -DOS_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        shell: msys2 {0}
+        run: cmake --build --preset windows-gcc-debug
+      - name: Test
+        shell: msys2 {0}
+        run: ctest --preset windows-gcc-debug
+
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install clang-format
+        run: pip install clang-format==19.1.7
+      - name: Check formatting
+        run: git ls-files -z '*.cpp' '*.h' '*.hpp' | xargs -0 clang-format --dry-run --Werror
+
+  cppcheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cppcheck
+        run: sudo apt-get update && sudo apt-get install -y cppcheck
+      - name: Static analysis
+        run: |
+          cppcheck --enable=warning,portability --std=c++20 \
+            --suppress=missingIncludeSystem --inline-suppr \
+            -I engine -I game -I editor \
+            engine game server editor tools 2>&1 | tee cppcheck.log
+          if grep -qE '(^|: )(error|warning):' cppcheck.log; then
+            echo "cppcheck found issues"
+            exit 1
+          fi

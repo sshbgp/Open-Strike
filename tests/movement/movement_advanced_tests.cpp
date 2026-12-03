@@ -161,3 +161,62 @@ TEST(MovementValidation, AcceptsSmallClaimedError) {
     const auto result = validate_claimed_state(server, claimed);
     EXPECT_TRUE(result.ok) << result.reason;
 }
+TEST(Collision, SlidesAlongWallInsteadOfStopping) {
+    Harness h;
+    h.world.add_box({{100.0f, -200.0f, 0.0f}, {132.0f, 200.0f, 72.0f}});
+    h.state.velocity = {250.0f, 250.0f, 0.0f};
+
+    MovementInput input;
+    input.wish_dir = {1.0f, 1.0f, 0.0f};
+    h.ticks(96, input);
+
+    EXPECT_LE(h.state.position.x, 84.5f);
+    EXPECT_GT(h.state.position.y, 80.0f);
+    EXPECT_GT(h.state.velocity.y, 0.0f);
+}
+
+TEST(Collision, ThinWallStopsHighSpeedSweep) {
+    Harness h;
+    h.world.add_box({{100.0f, -200.0f, 0.0f}, {104.0f, 200.0f, 72.0f}});
+    h.state.velocity = {20000.0f, 0.0f, 0.0f};
+
+    h.tick(MovementInput{});
+
+    EXPECT_LE(h.state.position.x, 84.5f);
+    EXPECT_LE(h.state.velocity.x, 0.0f);
+}
+
+TEST(Collision, CornerDoesNotPenetrateEitherAxis) {
+    Harness h;
+    h.world.add_box({{100.0f, -200.0f, 0.0f}, {132.0f, 200.0f, 72.0f}});
+    h.world.add_box({{-200.0f, 100.0f, 0.0f}, {200.0f, 132.0f, 72.0f}});
+
+    MovementInput input;
+    input.wish_dir = {1.0f, 1.0f, 0.0f};
+    h.ticks(128, input);
+
+    EXPECT_LE(h.state.position.x, 84.5f);
+    EXPECT_LE(h.state.position.y, 84.5f);
+}
+
+TEST(Collision, RepeatedSweepsAreDeterministic) {
+    auto run = []() {
+        Harness h;
+        h.world.add_box({{100.0f, -200.0f, 0.0f}, {132.0f, 200.0f, 72.0f}});
+        h.state.velocity = {250.0f, 120.0f, 0.0f};
+        MovementInput input;
+        input.wish_dir = {1.0f, 0.5f, 0.0f};
+        for (int i = 0; i < 300; ++i) {
+            h.tick(input);
+        }
+        return h.state;
+    };
+    const MovementState a = run();
+    const MovementState b = run();
+    EXPECT_EQ(a.position.x, b.position.x);
+    EXPECT_EQ(a.position.y, b.position.y);
+    EXPECT_EQ(a.position.z, b.position.z);
+    EXPECT_EQ(a.velocity.x, b.velocity.x);
+    EXPECT_EQ(a.velocity.y, b.velocity.y);
+    EXPECT_EQ(a.velocity.z, b.velocity.z);
+}

@@ -25,6 +25,8 @@ struct GameServerConfig {
     double tick_seconds = 1.0 / 128.0;
     double client_timeout_seconds = 10.0;
     std::size_t history_ticks = 256;
+    uint32_t max_packets_per_second = 4096;
+    std::size_t max_packet_bytes = 1400;
 
     game::MatchConfig match_config;
     Vec3 terrorist_spawn{-200.0f, 0.0f, 0.0f};
@@ -59,6 +61,9 @@ struct ClientSession {
     uint64_t shots_received = 0;
     uint64_t shots_rejected = 0;
     uint64_t actions_rejected = 0;
+    uint64_t packets_rejected = 0;
+    double packet_window_start = 0.0;
+    uint32_t packets_in_window = 0;
 };
 
 struct ServerMessage {

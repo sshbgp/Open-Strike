@@ -1,6 +1,6 @@
 # Open-Strike
 
-Open-source competitive tactical FPS built on an original C++23/Vulkan engine.
+Open-source competitive tactical FPS built on an original C++26/Vulkan engine.
 No Valve code, maps or assets are used.
 
 ## Build
@@ -18,7 +18,11 @@ No Valve code, maps or assets are used.
 
 ## Docs
 
-See `docs/MASTER_TECHNICAL_PLAN.txt`, `docs/WRENCH.txt` and `docs/ROADMAP.txt`.
+- `ENGINE_STATUS.md`
+- `ARCHITECTURE.md`
+- `IMPLEMENTATION_ROADMAP.md`
+- `ENGINEERING_LOG.md`
+- `docs/WRENCH.txt`
 
 ## License
 

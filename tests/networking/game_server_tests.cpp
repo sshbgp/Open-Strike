@@ -55,6 +55,10 @@ using namespace ose::net;
     return nullptr;
 }
 
+void deliver(GameServer& game, const Endpoint& from, std::vector<uint8_t> data, double now) {
+    (void)game.handle_packet(from, data, now);
+}
+
 [[nodiscard]] ServerWelcome welcome_from(const std::vector<ServerMessage>& messages) {
     ServerWelcome welcome;
     if (!messages.empty()) {
@@ -92,8 +96,8 @@ TEST(GameServer, AssignsPlayersAndBuildsSnapshots) {
     EXPECT_TRUE(game.handle_packet(c, serialize_client_hello({}), 0.0).empty());
     EXPECT_EQ(game.client_count(), 2u);
 
-    game.handle_packet(a, serialize_input_command(input_command(1, 1)), 0.0);
-    game.handle_packet(b, serialize_input_command(input_command(1, 1)), 0.0);
+    deliver(game, a, serialize_input_command(input_command(1, 1)), 0.0);
+    deliver(game, b, serialize_input_command(input_command(1, 1)), 0.0);
 
     game.tick(0.0);
     const WorldSnapshot snapshot = game.build_snapshot();
@@ -117,13 +121,13 @@ TEST(GameServer, RejectsDuplicatesAndOutOfOrderCommands) {
     GameServer game{test_config(1), test_rules(), CollisionWorld{}};
     const Endpoint endpoint{"127.0.0.1", 6000};
 
-    game.handle_packet(endpoint, serialize_input_command(input_command(1, 1)), 0.0);
+    deliver(game, endpoint, serialize_input_command(input_command(1, 1)), 0.0);
     game.tick(0.0);
     EXPECT_EQ(game.sessions().front().last_processed_command, 1u);
 
-    game.handle_packet(endpoint, serialize_input_command(input_command(1, 1)), 0.0);
-    game.handle_packet(endpoint, serialize_input_command(input_command(3, 3)), 0.0);
-    game.handle_packet(endpoint, serialize_input_command(input_command(2, 2)), 0.0);
+    deliver(game, endpoint, serialize_input_command(input_command(1, 1)), 0.0);
+    deliver(game, endpoint, serialize_input_command(input_command(3, 3)), 0.0);
+    deliver(game, endpoint, serialize_input_command(input_command(2, 2)), 0.0);
     EXPECT_EQ(game.sessions().front().commands_rejected, 2u);
 }
 
@@ -133,7 +137,7 @@ TEST(GameServer, TimesOutClientsAndDropsHistory) {
     GameServer game{config, test_rules(), CollisionWorld{}};
     const Endpoint endpoint{"127.0.0.1", 7000};
 
-    game.handle_packet(endpoint, serialize_input_command(input_command(1, 1)), 0.0);
+    deliver(game, endpoint, serialize_input_command(input_command(1, 1)), 0.0);
     game.tick(0.0);
     EXPECT_EQ(game.client_count(), 1u);
     EXPECT_EQ(game.history().player_count(), 1u);
@@ -148,7 +152,7 @@ TEST(GameServer, ProcessesForwardCommandsAtFixedRate) {
     const Endpoint endpoint{"127.0.0.1", 9000};
 
     for (uint32_t i = 1; i <= 128; ++i) {
-        game.handle_packet(endpoint, serialize_input_command(input_command(i, i)), 0.0);
+        deliver(game, endpoint, serialize_input_command(input_command(i, i)), 0.0);
     }
     for (int i = 0; i < 128; ++i) {
         game.tick(0.0);
@@ -164,7 +168,7 @@ TEST(GameServer, Processes512ForwardCommands) {
     const Endpoint endpoint{"127.0.0.1", 9001};
 
     for (uint32_t i = 1; i <= 512; ++i) {
-        game.handle_packet(endpoint, serialize_input_command(input_command(i, i)), 0.0);
+        deliver(game, endpoint, serialize_input_command(input_command(i, i)), 0.0);
     }
     for (int i = 0; i < 512; ++i) {
         game.tick(0.0);
@@ -182,7 +186,7 @@ TEST(GameServer, JumpCrouchPatternDistance) {
         InputCommand cmd = input_command(i + 1, i + 1);
         cmd.movement.jump = (i % 96 == 0);
         cmd.movement.crouch = (i % 160 > 120);
-        game.handle_packet(endpoint, serialize_input_command(cmd), 0.0);
+        deliver(game, endpoint, serialize_input_command(cmd), 0.0);
     }
     for (int i = 0; i < 512; ++i) {
         game.tick(0.0);
@@ -195,9 +199,9 @@ TEST(GameServer, RejectsBackwardsClientTick) {
     GameServer game{test_config(1), test_rules(), CollisionWorld{}};
     const Endpoint endpoint{"127.0.0.1", 9003};
 
-    game.handle_packet(endpoint, serialize_input_command(input_command(1, 100)), 0.0);
+    deliver(game, endpoint, serialize_input_command(input_command(1, 100)), 0.0);
     game.tick(0.0);
-    game.handle_packet(endpoint, serialize_input_command(input_command(2, 10)), 0.0);
+    deliver(game, endpoint, serialize_input_command(input_command(2, 10)), 0.0);
 
     EXPECT_EQ(game.sessions().front().commands_rejected, 1u);
 }
@@ -211,13 +215,12 @@ TEST(GameServer, ServerShotAppliesDamageWithRewind) {
     ASSERT_EQ(welcome_from(game.handle_packet(b, serialize_client_hello({}), 0.0)).player_id, 2u);
 
     // A stands still; B strafes on +Y. A's shot rewinds to tick 1 when B was at y~0.
-    game.handle_packet(a, serialize_input_command(input_command(1, 1, {0.0f, 0.0f, 0.0f})), 0.0);
-    game.handle_packet(b, serialize_input_command(input_command(1, 1, {0.0f, 1.0f, 0.0f})), 0.0);
+    deliver(game, a, serialize_input_command(input_command(1, 1, {0.0f, 0.0f, 0.0f})), 0.0);
+    deliver(game, b, serialize_input_command(input_command(1, 1, {0.0f, 1.0f, 0.0f})), 0.0);
     game.tick(0.0);
 
     for (uint32_t i = 2; i <= 33; ++i) {
-        game.handle_packet(b, serialize_input_command(input_command(i, i, {0.0f, 1.0f, 0.0f})),
-                           0.0);
+        deliver(game, b, serialize_input_command(input_command(i, i, {0.0f, 1.0f, 0.0f})), 0.0);
         game.tick(0.0);
     }
 
@@ -230,7 +233,7 @@ TEST(GameServer, ServerShotAppliesDamageWithRewind) {
     shot.client_tick = 1;
     shot.origin = {0.0f, 0.0f, 64.0f};
     shot.direction = {1.0f, 0.0f, 0.0f};
-    game.handle_packet(a, serialize_shot_request(shot), 0.0);
+    deliver(game, a, serialize_shot_request(shot), 0.0);
 
     const ClientSession* target_after = session_by_id(game, 2);
     ASSERT_NE(target_after, nullptr);
@@ -245,7 +248,7 @@ TEST(GameServer, RejectsSpoofedShotOrigin) {
     (void)game.handle_packet(a, serialize_client_hello({}), 0.0);
     (void)game.handle_packet(b, serialize_client_hello({}), 0.0);
 
-    game.handle_packet(a, serialize_input_command(input_command(1, 1)), 0.0);
+    deliver(game, a, serialize_input_command(input_command(1, 1)), 0.0);
     game.tick(0.0);
 
     ShotRequest shot;
@@ -253,7 +256,7 @@ TEST(GameServer, RejectsSpoofedShotOrigin) {
     shot.client_tick = 1;
     shot.origin = {1000.0f, 1000.0f, 1000.0f};
     shot.direction = {1.0f, 0.0f, 0.0f};
-    game.handle_packet(a, serialize_shot_request(shot), 0.0);
+    deliver(game, a, serialize_shot_request(shot), 0.0);
 
     const ClientSession* session = session_by_id(game, 1);
     ASSERT_NE(session, nullptr);
@@ -298,7 +301,7 @@ TEST(GameServer, BuyDeductsMoneyAndGrantsArmor) {
     BuyRequest buy;
     buy.sequence = 1;
     buy.item = 1; // armor
-    game.handle_packet(endpoint, serialize_buy_request(buy), 0.0);
+    deliver(game, endpoint, serialize_buy_request(buy), 0.0);
 
     EXPECT_FLOAT_EQ(game.sessions().front().armor, 100.0f);
     ASSERT_NE(game.match().find_player(1), nullptr);
@@ -306,7 +309,7 @@ TEST(GameServer, BuyDeductsMoneyAndGrantsArmor) {
 
     buy.sequence = 2;
     buy.item = 99; // invalid
-    game.handle_packet(endpoint, serialize_buy_request(buy), 0.0);
+    deliver(game, endpoint, serialize_buy_request(buy), 0.0);
     EXPECT_EQ(game.sessions().front().actions_rejected, 1u);
 }
 
@@ -321,12 +324,12 @@ TEST(GameServer, PlantAndDefuseUpdateMatch) {
     PlantRequest plant;
     plant.sequence = 1;
     plant.position = {0.0f, 0.0f, 0.0f};
-    game.handle_packet(a, serialize_plant_request(plant), 0.0);
+    deliver(game, a, serialize_plant_request(plant), 0.0);
     EXPECT_TRUE(game.match().bomb().planted);
 
     DefuseRequest defuse;
     defuse.sequence = 1;
-    game.handle_packet(b, serialize_defuse_request(defuse), 0.0);
+    deliver(game, b, serialize_defuse_request(defuse), 0.0);
     EXPECT_TRUE(game.match().bomb().defused);
     EXPECT_EQ(game.match().score(game::Team::counter_terrorists), 1);
 }
@@ -345,7 +348,7 @@ TEST(GameServer, BombExplosionEndsRoundAndRespawns) {
     PlantRequest plant;
     plant.sequence = 1;
     plant.position = {0.0f, 0.0f, 0.0f};
-    game.handle_packet(a, serialize_plant_request(plant), 0.0);
+    deliver(game, a, serialize_plant_request(plant), 0.0);
     ASSERT_TRUE(game.match().bomb().planted);
 
     for (int i = 0; i < 10; ++i) {
@@ -376,11 +379,11 @@ TEST(GameServer, PlantRejectsInvalidLocationAndTeam) {
     PlantRequest plant;
     plant.sequence = 1;
     plant.position = {1000.0f, 0.0f, 0.0f};
-    game.handle_packet(a, serialize_plant_request(plant), 0.0); // outside site
+    deliver(game, a, serialize_plant_request(plant), 0.0); // outside site
     EXPECT_FALSE(game.match().bomb().planted);
 
     plant.position = {0.0f, 0.0f, 0.0f};
-    game.handle_packet(b, serialize_plant_request(plant), 0.0); // CT cannot plant
+    deliver(game, b, serialize_plant_request(plant), 0.0); // CT cannot plant
     EXPECT_FALSE(game.match().bomb().planted);
     EXPECT_EQ(game.sessions().front().actions_rejected + game.sessions().back().actions_rejected,
               2u);
@@ -410,7 +413,7 @@ TEST(GameServer, BuyRifleFireAndReload) {
     game.tick(0.0); // live
 
     BuyRequest buy{1, 0}; // rifle
-    game.handle_packet(endpoint, serialize_buy_request(buy), 0.0);
+    deliver(game, endpoint, serialize_buy_request(buy), 0.0);
     EXPECT_EQ(game.sessions().front().weapon_slot, WeaponSlot::rifle);
     EXPECT_EQ(game.match().find_player(1)->money, 5000 - 2700);
     EXPECT_EQ(game.sessions().front().rifle_state.ammo_in_mag, 30);
@@ -420,11 +423,11 @@ TEST(GameServer, BuyRifleFireAndReload) {
     shot.client_tick = 1;
     shot.origin = {0.0f, 0.0f, 64.0f};
     shot.direction = {1.0f, 0.0f, 0.0f};
-    game.handle_packet(endpoint, serialize_shot_request(shot), 0.0);
+    deliver(game, endpoint, serialize_shot_request(shot), 0.0);
     EXPECT_EQ(game.sessions().front().rifle_state.ammo_in_mag, 29);
 
     ReloadRequest reload{1};
-    game.handle_packet(endpoint, serialize_reload_request(reload), 0.0);
+    deliver(game, endpoint, serialize_reload_request(reload), 0.0);
     EXPECT_TRUE(game.sessions().front().rifle_state.reloading);
 
     for (int i = 0; i < 400; ++i) {
@@ -443,7 +446,7 @@ TEST(GameServer, PlayerCollisionBlocksMovement) {
     game.tick(0.0); // live
 
     for (uint32_t i = 1; i <= 200; ++i) {
-        game.handle_packet(a, serialize_input_command(input_command(i, i)), 0.0);
+        deliver(game, a, serialize_input_command(input_command(i, i)), 0.0);
         game.tick(0.0);
     }
 
@@ -454,4 +457,58 @@ TEST(GameServer, PlayerCollisionBlocksMovement) {
     EXPECT_LE(player_a->state.position.x, 20.0f);
     EXPECT_GT(player_a->state.position.x, 8.0f);
     EXPECT_NEAR(player_b->state.position.x, 50.0f, 0.01f);
+}
+TEST(GameServer, InputBatchRedundancyDeduplicatesCommands) {
+    GameServer game{test_config(1), test_rules(), CollisionWorld{}};
+    const Endpoint endpoint{"127.0.0.1", 6100};
+
+    std::vector<InputCommand> first{input_command(1, 1), input_command(2, 2), input_command(3, 3)};
+    deliver(game, endpoint, serialize_input_batch(first), 0.0);
+
+    std::vector<InputCommand> second{input_command(2, 2), input_command(3, 3), input_command(4, 4)};
+    deliver(game, endpoint, serialize_input_batch(second), 0.0);
+
+    ASSERT_EQ(game.client_count(), 1u);
+    const ClientSession& session = game.sessions().front();
+    EXPECT_EQ(session.commands_received, 4u);
+    EXPECT_EQ(session.commands_rejected, 2u);
+
+    game.tick(0.0);
+    EXPECT_EQ(game.sessions().front().last_processed_command, 1u);
+}
+TEST(GameServer, RejectsPacketFloods) {
+    GameServerConfig config = test_config(1);
+    config.max_packets_per_second = 5;
+    GameServer game{config, test_rules(), CollisionWorld{}};
+    const Endpoint endpoint{"127.0.0.1", 6200};
+
+    for (uint32_t i = 1; i <= 6; ++i) {
+        deliver(game, endpoint, serialize_input_command(input_command(i, i)), 0.0);
+    }
+
+    ASSERT_EQ(game.client_count(), 1u);
+    const ClientSession& session = game.sessions().front();
+    EXPECT_EQ(session.packets_in_window, 6u);
+    EXPECT_EQ(session.packets_rejected, 1u);
+    EXPECT_EQ(session.commands_received, 5u);
+}
+TEST(GameServer, AnswersTimePingWithServerClock) {
+    GameServer game{test_config(1), test_rules(), CollisionWorld{}};
+    const Endpoint endpoint{"127.0.0.1", 6300};
+
+    (void)game.handle_packet(endpoint, serialize_client_hello({}), 0.0);
+    game.tick(10.0);
+
+    TimePing ping;
+    ping.sequence = 42;
+    ping.client_time = 100.25;
+    const auto messages = game.handle_packet(endpoint, serialize_time_ping(ping), 10.0);
+    ASSERT_EQ(messages.size(), 1u);
+
+    TimePong pong;
+    ASSERT_TRUE(deserialize_time_pong(messages.front().data, pong));
+    EXPECT_EQ(pong.sequence, 42u);
+    EXPECT_DOUBLE_EQ(pong.client_time, 100.25);
+    EXPECT_DOUBLE_EQ(pong.server_time, game.server_time());
+    EXPECT_EQ(pong.server_tick, game.tick_count());
 }

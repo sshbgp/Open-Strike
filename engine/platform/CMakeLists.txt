@@ -21,7 +21,7 @@ add_library(os_platform STATIC
 )
 
 target_include_directories(os_platform PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_features(os_platform PUBLIC cxx_std_23)
+target_compile_features(os_platform PUBLIC cxx_std_26)
 target_link_libraries(os_platform
     PUBLIC os_core os_input
     PRIVATE SDL3::SDL3-static

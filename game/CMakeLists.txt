@@ -11,10 +11,7 @@ FetchContent_Declare(
     URL https://github.com/jkuhlmann/cgltf/archive/refs/tags/v1.14.tar.gz
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
-FetchContent_GetProperties(cgltf)
-if(NOT cgltf_POPULATED)
-    FetchContent_Populate(cgltf)
-endif()
+FetchContent_MakeAvailable(cgltf)
 
 add_library(os_mapdoc STATIC
     maps/wmap_loader.cpp
@@ -26,8 +23,12 @@ add_library(os_mapdoc STATIC
 
 target_include_directories(os_mapdoc PUBLIC ${PROJECT_SOURCE_DIR})
 target_include_directories(os_mapdoc PRIVATE ${cgltf_SOURCE_DIR})
-target_compile_features(os_mapdoc PUBLIC cxx_std_23)
+target_compile_features(os_mapdoc PUBLIC cxx_std_26)
 target_link_libraries(os_mapdoc PUBLIC os_core nlohmann_json::nlohmann_json)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(os_mapdoc PRIVATE -Wno-deprecated-declarations)
+endif()
 os_set_warnings(os_mapdoc)
 add_library(OpenStrike::MapDoc ALIAS os_mapdoc)
 
@@ -36,7 +37,7 @@ add_library(os_game_rules STATIC
 )
 
 target_include_directories(os_game_rules PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_features(os_game_rules PUBLIC cxx_std_23)
+target_compile_features(os_game_rules PUBLIC cxx_std_26)
 target_link_libraries(os_game_rules PUBLIC os_core)
 os_set_warnings(os_game_rules)
 add_library(OpenStrike::GameRules ALIAS os_game_rules)
@@ -46,7 +47,7 @@ add_library(os_game_ui STATIC
 )
 
 target_include_directories(os_game_ui PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_features(os_game_ui PUBLIC cxx_std_23)
+target_compile_features(os_game_ui PUBLIC cxx_std_26)
 target_link_libraries(os_game_ui PUBLIC os_core os_imgui)
 os_set_warnings(os_game_ui)
 add_library(OpenStrike::GameUi ALIAS os_game_ui)

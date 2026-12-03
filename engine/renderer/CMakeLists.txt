@@ -6,10 +6,7 @@ FetchContent_Declare(
     URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
-FetchContent_GetProperties(imgui)
-if(NOT imgui_POPULATED)
-    FetchContent_Populate(imgui)
-endif()
+FetchContent_MakeAvailable(imgui)
 
 add_library(os_imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
@@ -23,19 +20,16 @@ target_include_directories(os_imgui PUBLIC
     ${imgui_SOURCE_DIR}
     ${imgui_SOURCE_DIR}/backends
 )
-target_compile_features(os_imgui PUBLIC cxx_std_23)
+target_compile_features(os_imgui PUBLIC cxx_std_26)
 target_link_libraries(os_imgui PUBLIC SDL3::SDL3-static Vulkan::Vulkan)
 add_library(OpenStrike::ImGui ALIAS os_imgui)
 
 FetchContent_Declare(
     stb
-    URL https://github.com/nothings/stb/archive/refs/heads/master.tar.gz
+    URL https://github.com/nothings/stb/archive/6b5799bae8a1fe3792691ef4b72ae26434c3e799.tar.gz
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
-FetchContent_GetProperties(stb)
-if(NOT stb_POPULATED)
-    FetchContent_Populate(stb)
-endif()
+FetchContent_MakeAvailable(stb)
 
 FetchContent_Declare(
     glm
@@ -126,7 +120,7 @@ add_library(os_renderer STATIC
 )
 
 target_include_directories(os_renderer PUBLIC ${PROJECT_SOURCE_DIR})
-target_compile_features(os_renderer PUBLIC cxx_std_23)
+target_compile_features(os_renderer PUBLIC cxx_std_26)
 target_compile_definitions(os_renderer PRIVATE
     OS_SHADER_DIR="${OS_SHADER_OUTPUT_DIR}")
 target_include_directories(os_renderer PRIVATE ${stb_SOURCE_DIR})

@@ -215,3 +215,39 @@ TEST(Protocol, ReloadRequestRoundTrip) {
     ASSERT_TRUE(type.has_value());
     EXPECT_EQ(*type, PacketType::reload_request);
 }
+TEST(Protocol, InputBatchRoundTrip) {
+    std::vector<InputCommand> commands(3);
+    for (std::size_t i = 0; i < commands.size(); ++i) {
+        commands[i].sequence = static_cast<uint32_t>(10 + i);
+        commands[i].client_tick = static_cast<uint32_t>(20 + i);
+        commands[i].movement.wish_dir = {1.0f, 0.0f, 0.0f};
+        commands[i].movement.jump = i == 2;
+        commands[i].yaw_degrees = 45.0f;
+    }
+
+    const std::vector<uint8_t> bytes = serialize_input_batch(commands);
+    std::vector<InputCommand> decoded;
+    ASSERT_TRUE(deserialize_input_batch(bytes, decoded));
+    ASSERT_EQ(decoded.size(), commands.size());
+    for (std::size_t i = 0; i < commands.size(); ++i) {
+        EXPECT_EQ(decoded[i].sequence, commands[i].sequence);
+        EXPECT_EQ(decoded[i].client_tick, commands[i].client_tick);
+        EXPECT_FLOAT_EQ(decoded[i].yaw_degrees, commands[i].yaw_degrees);
+        EXPECT_EQ(decoded[i].movement.jump, commands[i].movement.jump);
+    }
+}
+TEST(Protocol, TimePingPongRoundTrip) {
+    const TimePing ping{7, 123.25};
+    TimePing decoded_ping;
+    ASSERT_TRUE(deserialize_time_ping(serialize_time_ping(ping), decoded_ping));
+    EXPECT_EQ(decoded_ping.sequence, ping.sequence);
+    EXPECT_DOUBLE_EQ(decoded_ping.client_time, ping.client_time);
+
+    const TimePong pong{7, 123.25, 456.5, 987};
+    TimePong decoded_pong;
+    ASSERT_TRUE(deserialize_time_pong(serialize_time_pong(pong), decoded_pong));
+    EXPECT_EQ(decoded_pong.sequence, pong.sequence);
+    EXPECT_DOUBLE_EQ(decoded_pong.client_time, pong.client_time);
+    EXPECT_DOUBLE_EQ(decoded_pong.server_time, pong.server_time);
+    EXPECT_EQ(decoded_pong.server_tick, pong.server_tick);
+}

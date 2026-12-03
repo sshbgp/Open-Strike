@@ -299,7 +299,7 @@ void Console::register_default_commands() {
                                  c.print("Unknown cvar: " + args[1]);
                                  return;
                              }
-                             c.set_cvar(cvar->name, cvar->default_value, true);
+                             (void)c.set_cvar(cvar->name, cvar->default_value, true);
                              c.print(cvar->name + " = " + cvar->value);
                          });
     }

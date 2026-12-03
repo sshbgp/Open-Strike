@@ -1442,6 +1442,9 @@ int main(int argc, char** argv) {
             }
             break;
         }
+        case editor::AssetKind::audio:
+            status = "Audio assets can be imported, but the audio backend is not connected yet.";
+            break;
         case editor::AssetKind::prefab: {
             editor::WrenchMap prefab;
             std::string load_error;
@@ -3291,23 +3294,23 @@ int main(int argc, char** argv) {
                 return handle;
             };
             if (!selected_asset_path.empty()) {
-                const auto selected =
+                const auto selected_asset =
                     std::find_if(asset_database.entries().begin(), asset_database.entries().end(),
                                  [&](const editor::AssetEntry& asset) {
                                      return asset.relative_path == selected_asset_path;
                                  });
-                if (selected != asset_database.entries().end()) {
+                if (selected_asset != asset_database.entries().end()) {
                     const std::uint64_t texture_id =
-                        renderer.ui_texture_id(texture_for_asset(*selected));
+                        renderer.ui_texture_id(texture_for_asset(*selected_asset));
                     if (texture_id != 0) {
                         ImGui::Image(static_cast<ImTextureID>(texture_id), {96.0f, 96.0f});
                         ImGui::SameLine();
                     }
                     ImGui::BeginGroup();
-                    ImGui::TextUnformatted(selected->relative_path.c_str());
+                    ImGui::TextUnformatted(selected_asset->relative_path.c_str());
                     ImGui::TextDisabled("%s | %.1f KiB",
-                                        editor::AssetDatabase::kind_name(selected->kind),
-                                        static_cast<double>(selected->size) / 1024.0);
+                                        editor::AssetDatabase::kind_name(selected_asset->kind),
+                                        static_cast<double>(selected_asset->size) / 1024.0);
                     ImGui::TextWrapped("Double-click to place/apply. Right-click for external "
                                        "editing actions.");
                     ImGui::EndGroup();

@@ -10,7 +10,8 @@
 param(
     [ValidateSet("windows-gcc-debug", "windows-gcc-release")]
     [string]$Preset = "windows-gcc-debug",
-    [switch]$Clean
+    [switch]$Clean,
+    [switch]$WarningsAsErrors
 )
 
 $ErrorActionPreference = "Stop"
@@ -52,7 +53,11 @@ if ($Clean) {
 Push-Location $root
 try {
     Write-Host "== Configure ($Preset) ==" -ForegroundColor Cyan
-    & $cmake --preset $Preset
+    $configureArgs = @("--preset", $Preset)
+    if ($WarningsAsErrors) {
+        $configureArgs += "-DOS_WARNINGS_AS_ERRORS=ON"
+    }
+    & $cmake @configureArgs
     if ($LASTEXITCODE -ne 0) { throw "Configure failed" }
 
     Write-Host "== Build ($Preset) ==" -ForegroundColor Cyan

@@ -16,6 +16,7 @@ add_executable(os_tests
     input/input_tests.cpp
     shooting/weapon_tests.cpp
     shooting/combat_tests.cpp
+    networking/clock_sync_tests.cpp
     networking/protocol_tests.cpp
     networking/networking_tests.cpp
     networking/interpolation_tests.cpp
@@ -32,8 +33,10 @@ add_executable(os_tests
 
 target_link_libraries(os_tests PRIVATE os_wrench_core os_mapdoc os_game_rules os_server os_net os_weapons os_sim os_input GTest::gtest_main)
 target_compile_definitions(os_tests PRIVATE OS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-target_compile_features(os_tests PRIVATE cxx_std_23)
+target_compile_features(os_tests PRIVATE cxx_std_26)
 os_set_warnings(os_tests)
 
 include(GoogleTest)
 gtest_discover_tests(os_tests)
+
+os_copy_mingw_runtime(os_tests)

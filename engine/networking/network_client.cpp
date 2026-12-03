@@ -1,5 +1,7 @@
 #include "engine/networking/network_client.h"
 
+#include <algorithm>
+#include <span>
 #include <utility>
 
 namespace ose::net {
@@ -48,7 +50,15 @@ InputCommand NetworkClient::send_input(const MovementInput& input, float yaw_deg
     InputCommand command = predictor_.make_command(input, yaw_degrees);
     predictor_.predict(command);
 
-    const std::vector<uint8_t> packet = serialize_input_command(command);
+    recent_commands_.push_back(command);
+    if (recent_commands_.size() > 8) {
+        recent_commands_.erase(recent_commands_.begin());
+    }
+
+    constexpr std::size_t kInputRedundancy = 4;
+    const std::size_t count = std::min(kInputRedundancy, recent_commands_.size());
+    const auto recent = std::span<const InputCommand>(recent_commands_);
+    const std::vector<uint8_t> packet = serialize_input_batch(recent.last(count));
     std::string error;
     if (!socket_.send_to(server_, packet, error)) {
         last_error_ = error;
@@ -134,7 +144,6 @@ uint32_t NetworkClient::send_reload() {
 }
 
 void NetworkClient::receive(double now) {
-    (void)now;
     std::string error;
     for (const ReceivedDatagram& datagram : socket_.receive_all(&error)) {
         const auto type = peek_packet_type(datagram.data);
@@ -150,6 +159,15 @@ void NetworkClient::receive(double now) {
             player_id_ = welcome.player_id;
             predictor_.set_player_id(player_id_);
             welcome_received_ = true;
+            next_time_ping_time_ = now;
+            continue;
+        }
+
+        if (*type == PacketType::time_pong) {
+            TimePong pong;
+            if (deserialize_time_pong(datagram.data, pong)) {
+                clock_sync_.add_sample(pong.client_time, now, pong.server_time);
+            }
             continue;
         }
 
@@ -201,6 +219,16 @@ void NetworkClient::receive(double now) {
             }
         }
     }
+    if (welcome_received_ && now >= next_time_ping_time_) {
+        TimePing ping;
+        ping.sequence = next_time_sequence_++;
+        ping.client_time = now;
+        if (!socket_.send_to(server_, serialize_time_ping(ping), error)) {
+            last_error_ = error;
+        }
+        next_time_ping_time_ = now + 0.5;
+    }
+
     if (!error.empty()) {
         last_error_ = error;
     }

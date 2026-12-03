@@ -21,7 +21,7 @@ WSL to Windows mirror:
 
 Recommended local checks:
   clang-format -i <changed files>
-  clang-tidy <changed files> -- -std=c++23
+  clang-tidy <changed files> -- -std=c++26
   cppcheck --enable=warning,performance,portability .
   npx aislop@latest scan
   optional: use agent-sh/deslop for stale-doc/diff cleanup
@@ -30,7 +30,7 @@ The last two are optional review tools; fix real defects, not cosmetic scores.
 
 ## Style
 
-- C++23, 4-space indentation, 100-column limit.
+- C++26, 4-space indentation, 100-column limit.
 - Prefer small functions and explicit ownership.
 - Do not leave TODO stubs claiming a feature exists.
 - Comments explain why, not what the next line does.

@@ -1,11 +1,13 @@
 #pragma once
 
+#include "engine/networking/clock_sync.h"
 #include "engine/networking/predicting_client.h"
 #include "engine/networking/snapshot_interpolation.h"
 #include "engine/networking/udp_socket.h"
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace ose::net {
 
@@ -56,6 +58,18 @@ class NetworkClient {
     }
     [[nodiscard]] uint16_t local_port() const {
         return socket_.local_port();
+    }
+    [[nodiscard]] bool clock_synced() const {
+        return clock_sync_.valid();
+    }
+    [[nodiscard]] double rtt_seconds() const {
+        return clock_sync_.rtt_seconds();
+    }
+    [[nodiscard]] double server_time_offset() const {
+        return clock_sync_.offset_seconds();
+    }
+    [[nodiscard]] double estimated_server_time(double client_now) const {
+        return clock_sync_.estimated_server_time(client_now);
     }
 
     [[nodiscard]] bool welcome_received() const {
@@ -130,6 +144,10 @@ class NetworkClient {
     uint32_t player_id_ = 0;
     uint32_t next_shot_sequence_ = 1;
     uint32_t next_action_sequence_ = 1;
+    uint32_t next_time_sequence_ = 1;
+    double next_time_ping_time_ = 0.0;
+    ClockSync clock_sync_;
+    std::vector<InputCommand> recent_commands_;
     float health_ = 100.0f;
     float armor_ = 0.0f;
     uint8_t team_ = 0;

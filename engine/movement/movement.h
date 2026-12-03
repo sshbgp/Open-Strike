@@ -3,6 +3,8 @@
 #include "engine/collision/collision.h"
 #include "engine/core/math.h"
 
+#include <string_view>
+
 namespace ose {
 
 struct MovementInput {
@@ -12,6 +14,15 @@ struct MovementInput {
     bool crouch = false;
     bool walk = false;
 };
+
+enum class MovementProfile {
+    csgo_inspired,
+    cs2_inspired,
+    openstrike_experimental,
+};
+
+[[nodiscard]] const char* movement_profile_name(MovementProfile profile);
+[[nodiscard]] bool movement_profile_from_name(std::string_view name, MovementProfile& out);
 
 struct MovementRules {
     float max_speed = 250.0f; // units / second
@@ -36,6 +47,8 @@ struct MovementRules {
 
     float fixed_dt = 1.0f / 128.0f;
 };
+
+[[nodiscard]] MovementRules make_movement_rules(MovementProfile profile);
 
 struct MovementState {
     Vec3 position{};

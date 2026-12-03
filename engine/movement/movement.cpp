@@ -72,6 +72,58 @@ namespace {
 
 } // namespace
 
+const char* movement_profile_name(MovementProfile profile) {
+    switch (profile) {
+    case MovementProfile::csgo_inspired:
+        return "csgo";
+    case MovementProfile::cs2_inspired:
+        return "cs2";
+    case MovementProfile::openstrike_experimental:
+        return "openstrike";
+    }
+    return "csgo";
+}
+
+bool movement_profile_from_name(std::string_view name, MovementProfile& out) {
+    if (name == "csgo" || name == "csgo_inspired") {
+        out = MovementProfile::csgo_inspired;
+        return true;
+    }
+    if (name == "cs2" || name == "cs2_inspired") {
+        out = MovementProfile::cs2_inspired;
+        return true;
+    }
+    if (name == "openstrike" || name == "experimental") {
+        out = MovementProfile::openstrike_experimental;
+        return true;
+    }
+    return false;
+}
+
+MovementRules make_movement_rules(MovementProfile profile) {
+    MovementRules rules;
+    switch (profile) {
+    case MovementProfile::csgo_inspired:
+        // Baseline currently used by the engine and regression tests.
+        break;
+    case MovementProfile::cs2_inspired:
+        // CS2 currently shares the measured Source baseline. Keep this as a distinct
+        // profile so future measured CS2 deltas can be added without touching callers.
+        break;
+    case MovementProfile::openstrike_experimental:
+        // Deliberately experimental: more air control and a slightly faster pace.
+        rules.max_speed = 260.0f;
+        rules.accelerate = 5.75f;
+        rules.air_accelerate = 12.5f;
+        rules.air_max_wishspeed = 32.0f;
+        rules.jump_velocity = 305.0f;
+        rules.duck_time = 0.16f;
+        rules.step_height = 20.0f;
+        break;
+    }
+    return rules;
+}
+
 void apply_ground_friction(Vec3& velocity, float dt, const MovementRules& rules) {
     const float speed = length_2d(velocity);
     if (speed < 0.1f) {

@@ -238,3 +238,55 @@ TEST(Movement, SimulationIsDeterministic) {
     EXPECT_EQ(a.velocity.z, b.velocity.z);
     EXPECT_EQ(a.grounded, b.grounded);
 }
+TEST(MovementProfiles, NamesAndParsing) {
+    EXPECT_STREQ(movement_profile_name(MovementProfile::csgo_inspired), "csgo");
+    EXPECT_STREQ(movement_profile_name(MovementProfile::cs2_inspired), "cs2");
+    EXPECT_STREQ(movement_profile_name(MovementProfile::openstrike_experimental), "openstrike");
+
+    MovementProfile parsed = MovementProfile::cs2_inspired;
+    ASSERT_TRUE(movement_profile_from_name("openstrike", parsed));
+    EXPECT_EQ(parsed, MovementProfile::openstrike_experimental);
+    EXPECT_FALSE(movement_profile_from_name("invalid", parsed));
+}
+
+TEST(MovementProfiles, CsgoMatchesRegressionBaseline) {
+    const MovementRules rules = make_movement_rules(MovementProfile::csgo_inspired);
+    EXPECT_FLOAT_EQ(rules.max_speed, 250.0f);
+    EXPECT_FLOAT_EQ(rules.accelerate, 5.5f);
+    EXPECT_FLOAT_EQ(rules.friction, 4.0f);
+    EXPECT_FLOAT_EQ(rules.air_accelerate, 12.0f);
+    EXPECT_FLOAT_EQ(rules.air_max_wishspeed, 30.0f);
+    EXPECT_FLOAT_EQ(rules.jump_velocity, 301.993f);
+    EXPECT_FALSE(rules.auto_bhop);
+}
+
+TEST(MovementProfiles, OpenStrikeExperimentalIsDistinct) {
+    const MovementRules baseline = make_movement_rules(MovementProfile::csgo_inspired);
+    const MovementRules experimental =
+        make_movement_rules(MovementProfile::openstrike_experimental);
+    EXPECT_GT(experimental.max_speed, baseline.max_speed);
+    EXPECT_GT(experimental.air_accelerate, baseline.air_accelerate);
+    EXPECT_GT(experimental.air_max_wishspeed, baseline.air_max_wishspeed);
+    EXPECT_GT(experimental.jump_velocity, baseline.jump_velocity);
+    EXPECT_GT(experimental.step_height, baseline.step_height);
+}
+
+TEST(MovementProfiles, SameInputProducesDifferentProfiles) {
+    auto run = [](MovementProfile profile) {
+        MovementRules rules = make_movement_rules(profile);
+        rules.fixed_dt = kDt;
+        Movement movement{rules};
+        CollisionWorld world;
+        MovementState state;
+        MovementInput input;
+        input.wish_dir = {1.0f, 0.0f, 0.0f};
+        for (int i = 0; i < 256; ++i) {
+            state = movement.step(state, input, world).state;
+        }
+        return length_2d(state.velocity);
+    };
+
+    const float csgo_speed = run(MovementProfile::csgo_inspired);
+    const float experimental_speed = run(MovementProfile::openstrike_experimental);
+    EXPECT_GT(experimental_speed, csgo_speed);
+}

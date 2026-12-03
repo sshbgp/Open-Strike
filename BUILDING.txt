@@ -1,6 +1,6 @@
 # Building Open-Strike
 
-Current supported path: **Windows 11**, using MSYS2 UCRT64 GCC (C++23), CMake and
+Current supported path: **Windows 11**, using MSYS2 UCRT64 GCC (C++26), CMake and
 Ninja. No administrator rights are required.
 
 ## 1. Automated setup
@@ -42,6 +42,16 @@ Clean rebuild:
 powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1 -Clean
 ```
 
+Warnings-as-errors build:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1 -WarningsAsErrors
+```
+
+MinGW builds keep libstdc++/winpthread as DLLs for GCC 16 C++26 compatibility and the
+build script copies them next to every executable. Direct launching from Explorer
+therefore still works without MSYS2 being on `PATH`.
+
 The script configures, builds and runs `ctest`. Build output goes to
 `build\<preset>\`.
 
@@ -64,6 +74,8 @@ ctest --preset windows-gcc-debug
 ```
 
 It prints CSV traces to stdout: `scenario,tick,time,x,y,z,vx,vy,vz,speed,grounded,ducking`.
+Select a movement profile with `--profile csgo`, `--profile cs2` or
+`--profile openstrike`.
 
 ## 5. Run the shooting lab
 
@@ -185,14 +197,18 @@ bugs to fix before committing. Release builds do not request validation unless
 
 - **Do not use a plain `cmd`/PowerShell without the MSYS2 path**: CMake will not find
   `g++`. Use the build script, which sets the path for the process.
-- **CMake/Ninja version**: CMake >= 3.28 is required. CMake 4.x is supported.
+- **CMake/Ninja version**: CMake >= 3.30 is required for C++26 language-level support. CMake 4.x is supported.
 - **First configure needs internet** to fetch GoogleTest.
 - **Vulkan is required for the client** (`openstrike`). The build uses MSYS2's Vulkan
   headers/loader; the Vulkan SDK is not required. The tests and `movement_lab` run
   headlessly and do not need a GPU.
-- **Linux**: the project is portable CMake; a Linux preset exists
-  (`linux-gcc-debug`), but this machine currently has no WSL C++ toolchain. CI and
-  WSL support will be added later.
+- **Linux**: portable CMake presets exist for GCC, Clang and ASan/UBSan
+  (`linux-gcc-debug`, `linux-clang-debug`, `linux-gcc-asan`). GitHub Actions builds
+  these; this Windows workspace has not executed them locally.
+- **Sanitizers / analysis**: pass `-DOS_ENABLE_SANITIZERS=ON` on GCC/Clang and
+  `-DOS_ENABLE_CLANG_TIDY=ON` when `clang-tidy` is on `PATH`.
+- **CI**: `.github/workflows/ci.yml` covers Linux GCC, Linux Clang with sanitizers,
+  Windows MSYS2, clang-format and cppcheck.
 
 ## 13. What gets built
 

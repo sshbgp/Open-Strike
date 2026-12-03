@@ -13,7 +13,7 @@
 namespace ose::net {
 
 inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
-inline constexpr uint8_t kProtocolVersion = 1;
+inline constexpr uint8_t kProtocolVersion = 2;
 inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
 
 enum class PacketType : uint8_t {
@@ -26,6 +26,9 @@ enum class PacketType : uint8_t {
     plant_request = 7,
     defuse_request = 8,
     reload_request = 9,
+    input_batch = 10,
+    time_ping = 11,
+    time_pong = 12,
 };
 
 struct ClientHello {
@@ -76,6 +79,18 @@ struct BombSnapshot {
 
 // One timestamped client input. Sequence is strictly increasing per client.
 // client_tick is the client's simulation tick; reserved for sub-tick work.
+struct TimePing {
+    uint32_t sequence = 0;
+    double client_time = 0.0;
+};
+
+struct TimePong {
+    uint32_t sequence = 0;
+    double client_time = 0.0;
+    double server_time = 0.0;
+    uint32_t server_tick = 0;
+};
+
 struct InputCommand {
     uint32_t sequence = 0;
     uint32_t client_tick = 0;
@@ -251,6 +266,13 @@ class ByteReader {
 
 [[nodiscard]] std::vector<uint8_t> serialize_input_command(const InputCommand& command);
 [[nodiscard]] bool deserialize_input_command(std::span<const uint8_t> data, InputCommand& command);
+[[nodiscard]] std::vector<uint8_t> serialize_input_batch(std::span<const InputCommand> commands);
+[[nodiscard]] bool deserialize_input_batch(std::span<const uint8_t> data,
+                                           std::vector<InputCommand>& commands);
+[[nodiscard]] std::vector<uint8_t> serialize_time_ping(const TimePing& ping);
+[[nodiscard]] bool deserialize_time_ping(std::span<const uint8_t> data, TimePing& ping);
+[[nodiscard]] std::vector<uint8_t> serialize_time_pong(const TimePong& pong);
+[[nodiscard]] bool deserialize_time_pong(std::span<const uint8_t> data, TimePong& pong);
 
 [[nodiscard]] std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot);
 [[nodiscard]] bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot);

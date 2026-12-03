@@ -1,4 +1,6 @@
 add_executable(network_simulator main.cpp)
 target_link_libraries(network_simulator PRIVATE os_net os_sim os_core)
-target_compile_features(network_simulator PRIVATE cxx_std_23)
+target_compile_features(network_simulator PRIVATE cxx_std_26)
 os_set_warnings(network_simulator)
+
+os_copy_mingw_runtime(network_simulator)

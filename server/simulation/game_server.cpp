@@ -112,10 +112,26 @@ ClientSession* GameServer::find_or_create_session(const net::Endpoint& endpoint,
 
 std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
                                                      std::span<const uint8_t> data, double now) {
+    if (data.size() > config_.max_packet_bytes) {
+        return {};
+    }
     const auto type = net::peek_packet_type(data);
     if (!type.has_value()) {
         return {};
     }
+
+    const auto packet_allowed = [&](ClientSession& session) {
+        if (now - session.packet_window_start >= 1.0) {
+            session.packet_window_start = now;
+            session.packets_in_window = 0;
+        }
+        ++session.packets_in_window;
+        if (session.packets_in_window > config_.max_packets_per_second) {
+            ++session.packets_rejected;
+            return false;
+        }
+        return true;
+    };
 
     switch (*type) {
     case net::PacketType::client_hello: {
@@ -124,7 +140,7 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
             return {};
         }
         ClientSession* session = find_or_create_session(from, now);
-        if (session == nullptr) {
+        if (session == nullptr || !packet_allowed(*session)) {
             return {};
         }
         net::ServerWelcome welcome;
@@ -143,11 +159,47 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
             return {};
         }
         ClientSession* session = find_or_create_session(from, now);
-        if (session == nullptr) {
+        if (session == nullptr || !packet_allowed(*session)) {
             return {};
         }
         handle_input_command(*session, command, now);
         return {};
+    }
+
+    case net::PacketType::input_batch: {
+        std::vector<net::InputCommand> commands;
+        if (!net::deserialize_input_batch(data, commands)) {
+            return {};
+        }
+        ClientSession* session = find_or_create_session(from, now);
+        if (session == nullptr || !packet_allowed(*session)) {
+            return {};
+        }
+        for (const net::InputCommand& command : commands) {
+            handle_input_command(*session, command, now);
+        }
+        return {};
+    }
+
+    case net::PacketType::time_ping: {
+        net::TimePing ping;
+        if (!net::deserialize_time_ping(data, ping)) {
+            return {};
+        }
+        ClientSession* session = find_session(from);
+        if (session == nullptr || !packet_allowed(*session)) {
+            return {};
+        }
+        session->last_seen = now;
+        net::TimePong pong;
+        pong.sequence = ping.sequence;
+        pong.client_time = ping.client_time;
+        pong.server_time = server_time_;
+        pong.server_tick = server_tick_;
+        ServerMessage response;
+        response.endpoint = from;
+        response.data = net::serialize_time_pong(pong);
+        return {std::move(response)};
     }
 
     case net::PacketType::shot_request: {
@@ -156,7 +208,7 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
             return {};
         }
         ClientSession* session = find_session(from);
-        if (session == nullptr) {
+        if (session == nullptr || !packet_allowed(*session)) {
             return {};
         }
         session->last_seen = now;
@@ -486,8 +538,9 @@ void GameServer::sync_session_from_match(ClientSession& session) {
 
 void GameServer::tick(double now) {
     match_.tick(config_.tick_seconds);
-    if (match_.round_number() != last_round_number_) {
-        last_round_number_ = match_.round_number();
+    const uint32_t round_number = static_cast<uint32_t>(match_.round_number());
+    if (round_number != last_round_number_) {
+        last_round_number_ = round_number;
         respawn_all();
     }
 

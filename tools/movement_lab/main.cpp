@@ -18,6 +18,7 @@ namespace {
 using ose::CollisionWorld;
 using ose::Movement;
 using ose::MovementInput;
+using ose::MovementProfile;
 using ose::MovementRules;
 using ose::MovementState;
 using ose::Vec3;
@@ -154,19 +155,29 @@ void run_scenario(const Scenario& scenario, const MovementRules& rules) {
 
 int main(int argc, char** argv) {
     std::string_view only;
+    MovementProfile profile = MovementProfile::csgo_inspired;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};
         if (arg == "--scenario" && i + 1 < argc) {
             only = argv[++i];
+        } else if (arg == "--profile" && i + 1 < argc) {
+            const std::string_view name{argv[++i]};
+            if (!ose::movement_profile_from_name(name, profile)) {
+                std::fprintf(stderr, "unknown movement profile: %.*s\n",
+                             static_cast<int>(name.size()), name.data());
+                return 1;
+            }
         } else if (arg == "--help") {
-            std::printf("usage: movement_lab [--scenario NAME]\n");
+            std::printf("usage: movement_lab [--scenario NAME] [--profile NAME]\n");
             std::printf("scenarios: accelerate friction counter_strafe jump "
                         "air_strafe wall_stop\n");
+            std::printf("profiles: csgo cs2 openstrike\n");
             return 0;
         }
     }
 
-    const MovementRules rules{};
+    const MovementRules rules = ose::make_movement_rules(profile);
+    std::fprintf(stderr, "movement profile: %s\n", ose::movement_profile_name(profile));
     print_banner();
 
     for (const Scenario& scenario : make_scenarios()) {

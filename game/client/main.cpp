@@ -272,6 +272,7 @@ int main(int argc, char** argv) {
     std::string map_path = "assets/maps/os_blockout.wmap";
     bool force_buy_menu = false;
     bool start_console = false;
+    MovementProfile movement_profile = MovementProfile::csgo_inspired;
     std::vector<std::string> startup_commands;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};
@@ -297,6 +298,11 @@ int main(int argc, char** argv) {
             force_buy_menu = true;
         } else if (arg == "--console") {
             start_console = true;
+        } else if (arg == "--profile" && i + 1 < argc) {
+            const std::string_view name{argv[++i]};
+            if (!movement_profile_from_name(name, movement_profile)) {
+                log::warn("Unknown movement profile: {}", name);
+            }
         } else if (arg == "--exec" && i + 1 < argc) {
             startup_commands.emplace_back(argv[++i]);
         } else if (arg == "--help") {
@@ -337,8 +343,9 @@ int main(int argc, char** argv) {
     log::info("Mouse: sensitivity {:.2f}, m_yaw {:.3f}, m_pitch {:.3f}, raw relative input",
               mouse_sensitivity, mouse_yaw, mouse_pitch);
 
-    MovementRules rules;
+    MovementRules rules = make_movement_rules(movement_profile);
     rules.fixed_dt = 1.0 / 128.0;
+    log::info("Movement profile: {}", movement_profile_name(movement_profile));
     Movement movement{rules};
 
     maps::RuntimeMap runtime_map;
@@ -710,7 +717,7 @@ int main(int argc, char** argv) {
                                  }
                                  std::string line;
                                  while (std::getline(file, line)) {
-                                     c.execute(line);
+                                     (void)c.execute(line);
                                  }
                              });
     console.register_command(
@@ -747,18 +754,18 @@ int main(int argc, char** argv) {
     console.register_command("switchhands", "Toggle left/right viewmodel hand",
                              [&](Console& c, const std::vector<std::string>&) {
                                  const bool left = !c.get_bool("cl_prefer_lefthanded");
-                                 c.set_cvar("cl_prefer_lefthanded", left ? "1" : "0");
+                                 (void)c.set_cvar("cl_prefer_lefthanded", left ? "1" : "0");
                                  c.print(left ? "Left-handed viewmodel."
                                               : "Right-handed viewmodel.");
                              });
     console.register_command("switchhandsleft", "Force left-handed viewmodel",
                              [&](Console& c, const std::vector<std::string>&) {
-                                 c.set_cvar("cl_prefer_lefthanded", "1");
+                                 (void)c.set_cvar("cl_prefer_lefthanded", "1");
                                  c.print("Left-handed viewmodel.");
                              });
     console.register_command("switchhandsright", "Force right-handed viewmodel",
                              [&](Console& c, const std::vector<std::string>&) {
-                                 c.set_cvar("cl_prefer_lefthanded", "0");
+                                 (void)c.set_cvar("cl_prefer_lefthanded", "0");
                                  c.print("Right-handed viewmodel.");
                              });
 

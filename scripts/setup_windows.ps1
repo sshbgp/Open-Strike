@@ -5,7 +5,7 @@
     Installs, per-user where possible:
       * CMake (winget, user scope)
       * Ninja (winget, user scope)
-      * MSYS2 + UCRT64 GCC (C++23)
+      * MSYS2 + UCRT64 GCC (C++26)
 
     This script does not require administrator rights. It is idempotent.
 #>
