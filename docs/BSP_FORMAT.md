@@ -7,7 +7,7 @@ It is **not** a Valve/Source BSP and does not read Valve assets or formats.
 
 ```powershell
 .\build\windows-gcc-debug\tools\bsp_compiler\openstrike_bsp_compiler.exe `
-  assets\maps\os_foundry.wmap assets\maps\os_foundry.bsp
+  assets\maps\de_foundry.wmap assets\maps\de_foundry.bsp
 ```
 
 The compiler:

@@ -238,6 +238,38 @@ struct ViewmodelBob {
     return mesh;
 }
 
+[[nodiscard]] ose::RenderMesh
+to_viewmodel_weapon_render_mesh(const ose::maps::GeometryMesh& geometry, float target_length) {
+    ose::RenderMesh mesh;
+    if (geometry.vertices.empty()) {
+        return mesh;
+    }
+    ose::Vec3 min = geometry.vertices.front().position;
+    ose::Vec3 max = min;
+    for (const ose::maps::GeometryVertex& vertex : geometry.vertices) {
+        min = {std::min(min.x, vertex.position.x), std::min(min.y, vertex.position.y),
+               std::min(min.z, vertex.position.z)};
+        max = {std::max(max.x, vertex.position.x), std::max(max.y, vertex.position.y),
+               std::max(max.z, vertex.position.z)};
+    }
+    const ose::Vec3 extent = max - min;
+    const float longest = std::max({extent.x, extent.y, extent.z, 0.001f});
+    const float scale = target_length / longest;
+    const ose::Vec3 center = (min + max) * 0.5f;
+    mesh.vertices.reserve(geometry.vertices.size());
+    for (const ose::maps::GeometryVertex& vertex : geometry.vertices) {
+        const ose::Vec3 local = vertex.position - center;
+        // glTF weapon assets point along +X with +Z up. The viewmodel camera
+        // looks down -Z with +Y up. Rotate the asset basis into view space.
+        const ose::Vec3 position{local.y * scale, local.z * scale, local.x * scale};
+        const ose::Vec3 normal{vertex.normal.y, vertex.normal.z, vertex.normal.x};
+        mesh.vertices.push_back(
+            {position, normal, vertex.color, vertex.u, vertex.v, vertex.material});
+    }
+    mesh.indices = geometry.indices;
+    return mesh;
+}
+
 [[nodiscard]] glm::mat4 matrix_from_array(const std::array<float, 16>& values) {
     glm::mat4 result{1.0f};
     for (std::size_t column = 0; column < 4; ++column) {
@@ -324,7 +356,7 @@ int main(int argc, char** argv) {
     DisplayMode initial_display_mode = DisplayMode::fullscreen_windowed;
     std::string connect_address;
     std::string player_name = "Player";
-    std::string map_path = "assets/maps/os_foundry.bsp";
+    std::string map_path = "assets/maps/de_foundry.bsp";
     bool force_buy_menu = false;
     bool start_console = false;
     MovementProfile movement_profile = MovementProfile::csgo_inspired;
@@ -511,10 +543,14 @@ int main(int argc, char** argv) {
 
     maps::GeometryMesh static_viewmodel_source;
     std::string viewmodel_error;
-    const bool has_static_viewmodel = maps::load_gltf_mesh(
-        "assets/models/external/ak47_quaternius_cc0.glb", static_viewmodel_source, viewmodel_error);
+    const std::string first_person_model = weapon.def().viewmodel.empty()
+                                               ? "assets/models/external/ak47_quaternius_cc0.glb"
+                                               : weapon.def().viewmodel;
+    const bool has_static_viewmodel =
+        maps::load_gltf_mesh(first_person_model, static_viewmodel_source, viewmodel_error);
     if (has_static_viewmodel) {
-        renderer.set_viewmodel_mesh(to_world_weapon_render_mesh(static_viewmodel_source, 28.0f));
+        renderer.set_viewmodel_mesh(
+            to_viewmodel_weapon_render_mesh(static_viewmodel_source, 28.0f));
         log::info("First-person weapon mesh: {} vertices (no placeholder arms)",
                   static_viewmodel_source.vertices.size());
     } else {
@@ -613,6 +649,10 @@ int main(int argc, char** argv) {
     console.register_cvar("viewmodel_offset_y", "1", "Viewmodel depth offset", CvarFlags::archive);
     console.register_cvar("viewmodel_offset_z", "-1", "Viewmodel vertical offset",
                           CvarFlags::archive);
+    console.register_cvar("viewmodel_rot_x", "0", "Viewmodel X rotation", CvarFlags::archive);
+    console.register_cvar("viewmodel_rot_y", "0", "Viewmodel Y rotation", CvarFlags::archive);
+    console.register_cvar("viewmodel_rot_z", "0", "Viewmodel Z rotation", CvarFlags::archive);
+    console.register_cvar("viewmodel_scale", "1.0", "Viewmodel scale", CvarFlags::archive);
     console.register_cvar("cl_prefer_lefthanded", "0", "Prefer left-handed viewmodel",
                           CvarFlags::archive);
     console.register_cvar("cl_righthand", "1", "CS:GO-style right-hand viewmodel",
@@ -718,7 +758,7 @@ int main(int argc, char** argv) {
                                  }
                              });
     console.register_command(
-        "status", "Show local status", [&](Console& c, const std::vector<std::string>&) {
+        "status", "Show local/server status", [&](Console& c, const std::vector<std::string>&) {
             c.print(std::format("map: {}", has_map ? runtime_map.name : "none"));
             c.print(std::format(
                 "player: {}  hp: {:.0f}  sens: {:.2f}  m_yaw: {:.3f}  m_pitch: {:.3f}",
@@ -726,7 +766,31 @@ int main(int argc, char** argv) {
                 mouse_sensitivity, mouse_yaw, mouse_pitch));
             c.print(std::format("display: {}x{}  sv_cheats: {}", settings_width, settings_height,
                                 console.cheats_enabled() ? 1 : 0));
+            if (network) {
+                c.print(std::format("server: {}  snapshots: {}  phase: {}  alive: {}",
+                                    network->server().to_string(), network->snapshots_received(),
+                                    network->round_phase(), network->alive() ? "yes" : "no"));
+                c.print(std::format("users: {}", network->latest_players().size()));
+            }
         });
+    console.register_command(
+        "users", "List connected players", [&](Console& c, const std::vector<std::string>&) {
+            if (!network) {
+                c.print("Not connected.");
+                return;
+            }
+            for (const net::PlayerSnapshot& player : network->latest_players()) {
+                c.print(std::format("#{} {:<24} {} K{} D{} {}ms {}", player.player_id, player.name,
+                                    player.team == 1.0 ? "T" : "CT", player.kills, player.deaths,
+                                    player.ping_ms, player.alive ? "alive" : "dead"));
+            }
+        });
+    console.register_command("cmdlist", "List console commands",
+                             [&](Console& c, const std::vector<std::string>&) {
+                                 for (const auto& [name, command] : c.commands()) {
+                                     c.print(name + " - " + command.help);
+                                 }
+                             });
     console.register_command(
         "connect", "Connect to a server: connect IP:PORT",
         [&](Console& c, const std::vector<std::string>& args) {
@@ -1090,7 +1154,10 @@ int main(int argc, char** argv) {
         viewmodel_render.position =
             left_handed ? Vec3{-7.0f - offset_x, -7.0f + offset_z, -16.0f - offset_y}
                         : Vec3{7.0f + offset_x, -7.0f + offset_z, -16.0f - offset_y};
-        viewmodel_render.scale = 1.0f;
+        viewmodel_render.rotation_degrees = {console.get_float("viewmodel_rot_x", 0.0f),
+                                             console.get_float("viewmodel_rot_y", 0.0f),
+                                             console.get_float("viewmodel_rot_z", 0.0f)};
+        viewmodel_render.scale = std::clamp(console.get_float("viewmodel_scale", 1.0f), 0.1f, 4.0f);
 
         if (console.get_bool("cl_bob", true) && frame_time > 0.0) {
             const float bob_cycle = std::max(console.get_float("cl_bobcycle", 0.98f), 0.1f);
@@ -1819,10 +1886,12 @@ int main(int argc, char** argv) {
             }
 
             if (console_open) {
-                ImGui::SetNextWindowSize({780.0f, 420.0f}, ImGuiCond_FirstUseEver);
-                ImGui::SetNextWindowPos({0.0f, 0.0f}, ImGuiCond_FirstUseEver);
+                ImGui::SetNextWindowSize({820.0f, 560.0f}, ImGuiCond_FirstUseEver);
+                ImGui::SetNextWindowPos(
+                    {ImGui::GetIO().DisplaySize.x * 0.08f, ImGui::GetIO().DisplaySize.y * 0.08f},
+                    ImGuiCond_FirstUseEver);
                 ImGui::Begin("Console", &console_open, ImGuiWindowFlags_NoCollapse);
-                ImGui::BeginChild("##console_output", {0.0f, -56.0f}, true,
+                ImGui::BeginChild("##console_output", {0.0f, -148.0f}, true,
                                   ImGuiWindowFlags_HorizontalScrollbar);
                 for (const std::string& line : console.output()) {
                     ImGui::TextUnformatted(line.c_str());
@@ -1868,6 +1937,46 @@ int main(int argc, char** argv) {
                         std::snprintf(console_input, sizeof(console_input), "%s", next.c_str());
                     }
                 }
+
+                const std::string input_text{console_input};
+                const std::size_t token_start = input_text.find_last_of(' ');
+                const std::string prefix = token_start == std::string::npos
+                                               ? input_text
+                                               : input_text.substr(token_start + 1);
+                std::vector<std::string> suggestions =
+                    prefix.empty() ? std::vector<std::string>{} : console.complete(prefix);
+                if (suggestions.size() > 8) {
+                    suggestions.resize(8);
+                }
+                if (console_focus && ImGui::IsKeyPressed(ImGuiKey_Tab) && !suggestions.empty()) {
+                    const std::string replacement =
+                        (token_start == std::string::npos ? std::string{}
+                                                          : input_text.substr(0, token_start + 1)) +
+                        suggestions.front() + " ";
+                    std::snprintf(console_input, sizeof(console_input), "%s", replacement.c_str());
+                    console_scroll_to_bottom = true;
+                }
+                ImGui::BeginChild("##console_suggestions", {0.0f, 62.0f}, true);
+                if (suggestions.empty()) {
+                    ImGui::TextDisabled("Tab autocomplete  |  Up/Down history  |  "
+                                        "drag title bar to move");
+                } else {
+                    for (const std::string& suggestion : suggestions) {
+                        if (ImGui::Selectable(suggestion.c_str())) {
+                            const std::string replacement =
+                                (token_start == std::string::npos
+                                     ? std::string{}
+                                     : input_text.substr(0, token_start + 1)) +
+                                suggestion + " ";
+                            std::snprintf(console_input, sizeof(console_input), "%s",
+                                          replacement.c_str());
+                            console_focus = true;
+                        }
+                        ImGui::SameLine();
+                    }
+                    ImGui::NewLine();
+                }
+                ImGui::EndChild();
                 ImGui::End();
                 if (!console_open) {
                     platform.set_relative_mouse(true);

@@ -1,7 +1,7 @@
 {
   "format": "openstrike-wmap",
   "version": 2,
-  "name": "os_foundry",
+  "name": "de_foundry",
   "author": "Open-Strike original content",
   "layers": [
     {

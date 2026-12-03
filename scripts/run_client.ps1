@@ -10,7 +10,7 @@
       powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -Frames 120
       powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -NoValidation
       powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -Preset windows-gcc-release
-      powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -Map assets/maps/os_blockout.wmap
+      powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -Map assets/maps/de_blockout.wmap
 #>
 param(
     [ValidateSet("windows-gcc-debug", "windows-gcc-release")]

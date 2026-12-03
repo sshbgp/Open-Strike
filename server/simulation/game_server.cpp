@@ -184,7 +184,7 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
             return {};
         }
         if (!hello.name.empty()) {
-            session->name = hello.name.substr(0, 32);
+            session->name = hello.name.substr(0, 10);
             if (game::MatchPlayer* player = match_.find_player(session->player_id)) {
                 player->name = session->name;
             }

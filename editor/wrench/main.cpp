@@ -346,7 +346,7 @@ void copy_text(char* buffer, std::size_t size, const std::string& value) {
 
 [[nodiscard]] editor::WrenchMap make_blockout_template() {
     editor::WrenchMap map;
-    map.name = "os_blockout";
+    map.name = "de_blockout";
     map.author = "Open-Strike Wrench";
 
     auto volume = [](editor::ObjectKind kind, const char* name, float x, float y, float z, float w,
@@ -867,11 +867,11 @@ int main(int argc, char** argv) {
     if (export_template) {
         const editor::WrenchMap sample = make_blockout_template();
         std::string save_error;
-        if (!editor::save_map("assets/maps/os_blockout.wmap", sample, save_error)) {
+        if (!editor::save_map("assets/maps/de_blockout.wmap", sample, save_error)) {
             log::error("Could not export template: {}", save_error);
             return 1;
         }
-        log::info("Exported assets/maps/os_blockout.wmap");
+        log::info("Exported assets/maps/de_blockout.wmap");
         return 0;
     }
 

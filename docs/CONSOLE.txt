@@ -1,7 +1,9 @@
 # Open-Strike developer console
 
 Press **backtick / grave (`~`)** in the client to open the console. Press it again or
-`Esc` to close. The console releases mouse capture and pauses gameplay input.
+`Esc` to close. The console releases mouse capture and pauses gameplay input. Drag the
+console title bar to move it; **Tab** autocompletes the current command/cvar; Up/Down
+walk command history. Matching commands are shown as clickable suggestions.
 
 Development builds default `sv_cheats` to **1**. Cheat-protected cvars still respect
 `sv_cheats 0` if you disable it.
@@ -17,13 +19,14 @@ clear               clear output
 reset <cvar>        restore a cvar default
 toggle <cvar>       toggle a boolean cvar
 version             engine version
-status              local player/map/display status
+status              local/server/map/display status
+users               list connected player names, teams, K/D, ping
+cmdlist             list console commands
 quit                exit the game
 disconnect          close the current network client
 connect <ip:port>   print the launch option required for now
 map <path>          print the launch option required for now
 mat_setvideomode <w> <h> <0|1|2>
-viewmodel knife|m9|ak47   switch the skinned viewmodel
 switchhands              toggle left/right viewmodel
 switchhandsleft/right    force a handedness
 exec <path>         execute a text config file
@@ -56,6 +59,10 @@ viewmodel_fov 60
 viewmodel_offset_x 1
 viewmodel_offset_y 1
 viewmodel_offset_z -1
+viewmodel_rot_x 0
+viewmodel_rot_y 0
+viewmodel_rot_z 0
+viewmodel_scale 1.0
 cl_prefer_lefthanded 0
 cl_righthand 1
 r_drawviewmodel 1
@@ -76,7 +83,7 @@ cl_crosshaircolor 1
 cl_crosshairstyle 2
 ```
 
-Audio (stored until the audio backend lands):
+Audio (stored only; no audio assets are currently shipped):
 
 ```text
 volume 1.0
@@ -106,9 +113,9 @@ mp_overtime_maxrounds 6
 mp_overtime_startmoney 10000
 ```
 
-Cheat/gameplay commands such as `noclip`, `god`, `give`, `impulse`, `kill`,
-`restart`, `bot_add`, `mp_restartgame` and warmup/pause commands are registered and
-listed, but several are still stubs until their systems exist.
+The fake generated audio and first-person arm/knife viewmodels were removed. The
+current first-person pass draws a CC0 AK weapon without hands. In-session `map` and
+`connect` still require restarting the client with `--map` / `--connect`.
 
 ## Launch helpers
 

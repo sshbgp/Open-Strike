@@ -206,7 +206,7 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
     for (uint16_t i = 0; i < count; ++i) {
         const PlayerSnapshot& player = snapshot.players[i];
         writer.u32(player.player_id);
-        writer.string(player.name);
+        writer.string(player.name.substr(0, 10));
         writer.vec3(player.position);
         writer.vec3(player.velocity);
         writer.f32(player.health);
@@ -279,7 +279,7 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
     for (PlayerSnapshot& player : parsed.players) {
         uint8_t flags = 0;
         uint32_t money = 0;
-        if (!reader.u32(player.player_id) || !reader.string(player.name, 32) ||
+        if (!reader.u32(player.player_id) || !reader.string(player.name, 10) ||
             !reader.vec3(player.position) || !reader.vec3(player.velocity) ||
             !reader.f32(player.health) || !reader.f32(player.armor) ||
             !reader.f32(player.ducking) || !reader.u8(player.team) ||

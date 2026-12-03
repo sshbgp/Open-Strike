@@ -2,15 +2,15 @@
 
 Wrench `.wmap` files are the editable sources. Production maps compile to the
 original Open-Strike OSBSP1 `.bsp` package. The default client map is
-`os_foundry.bsp`, compiled from `os_foundry.wmap`; `os_blockout.bsp` and
-`os_greybox_arena.bsp` are also compiled. The `.wmap` files remain editable sources.
+`de_foundry.bsp`, compiled from `de_foundry.wmap`; `de_blockout.bsp` and
+`de_greybox_arena.bsp` are also compiled. The `.wmap` files remain editable sources.
 `wrench_map.wmap` is the default Wrench document. All maps
 use `dev_grey`/`dev_orange` development materials and original blockout props.
-`os_greybox_arena.wmap` is a larger test arena.
+`de_greybox_arena.wmap` is a larger test arena.
 
 ```powershell
 .\build\windows-gcc-debug\tools\bsp_compiler\openstrike_bsp_compiler.exe `
-  assets\maps\os_foundry.wmap assets\maps\os_foundry.bsp
+  assets\maps\de_foundry.wmap assets\maps\de_foundry.bsp
 ```
 
 OSBSP1 is our own documented package (magic `OSBSP1`, embedded validated map JSON,
@@ -54,4 +54,4 @@ AABBs, while entities, zones, lights and prop models are preserved.
 
 - `os_<name>.map` for source maps.
 - `os_<name>.osmap` for compiled maps.
-- Original names, no `de_` Valve names (e.g. `os_foundry`, `os_transit`).
+- Use game-mode prefixes (`de_`, `kz_`, `surf_`) with original names; do not reuse Valve map names or layouts.

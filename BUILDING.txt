@@ -168,7 +168,7 @@ browser, prefabs, blockout CSG, transactional undo/redo, autosave recovery, nati
 file dialogs and a weapon maker. Headless validation/compile:
 
 ```powershell
-.\build\windows-gcc-debug\editor\wrench\wrench.exe --validate assets\maps\os_blockout.wmap
+.\build\windows-gcc-debug\editor\wrench\wrench.exe --validate assets\maps\de_blockout.wmap
 .\build\windows-gcc-debug\editor\wrench\wrench.exe --compile assets\maps\my_map.wmap assets\maps\my_map.osmap
 ```
 

@@ -28,7 +28,7 @@ cmake --preset windows-gcc-debug -DOS_RENDERER_BACKEND=vulkan
 
 ```powershell
 .\build\windows-gcc-debug\tools\bsp_compiler\openstrike_bsp_compiler.exe `
-  assets\maps\os_foundry.wmap assets\maps\os_foundry.bsp
+  assets\maps\de_foundry.wmap assets\maps\de_foundry.bsp
 ```
 
 Open-Strike `.bsp` is the original OSBSP1 package (validated map JSON, brush BSP

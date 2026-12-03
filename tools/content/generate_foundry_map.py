@@ -1,6 +1,6 @@
 #!/ usr / bin / env python3
 ""
-    "Generate the original os_foundry competitive blockout.
+    "Generate the original de_foundry competitive blockout.
 
     The map is deliberately engine -
     format native(Wrench.wmap) and uses only Open -
@@ -12,7 +12,7 @@
 
         import json from pathlib import Path
 
-        OUT = Path("assets/maps/os_foundry.wmap")
+        OUT = Path("assets/maps/de_foundry.wmap")
 
     objects : list[dict] = [] next_id = 0
 
@@ -274,7 +274,7 @@
                   {
                       "format" : "openstrike-wmap",
                       "version" : 2,
-                      "name" : "os_foundry",
+                      "name" : "de_foundry",
                       "author" : "Open-Strike original content",
                       "layers" : [
                           {"id" : "default", "name" : "Default", "visible" : True, "locked" : False}

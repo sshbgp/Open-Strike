@@ -1,7 +1,7 @@
 {
   "format": "openstrike-wmap",
   "version": 2,
-  "name": "os_greybox_arena",
+  "name": "de_greybox_arena",
   "author": "Open-Strike original blockout",
   "layers": [
     {

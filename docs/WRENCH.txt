@@ -80,8 +80,8 @@ names remain stable for compatibility. Props reference original glTF assets such
   - maps: version 2 `.wmap` documents
   - weapons: `assets/weapons/custom_rifle.osweapon`
   - prefabs: `assets/prefabs/*.wprefab`
-- Sample blockout: `assets/maps/os_blockout.wmap`.
-- Original test arena: `assets/maps/os_greybox_arena.wmap` (stairs, platform, rounded
+- Sample blockout: `assets/maps/de_blockout.wmap`.
+- Original test arena: `assets/maps/de_greybox_arena.wmap` (stairs, platform, rounded
   props, catwalk, spawns, sites, lights). This is an original map, not a Valve map.
 - Starter material textures: `assets/materials/` (ambientCG CC0, see README).
 
@@ -124,7 +124,7 @@ From the repository root (so `assets/` paths resolve):
 ```
 
 `--template` opens the two-bombsite blockout; `--export-template` writes
-`assets/maps/os_blockout.wmap` and exits. `--map <path>` opens a map directly and
+`assets/maps/de_blockout.wmap` and exits. `--map <path>` opens a map directly and
 `--weapon <path>` opens a weapon directly. **Map > Playtest Map** saves the current
 document, starts the dedicated server with it, and launches the client connected to
 `127.0.0.1:27015`.
@@ -132,7 +132,7 @@ document, starts the dedicated server with it, and launches the client connected
 Headless validation/compile:
 
 ```powershell
-.\build\windows-gcc-debug\editor\wrench\wrench.exe --validate assets\maps\os_blockout.wmap
+.\build\windows-gcc-debug\editor\wrench\wrench.exe --validate assets\maps\de_blockout.wmap
 .\build\windows-gcc-debug\editor\wrench\wrench.exe --compile assets\maps\my_map.wmap assets\maps\my_map.osmap
 ```
 
@@ -145,7 +145,7 @@ paths resolve. `scripts\run_wrench.ps1` is available for PowerShell users.
 {
   "format": "openstrike-wmap",
   "version": 1,
-  "name": "os_blockout",
+  "name": "de_blockout",
   "author": "Open-Strike Wrench",
   "objects": [
     {"kind": "brush", "name": "floor", "x": -1024, "y": -768, "z": -16,
