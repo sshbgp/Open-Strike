@@ -1,0 +1,67 @@
+#pragma once
+
+#include "engine/collision/collision.h"
+#include "engine/weapons/weapon.h"
+#include "engine/weapons/weapon_def.h"
+
+#include <array>
+#include <vector>
+
+namespace ose {
+
+struct StaticMaterialBox {
+    Aabb box;
+    float resistance = 1.0f; // 0 = paper, higher = stops bullets faster
+};
+
+struct HitboxSet {
+    std::array<Aabb, static_cast<std::size_t>(HitGroup::count)> boxes{};
+};
+
+struct CombatTarget {
+    int id = 0;
+    HitboxSet hitboxes{};
+    float health = 100.0f;
+    float armor = 0.0f;
+    bool alive = true;
+};
+
+struct CombatWorld {
+    std::vector<StaticMaterialBox> walls;
+    std::vector<CombatTarget> targets;
+};
+
+struct RayHit {
+    bool hit = false;
+    float t_enter = 0.0f;
+    float t_exit = 0.0f;
+    Vec3 normal{};
+};
+
+// Slab ray/AABB intersection. `direction` need not be normalized; t values are in
+// units of the direction vector. Callers pass a normalized direction.
+[[nodiscard]] RayHit ray_vs_aabb(const Vec3& origin, const Vec3& direction, float max_distance,
+                                 const Aabb& box);
+
+// Builds the standard head/chest/stomach/legs AABBs for a player standing at
+// `feet`, scaled down by ducking (0 = standing, 1 = fully crouched).
+[[nodiscard]] HitboxSet make_player_hitboxes(const Vec3& feet, float ducking = 0.0f);
+
+struct ResolvedShot {
+    bool hit_target = false;
+    int target_id = -1;
+    HitGroup group = HitGroup::chest;
+    float damage = 0.0f;
+    float armor_damage = 0.0f;
+    bool killed = false;
+    Vec3 point{};
+    int walls_penetrated = 0;
+    float distance = 0.0f;
+};
+
+// Authoritative shot resolution against player hitboxes and static walls.
+// Applies health/armor damage to the target in `world`.
+[[nodiscard]] ResolvedShot resolve_shot(const ShotEvent& shot, const WeaponDef& weapon,
+                                        CombatWorld& world);
+
+} // namespace ose

@@ -1,0 +1,53 @@
+#requires -Version 5.1
+<#
+    Run the Open-Strike client with the MSYS2 runtime on PATH.
+
+    By default Vulkan validation is enabled (Debug builds also auto-request it):
+    VK_LAYER_PATH points at the MSYS2 layer JSON and OS_VULKAN_VALIDATION=1.
+
+    Usage:
+      powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1
+      powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -Frames 120
+      powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -NoValidation
+      powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -Preset windows-gcc-release
+      powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -Map assets/maps/os_blockout.wmap
+#>
+param(
+    [ValidateSet("windows-gcc-debug", "windows-gcc-release")]
+    [string]$Preset = "windows-gcc-debug",
+    [int]$Frames = 0,
+    [string]$Map = "",
+    [switch]$NoValidation
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+$msys = Join-Path $env:USERPROFILE "msys64\ucrt64"
+$env:Path = "$msys\bin;$env:Path"
+
+if (-not $NoValidation) {
+    if (-not $env:VK_LAYER_PATH) {
+        $env:VK_LAYER_PATH = Join-Path $msys "bin"
+    }
+    if (-not $env:OS_VULKAN_VALIDATION) {
+        $env:OS_VULKAN_VALIDATION = "1"
+    }
+}
+
+$exe = Join-Path $root "build\$Preset\game\client\openstrike.exe"
+if (-not (Test-Path $exe)) {
+    throw "Client not found at $exe. Run scripts/build_windows.ps1 first."
+}
+
+$arguments = @()
+if ($Frames -gt 0) {
+    $arguments += "--frames"
+    $arguments += "$Frames"
+}
+if ($Map -ne "") {
+    $arguments += "--map"
+    $arguments += $Map
+}
+
+& $exe @arguments
+exit $LASTEXITCODE

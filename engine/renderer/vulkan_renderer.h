@@ -1,0 +1,111 @@
+#pragma once
+
+#include "engine/core/math.h"
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace ose {
+
+class Platform;
+
+struct RenderBox {
+    Vec3 center{};
+    Vec3 half{};
+    Vec3 color{0.5f, 0.5f, 0.5f};
+};
+
+struct RenderVertex {
+    Vec3 position{};
+    Vec3 normal{0.0f, 0.0f, 1.0f};
+    Vec3 color{0.5f, 0.5f, 0.5f};
+    float u = 0.0f;
+    float v = 0.0f;
+    float material = 0.0f;
+};
+
+struct RenderMesh {
+    std::vector<RenderVertex> vertices;
+    std::vector<std::uint32_t> indices;
+};
+
+struct RenderChunk {
+    RenderMesh mesh;
+    Vec3 bounds_min{};
+    Vec3 bounds_max{};
+};
+
+struct RenderViewmodel {
+    Vec3 position{};
+    Vec3 rotation_degrees{};
+    float fov_degrees = 60.0f;
+    float scale = 1.0f;
+    bool mirrored = false;
+};
+
+struct RenderCamera {
+    Vec3 position{};
+    float yaw_degrees = 0.0f;
+    float pitch_degrees = 0.0f;
+    float fov_degrees = 90.0f;
+};
+
+struct RenderSun {
+    Vec3 direction{-0.35f, -0.45f, 0.82f}; // points toward the sun
+    Vec3 color{1.0f, 0.96f, 0.88f};
+    Vec3 ambient{0.24f, 0.29f, 0.38f};
+    float intensity = 1.15f;
+    float shadow_strength = 0.72f;
+    float shadow_softness = 1.25f;
+    bool shadows_enabled = true;
+};
+
+// Vulkan renderer for the world, shadow, effect and first-person viewmodel passes.
+class VulkanRenderer {
+  public:
+    VulkanRenderer();
+    ~VulkanRenderer();
+
+    VulkanRenderer(const VulkanRenderer&) = delete;
+    VulkanRenderer& operator=(const VulkanRenderer&) = delete;
+
+    [[nodiscard]] bool init(Platform& platform, std::string& error);
+    void shutdown();
+
+    // Sets the world camera used for the next frame.
+    void set_camera(const RenderCamera& camera);
+    void set_sun(const RenderSun& sun);
+    void set_shadow_quality(int quality); // 0 low, 1 medium, 2 high, 3 ultra
+    void set_msaa_samples(int samples);   // 1, 2, 4, 8 where supported
+    void set_viewmodel(const RenderViewmodel& viewmodel);
+    void set_world_boxes(std::span<const RenderBox> boxes);
+    void set_world_mesh(const RenderMesh& mesh);
+    void set_world_chunks(std::span<const RenderChunk> chunks);
+    void set_effect_mesh(const RenderMesh& mesh);
+    void set_viewmodel_mesh(const RenderMesh& mesh);
+    void set_scene_visible(bool visible);
+    void set_viewmodel_visible(bool visible);
+    [[nodiscard]] bool draw(float r, float g, float b);
+
+    // Starts an ImGui frame. The client builds UI between this and draw().
+    [[nodiscard]] bool begin_ui_frame();
+    [[nodiscard]] bool ui_available() const;
+
+    // Registers an image file as an ImGui texture. Handles stay valid across
+    // swapchain recreation; call ui_texture_id() each frame to get the current id.
+    using UiTextureHandle = std::uint64_t;
+    [[nodiscard]] UiTextureHandle create_ui_texture(const std::string& path, std::string& error);
+    [[nodiscard]] std::uint64_t ui_texture_id(UiTextureHandle handle) const;
+
+    [[nodiscard]] bool valid() const;
+    [[nodiscard]] const std::string& device_name() const;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace ose

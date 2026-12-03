@@ -1,0 +1,56 @@
+// Open-Strike entity definitions for TrenchBroom.
+// Units: 1 engine unit = 1 inch. Spawn origins are at the feet.
+// Use the Quake/Valve 220 .map format; do not use Valve VMF/VMAP.
+
+@PointClass size(-16 -16 0, 16 16 72) color(235 160 45) = info_player_terrorist : "Attacker spawn point (terrorist team)"
+[
+    angle(integer) : "Yaw angle (degrees)" : 0
+]
+
+@PointClass size(-16 -16 0, 16 16 72) color(80 150 240) = info_player_counterterrorist : "Defender spawn point (counter-terrorist team)"
+[
+    angle(integer) : "Yaw angle (degrees)" : 0
+]
+
+@PointClass size(-16 -16 0, 16 16 72) color(255 255 255) = info_player_start : "Single-player/test spawn point"
+[
+    angle(integer) : "Yaw angle (degrees)" : 0
+]
+
+@SolidClass color(235 70 70) = func_bomb_target : "Bombsite volume. Use one brush per site."
+[
+    site(string) : "Bombsite name (A/B)" : "A"
+    targetname(target_source) : "Optional name"
+]
+
+@SolidClass color(80 150 240) = func_buyzone : "Buy-zone volume."
+[
+    team(string) : "Team: both, T or CT" : "both"
+    targetname(target_source) : "Optional name"
+]
+
+@SolidClass color(120 120 120) = func_detail : "Render-only detail brush (no collision)."
+[
+    targetname(target_source) : "Optional name"
+]
+
+@PointClass size(-8 -8 -8, 8 8 8) color(255 240 150) = light : "Point light."
+[
+    _light(integer) : "Brightness" : 300
+    _color(color255) : "Colour" : "255 255 255"
+    targetname(target_source) : "Optional name"
+]
+
+@PointClass size(-16 -16 0, 16 16 72) color(170 170 170) = prop_static : "Static glTF prop."
+[
+    model(string) : "Path under assets/models (e.g. props/crate.glb)" : ""
+    scale(float) : "Uniform scale" : 1.0
+    angle(integer) : "Yaw angle (degrees)" : 0
+    targetname(target_source) : "Optional name"
+]
+
+@SolidClass color(90 90 90) = worldspawn : "World settings."
+[
+    message(string) : "Map display name" : ""
+    author(string) : "Map author" : ""
+]

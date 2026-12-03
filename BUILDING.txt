@@ -1,0 +1,224 @@
+# Building Open-Strike
+
+Current supported path: **Windows 11**, using MSYS2 UCRT64 GCC (C++23), CMake and
+Ninja. No administrator rights are required.
+
+## 1. Automated setup
+
+From PowerShell at the repository root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
+```
+
+This installs, per-user:
+
+| Tool | Source | Default location |
+|---|---|---|
+| CMake | winget `Kitware.CMake` (user scope) | `%LOCALAPPDATA%\Microsoft\WinGet\Packages\...` |
+| Ninja | winget `Ninja-build.Ninja` (user scope) | same |
+| MSYS2 | winget `MSYS2.MSYS2` (user scope) | `%USERPROFILE%\msys64` |
+| GCC 16 UCRT64 | MSYS2 pacman | `%USERPROFILE%\msys64\ucrt64\bin` |
+| Vulkan Headers/Loader | MSYS2 pacman | `%USERPROFILE%\msys64\ucrt64` |
+| glslang | MSYS2 pacman | `%USERPROFILE%\msys64\ucrt64\bin` |
+
+If a tool is already present, it is left alone.
+
+## 2. Build and test
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1
+```
+
+Release build:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1 -Preset windows-gcc-release
+```
+
+Clean rebuild:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1 -Clean
+```
+
+The script configures, builds and runs `ctest`. Build output goes to
+`build\<preset>\`.
+
+## 3. Manual build
+
+Open a shell whose `PATH` contains `%USERPROFILE%\msys64\ucrt64\bin`, plus CMake and
+Ninja. Then:
+
+```powershell
+cmake --preset windows-gcc-debug
+cmake --build --preset windows-gcc-debug
+ctest --preset windows-gcc-debug
+```
+
+## 4. Run the movement lab
+
+```powershell
+.\build\windows-gcc-debug\tools\movement_lab\movement_lab.exe
+.\build\windows-gcc-debug\tools\movement_lab\movement_lab.exe --scenario jump
+```
+
+It prints CSV traces to stdout: `scenario,tick,time,x,y,z,vx,vy,vz,speed,grounded,ducking`.
+
+## 5. Run the shooting lab
+
+```powershell
+.\build\windows-gcc-debug\tools\shooting_lab\shooting_lab.exe
+.\build\windows-gcc-debug\tools\shooting_lab\shooting_lab.exe --scenario hits
+.\build\windows-gcc-debug\tools\shooting_lab\shooting_lab.exe --scenario spray
+```
+
+Scenarios: `spray`, `reload`, `hits`, `spread`. Output is CSV/summary data for
+weapon regression review.
+
+## 6. Run the network simulator
+
+```powershell
+.\build\windows-gcc-debug\tools\network_simulator\network_simulator.exe
+.\build\windows-gcc-debug\tools\network_simulator\network_simulator.exe --latency-ms 50 --jitter-ms 10 --loss 0.02 --ticks 512 --seed 7
+```
+
+It runs the authoritative server and predicting client over a deterministic simulated
+link and prints per-direction packet stats, correction metrics, convergence and the
+interpolated pose.
+
+## 7. Run the dedicated server + UDP client
+
+Terminal 1:
+
+```powershell
+.\build\windows-gcc-debug\server\dedicated\openstrike_server.exe --port 27015
+# fast match for testing:
+.\build\windows-gcc-debug\server\dedicated\openstrike_server.exe --port 27015 `
+  --freeze-time 0 --round-time 1000 --bomb-timer 10 --round-end-delay 1 `
+  --starting-money 5000
+```
+
+Terminal 2:
+
+```powershell
+.\build\windows-gcc-debug\tools\net_client\net_client.exe --server 127.0.0.1:27015 --ticks 512 --simple
+```
+
+The server logs client connections, per-player position/health/ack/rejection
+diagnostics and packet rates. Players receive IDs via hello/welcome handshake.
+`net_client --fire-tick N` sends a single shot for two-client combat checks. Use
+`--objective` to walk toward the bombsite, and `--buy-tick`, `--plant-tick`,
+`--defuse-tick` to exercise the match flow (T plants, CT defuses). The graphical
+client can also connect:
+
+```powershell
+.\build\windows-gcc-debug\game\client\openstrike.exe --connect 127.0.0.1:27015
+```
+
+## 8. Run the client
+
+```powershell
+.\build\windows-gcc-debug\game\client\openstrike.exe
+.\build\windows-gcc-debug\game\client\openstrike.exe --frames 90   # smoke test
+powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -Frames 120
+```
+
+Controls: move with the physical **WASD cluster** (`ZQSD` on AZERTY), `Space` jump,
+`Ctrl` crouch, `Shift` walk, left mouse fire, `R` reload, `E` plant/defuse,
+`B` buy menu, `1` rifle, `2` armour, `Esc` quit. Bindings use physical scancodes
+(layout-independent); the detected layout is logged at startup. Matches use MR12
+(first to 13, halftime after 12), pistol rounds 1/13 and the 2026-style economy; see
+`docs/research/CS2_RULES_ECONOMY.txt`.
+The client uses a real Vulkan swapchain and shader pipeline
+and fires hitscan shots at a demo target. It requires a working Vulkan driver
+(NVIDIA/AMD/Intel). A GPU is not needed to run the tests.
+
+## 9. Run Open-Strike Wrench (editor)
+
+Use the run script so `assets/` paths resolve:
+
+```powershell
+.\scripts\run_wrench.cmd
+.\scripts\run_wrench.cmd --template
+```
+
+Or with PowerShell policy bypass:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/run_wrench.ps1
+```
+
+Wrench supports 2D blockouts, multi-select, layers, outliner, visgroups, asset
+browser, prefabs, blockout CSG, transactional undo/redo, autosave recovery, native
+file dialogs and a weapon maker. Headless validation/compile:
+
+```powershell
+.\build\windows-gcc-debug\editor\wrench\wrench.exe --validate assets\maps\os_blockout.wmap
+.\build\windows-gcc-debug\editor\wrench\wrench.exe --compile assets\maps\my_map.wmap assets\maps\my_map.osmap
+```
+
+MinGW builds statically link the GCC runtime, so `wrench.exe` and the client can be
+launched directly without adding MSYS2 `ucrt64\bin` to `PATH`. See `docs/WRENCH.txt`
+for shortcuts, formats and the compiler.
+
+## 10. Tests
+
+Tests use GoogleTest, fetched automatically by CMake at configure time (pinned to
+v1.14.0). Test sources live under `tests/`.
+
+## 11. Vulkan validation (recommended when changing the renderer)
+
+Debug builds auto-request `VK_LAYER_KHRONOS_validation` when it is available. The
+MSYS2 layer is not on the loader's default search path, so use the run script, which
+sets `VK_LAYER_PATH` and `OS_VULKAN_VALIDATION=1`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -Frames 120
+```
+
+Disable validation with `-NoValidation`. Any `Validation Error:` lines are renderer
+bugs to fix before committing. Release builds do not request validation unless
+`OS_VULKAN_VALIDATION=1` is set.
+
+## 12. Notes and troubleshooting
+
+- **Do not use a plain `cmd`/PowerShell without the MSYS2 path**: CMake will not find
+  `g++`. Use the build script, which sets the path for the process.
+- **CMake/Ninja version**: CMake >= 3.28 is required. CMake 4.x is supported.
+- **First configure needs internet** to fetch GoogleTest.
+- **Vulkan is required for the client** (`openstrike`). The build uses MSYS2's Vulkan
+  headers/loader; the Vulkan SDK is not required. The tests and `movement_lab` run
+  headlessly and do not need a GPU.
+- **Linux**: the project is portable CMake; a Linux preset exists
+  (`linux-gcc-debug`), but this machine currently has no WSL C++ toolchain. CI and
+  WSL support will be added later.
+
+## 13. What gets built
+
+| Target | Kind | Description |
+|---|---|---|
+| `os_core` | static lib | Logging, clock, math, core utilities |
+| `os_input` | static lib | Platform-free input frame + wish-direction mapping |
+| `os_sim` | static lib | Collision + deterministic movement + validation |
+| `os_weapons` | static lib | Weapons, recoil/spread, hitscan, damage, penetration |
+| `os_game_rules` | static lib | Teams, rounds, bomb, economy, buy window, match state |
+| `os_game_ui` | static lib | Rendered HUD + five-column buy menu |
+| `os_imgui` | static lib | Dear ImGui v1.93.1 + SDL3/Vulkan backends |
+| `os_net` | static lib | Protocol, UDP sockets, prediction, interpolation, lag history |
+| `os_server` | static lib | Multi-client authoritative game server |
+| `os_platform` | static lib | SDL3 window, events, relative mouse, Vulkan surface bridge |
+| `os_renderer` | static lib | Vulkan instance/device/swapchain/render pass/pipeline/frame |
+| `os_shaders` | custom | Compiles GLSL to SPIR-V at build time |
+| `os_wrench_core` | static lib | Wrench map/weapon JSON codecs |
+| `wrench` | exe | Open-Strike Wrench map & weapon editor |
+| `openstrike` | exe | Client: 128 Hz sim + input + Vulkan + shooting + HUD |
+| `movement_lab` | exe | Headless movement trace tool |
+| `shooting_lab` | exe | Headless weapon/hit regression tool |
+| `network_simulator` | exe | Client/server over a simulated latency/jitter/loss link |
+| `openstrike_server` | exe | Headless UDP dedicated server (128 Hz) |
+| `net_client` | exe | Headless UDP client for server integration tests |
+| `os_tests` | exe | GoogleTest unit/regression suite |
+
+SDL3 is fetched automatically from a pinned release tarball at configure time. The
+first configure therefore needs internet and takes longer; later builds reuse it.

@@ -1,0 +1,156 @@
+#pragma once
+
+#include "engine/networking/predicting_client.h"
+#include "engine/networking/snapshot_interpolation.h"
+#include "engine/networking/udp_socket.h"
+
+#include <cstdint>
+#include <string>
+
+namespace ose::net {
+
+// Real-UDP client wrapper around prediction, interpolation and the hello/welcome
+// handshake. The client starts with player id 0 until the server assigns one.
+class NetworkClient {
+  public:
+    NetworkClient(MovementRules rules, CollisionWorld world, Endpoint server,
+                  double tick_seconds = 1.0 / 128.0);
+
+    [[nodiscard]] bool open(std::string& error);
+    void close();
+
+    [[nodiscard]] InputCommand send_input(const MovementInput& input, float yaw_degrees,
+                                          double now);
+    // Sends a shot request; client_tick should be the tick of the command the shot
+    // belongs to. Returns the shot sequence (0 if no welcome yet).
+    uint32_t send_shot(const Vec3& origin, const Vec3& direction, uint32_t client_tick);
+    uint32_t send_buy(uint8_t item);
+    uint32_t send_plant(const Vec3& position);
+    uint32_t send_defuse();
+    uint32_t send_reload();
+    void receive(double now);
+
+    [[nodiscard]] const MovementState& predicted_state() const {
+        return predictor_.predicted_state();
+    }
+    [[nodiscard]] const SnapshotInterpolator& interpolator() const {
+        return interpolator_;
+    }
+    [[nodiscard]] uint32_t last_acknowledged() const {
+        return predictor_.last_acknowledged();
+    }
+    [[nodiscard]] float last_prediction_error() const {
+        return predictor_.last_prediction_error();
+    }
+    [[nodiscard]] double average_prediction_error() const {
+        return predictor_.average_prediction_error();
+    }
+    [[nodiscard]] uint64_t snapshots_received() const {
+        return snapshots_received_;
+    }
+    [[nodiscard]] const Endpoint& server() const {
+        return server_;
+    }
+    [[nodiscard]] const std::string& last_error() const {
+        return last_error_;
+    }
+    [[nodiscard]] uint16_t local_port() const {
+        return socket_.local_port();
+    }
+
+    [[nodiscard]] bool welcome_received() const {
+        return welcome_received_;
+    }
+    [[nodiscard]] uint32_t player_id() const {
+        return player_id_;
+    }
+    [[nodiscard]] float health() const {
+        return health_;
+    }
+    [[nodiscard]] float armor() const {
+        return armor_;
+    }
+    [[nodiscard]] uint8_t team() const {
+        return team_;
+    }
+    [[nodiscard]] bool alive() const {
+        return alive_;
+    }
+    [[nodiscard]] int32_t money() const {
+        return money_;
+    }
+    [[nodiscard]] uint8_t round_phase() const {
+        return round_phase_;
+    }
+    [[nodiscard]] uint8_t round_end_reason() const {
+        return round_end_reason_;
+    }
+    [[nodiscard]] uint16_t round_number() const {
+        return round_number_;
+    }
+    [[nodiscard]] int16_t score_terrorists() const {
+        return score_terrorists_;
+    }
+    [[nodiscard]] int16_t score_counter_terrorists() const {
+        return score_counter_terrorists_;
+    }
+    [[nodiscard]] float phase_time_left() const {
+        return phase_time_left_;
+    }
+    [[nodiscard]] const BombSnapshot& bomb() const {
+        return bomb_;
+    }
+    [[nodiscard]] uint8_t weapon_slot() const {
+        return weapon_slot_;
+    }
+    [[nodiscard]] uint16_t ammo() const {
+        return ammo_;
+    }
+    [[nodiscard]] uint16_t reserve() const {
+        return reserve_;
+    }
+    [[nodiscard]] bool reloading() const {
+        return reloading_;
+    }
+    [[nodiscard]] int alive_terrorists() const {
+        return alive_terrorists_;
+    }
+    [[nodiscard]] int alive_counter_terrorists() const {
+        return alive_counter_terrorists_;
+    }
+
+  private:
+    UdpSocket socket_;
+    Endpoint server_;
+    PredictingClient predictor_;
+    SnapshotInterpolator interpolator_;
+    uint64_t snapshots_received_ = 0;
+    bool welcome_received_ = false;
+    double last_hello_time_ = -1.0e9;
+    uint32_t player_id_ = 0;
+    uint32_t next_shot_sequence_ = 1;
+    uint32_t next_action_sequence_ = 1;
+    float health_ = 100.0f;
+    float armor_ = 0.0f;
+    uint8_t team_ = 0;
+    bool alive_ = true;
+    int32_t money_ = 0;
+
+    uint8_t round_phase_ = 0;
+    uint8_t round_end_reason_ = 0;
+    uint16_t round_number_ = 0;
+    int16_t score_terrorists_ = 0;
+    int16_t score_counter_terrorists_ = 0;
+    float phase_time_left_ = 0.0f;
+    BombSnapshot bomb_;
+    uint8_t weapon_slot_ = 0;
+    uint16_t ammo_ = 0;
+    uint16_t reserve_ = 0;
+    bool reloading_ = false;
+    int alive_terrorists_ = 0;
+    int alive_counter_terrorists_ = 0;
+
+    std::string last_error_;
+};
+
+} // namespace ose::net

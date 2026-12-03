@@ -1,0 +1,285 @@
+#pragma once
+
+#include "engine/core/math.h"
+#include "engine/movement/movement.h"
+
+#include <bit>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace ose::net {
+
+inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
+inline constexpr uint8_t kProtocolVersion = 1;
+inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
+
+enum class PacketType : uint8_t {
+    input_command = 1,
+    world_snapshot = 2,
+    client_hello = 3,
+    server_welcome = 4,
+    shot_request = 5,
+    buy_request = 6,
+    plant_request = 7,
+    defuse_request = 8,
+    reload_request = 9,
+};
+
+struct ClientHello {
+    uint32_t client_nonce = 0;
+};
+
+struct ServerWelcome {
+    uint32_t player_id = 0;
+    uint32_t server_tick = 0;
+    double server_time = 0.0;
+};
+
+struct ShotRequest {
+    uint32_t sequence = 0;
+    uint32_t client_tick = 0;
+    Vec3 origin{};
+    Vec3 direction{1.0f, 0.0f, 0.0f};
+    uint8_t weapon_slot = 0;
+};
+
+struct BuyRequest {
+    uint32_t sequence = 0;
+    uint8_t item = 0;
+};
+
+struct PlantRequest {
+    uint32_t sequence = 0;
+    Vec3 position{};
+};
+
+struct DefuseRequest {
+    uint32_t sequence = 0;
+};
+
+struct ReloadRequest {
+    uint32_t sequence = 0;
+};
+
+struct BombSnapshot {
+    bool planted = false;
+    bool defused = false;
+    bool exploded = false;
+    Vec3 position{};
+    float timer = 0.0f;
+    uint32_t planter_id = 0;
+    uint32_t defuser_id = 0;
+};
+
+// One timestamped client input. Sequence is strictly increasing per client.
+// client_tick is the client's simulation tick; reserved for sub-tick work.
+struct InputCommand {
+    uint32_t sequence = 0;
+    uint32_t client_tick = 0;
+    MovementInput movement{};
+    float yaw_degrees = 0.0f;
+};
+
+struct PlayerSnapshot {
+    uint32_t player_id = 0;
+    Vec3 position{};
+    Vec3 velocity{};
+    float health = 100.0f;
+    float armor = 0.0f;
+    float ducking = 0.0f;
+    bool grounded = true;
+    bool jump_held = false;
+    uint8_t team = 0; // 0 none, 1 terrorists, 2 counter-terrorists
+    bool alive = true;
+    int32_t money = 0;
+    uint8_t weapon_slot = 0; // 0 pistol, 1 rifle
+    uint16_t ammo = 0;
+    uint16_t reserve = 0;
+    bool reloading = false;
+    uint32_t last_processed_command = 0;
+};
+
+struct WorldSnapshot {
+    double server_time = 0.0;
+    uint32_t server_tick = 0;
+
+    uint8_t round_phase = 0;
+    uint8_t round_end_reason = 0;
+    uint16_t round_number = 0;
+    int16_t score_terrorists = 0;
+    int16_t score_counter_terrorists = 0;
+    float phase_time_left = 0.0f;
+    BombSnapshot bomb;
+
+    std::vector<PlayerSnapshot> players;
+};
+
+class ByteWriter {
+  public:
+    void u8(uint8_t value) {
+        data_.push_back(value);
+    }
+    void u16(uint16_t value) {
+        u8(static_cast<uint8_t>(value & 0xFFu));
+        u8(static_cast<uint8_t>((value >> 8) & 0xFFu));
+    }
+    void u32(uint32_t value) {
+        for (int i = 0; i < 4; ++i) {
+            u8(static_cast<uint8_t>((value >> (8 * i)) & 0xFFu));
+        }
+    }
+    void u64(uint64_t value) {
+        for (int i = 0; i < 8; ++i) {
+            u8(static_cast<uint8_t>((value >> (8 * i)) & 0xFFu));
+        }
+    }
+    void f32(float value) {
+        u32(std::bit_cast<uint32_t>(value));
+    }
+    void f64(double value) {
+        u64(std::bit_cast<uint64_t>(value));
+    }
+    void vec3(const Vec3& value) {
+        f32(value.x);
+        f32(value.y);
+        f32(value.z);
+    }
+    void boolean(bool value) {
+        u8(value ? 1 : 0);
+    }
+
+    [[nodiscard]] const std::vector<uint8_t>& data() const {
+        return data_;
+    }
+    [[nodiscard]] std::vector<uint8_t> take() {
+        return std::move(data_);
+    }
+
+  private:
+    std::vector<uint8_t> data_;
+};
+
+class ByteReader {
+  public:
+    explicit ByteReader(std::span<const uint8_t> data) : data_(data) {}
+
+    bool u8(uint8_t& value) {
+        if (!ok_ || offset_ >= data_.size()) {
+            ok_ = false;
+            return false;
+        }
+        value = data_[offset_++];
+        return true;
+    }
+    bool u16(uint16_t& value) {
+        uint8_t b0 = 0;
+        uint8_t b1 = 0;
+        if (!u8(b0) || !u8(b1)) {
+            return false;
+        }
+        value = static_cast<uint16_t>(b0) | (static_cast<uint16_t>(b1) << 8);
+        return true;
+    }
+    bool u32(uint32_t& value) {
+        value = 0;
+        for (int i = 0; i < 4; ++i) {
+            uint8_t byte = 0;
+            if (!u8(byte)) {
+                return false;
+            }
+            value |= static_cast<uint32_t>(byte) << (8 * i);
+        }
+        return true;
+    }
+    bool u64(uint64_t& value) {
+        value = 0;
+        for (int i = 0; i < 8; ++i) {
+            uint8_t byte = 0;
+            if (!u8(byte)) {
+                return false;
+            }
+            value |= static_cast<uint64_t>(byte) << (8 * i);
+        }
+        return true;
+    }
+    bool f32(float& value) {
+        uint32_t bits = 0;
+        if (!u32(bits)) {
+            return false;
+        }
+        value = std::bit_cast<float>(bits);
+        return true;
+    }
+    bool f64(double& value) {
+        uint64_t bits = 0;
+        if (!u64(bits)) {
+            return false;
+        }
+        value = std::bit_cast<double>(bits);
+        return true;
+    }
+    bool vec3(Vec3& value) {
+        return f32(value.x) && f32(value.y) && f32(value.z);
+    }
+    bool boolean(bool& value) {
+        uint8_t byte = 0;
+        if (!u8(byte)) {
+            return false;
+        }
+        value = byte != 0;
+        return true;
+    }
+
+    [[nodiscard]] bool ok() const {
+        return ok_;
+    }
+    [[nodiscard]] bool at_end() const {
+        return offset_ == data_.size();
+    }
+    [[nodiscard]] std::size_t remaining() const {
+        return ok_ ? data_.size() - offset_ : 0;
+    }
+
+  private:
+    std::span<const uint8_t> data_;
+    std::size_t offset_ = 0;
+    bool ok_ = true;
+};
+
+[[nodiscard]] std::vector<uint8_t> serialize_input_command(const InputCommand& command);
+[[nodiscard]] bool deserialize_input_command(std::span<const uint8_t> data, InputCommand& command);
+
+[[nodiscard]] std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot);
+[[nodiscard]] bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot);
+
+[[nodiscard]] std::vector<uint8_t> serialize_client_hello(const ClientHello& hello);
+[[nodiscard]] bool deserialize_client_hello(std::span<const uint8_t> data, ClientHello& hello);
+
+[[nodiscard]] std::vector<uint8_t> serialize_server_welcome(const ServerWelcome& welcome);
+[[nodiscard]] bool deserialize_server_welcome(std::span<const uint8_t> data,
+                                              ServerWelcome& welcome);
+
+[[nodiscard]] std::vector<uint8_t> serialize_shot_request(const ShotRequest& shot);
+[[nodiscard]] bool deserialize_shot_request(std::span<const uint8_t> data, ShotRequest& shot);
+
+[[nodiscard]] std::vector<uint8_t> serialize_buy_request(const BuyRequest& request);
+[[nodiscard]] bool deserialize_buy_request(std::span<const uint8_t> data, BuyRequest& request);
+
+[[nodiscard]] std::vector<uint8_t> serialize_plant_request(const PlantRequest& request);
+[[nodiscard]] bool deserialize_plant_request(std::span<const uint8_t> data, PlantRequest& request);
+
+[[nodiscard]] std::vector<uint8_t> serialize_defuse_request(const DefuseRequest& request);
+[[nodiscard]] bool deserialize_defuse_request(std::span<const uint8_t> data,
+                                              DefuseRequest& request);
+
+[[nodiscard]] std::vector<uint8_t> serialize_reload_request(const ReloadRequest& request);
+[[nodiscard]] bool deserialize_reload_request(std::span<const uint8_t> data,
+                                              ReloadRequest& request);
+
+// Returns the packet type when the header is valid, otherwise nullopt.
+[[nodiscard]] std::optional<PacketType> peek_packet_type(std::span<const uint8_t> data);
+
+} // namespace ose::net

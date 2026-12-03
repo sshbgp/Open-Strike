@@ -1,0 +1,13 @@
+# Security policy
+
+Do not open public issues containing secrets, credentials, personal paths or
+exploitable details. Report them privately to the maintainers through GitHub's
+private vulnerability reporting.
+
+Never commit:
+- API keys, tokens, passwords or private keys
+- `.env` files or local service credentials
+- personal filesystem paths or account identifiers
+- generated logs containing connection or player data
+
+If a secret is committed, revoke it immediately and rewrite the affected history.

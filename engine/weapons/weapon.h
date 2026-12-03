@@ -1,0 +1,79 @@
+#pragma once
+
+#include "engine/core/math.h"
+#include "engine/weapons/weapon_def.h"
+
+#include <cstdint>
+
+namespace ose {
+
+struct WeaponState {
+    int ammo_in_mag = 0;
+    int reserve_ammo = 0;
+
+    bool reloading = false;
+    double reload_end_time = 0.0;
+
+    double next_fire_time = 0.0;
+    double last_shot_time = -1.0e9;
+    double last_tick_time = 0.0;
+
+    int shot_in_burst = 0;
+    float current_spread = 0.0f;
+    float recoil_yaw = 0.0f;
+    float recoil_pitch = 0.0f;
+    uint64_t shots_fired = 0;
+};
+
+struct FireContext {
+    Vec3 origin{};
+    Vec3 direction{1.0f, 0.0f, 0.0f};
+    float horizontal_speed = 0.0f;
+    bool grounded = true;
+    bool crouched = false;
+    uint64_t rng_seed = 0;
+};
+
+struct ShotEvent {
+    uint64_t shot_index = 0;
+    double time = 0.0;
+
+    Vec3 origin{};
+    Vec3 direction{1.0f, 0.0f, 0.0f};
+
+    float spread_degrees = 0.0f;
+    float recoil_yaw_degrees = 0.0f;
+    float recoil_pitch_degrees = 0.0f;
+    uint64_t seed = 0;
+    int ammo_after = 0;
+};
+
+class Weapon {
+  public:
+    explicit Weapon(WeaponDef def);
+
+    [[nodiscard]] const WeaponDef& def() const {
+        return def_;
+    }
+
+    // Advances reload completion, spread recovery and recoil recovery.
+    void tick(WeaponState& state, double now_seconds);
+
+    [[nodiscard]] bool start_reload(WeaponState& state, double now_seconds);
+
+    // Attempts a shot. Returns false when on cooldown, reloading or empty.
+    // A successful shot fills `event`; hit resolution is a separate step.
+    [[nodiscard]] bool try_fire(WeaponState& state, double now_seconds, const FireContext& context,
+                                ShotEvent& event);
+
+    void reset(WeaponState& state) const;
+
+  private:
+    WeaponDef def_;
+};
+
+// Rotates a unit direction by yaw (around Z) and pitch (around the horizontal
+// right axis), in degrees. Exposed for testing.
+[[nodiscard]] Vec3 rotate_direction(const Vec3& direction, float yaw_degrees, float pitch_degrees);
+
+} // namespace ose

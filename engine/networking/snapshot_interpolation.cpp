@@ -1,0 +1,92 @@
+#include "engine/networking/snapshot_interpolation.h"
+
+#include <algorithm>
+
+namespace ose::net {
+namespace {
+
+constexpr std::size_t kMaxBufferedSnapshots = 64;
+
+[[nodiscard]] const PlayerSnapshot* find_player(const WorldSnapshot& snapshot, uint32_t player_id) {
+    for (const PlayerSnapshot& player : snapshot.players) {
+        if (player.player_id == player_id) {
+            return &player;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+void SnapshotInterpolator::add_snapshot(const WorldSnapshot& snapshot) {
+    snapshots_.push_back(snapshot);
+    std::sort(snapshots_.begin(), snapshots_.end(),
+              [](const WorldSnapshot& a, const WorldSnapshot& b) {
+                  return a.server_time < b.server_time;
+              });
+    while (snapshots_.size() > kMaxBufferedSnapshots) {
+        snapshots_.erase(snapshots_.begin());
+    }
+}
+
+InterpolatedPlayer SnapshotInterpolator::interpolate_player(uint32_t player_id,
+                                                            double render_time) const {
+    InterpolatedPlayer result;
+    if (snapshots_.empty()) {
+        return result;
+    }
+
+    const double target_time = render_time - delay_seconds_;
+
+    if (target_time <= snapshots_.front().server_time) {
+        const PlayerSnapshot* player = find_player(snapshots_.front(), player_id);
+        if (player == nullptr) {
+            return result;
+        }
+        result.valid = true;
+        result.position = player->position;
+        result.velocity = player->velocity;
+        result.ducking = player->ducking;
+        result.grounded = player->grounded;
+        return result;
+    }
+
+    if (target_time >= snapshots_.back().server_time) {
+        const PlayerSnapshot* player = find_player(snapshots_.back(), player_id);
+        if (player == nullptr) {
+            return result;
+        }
+        result.valid = true;
+        result.position = player->position;
+        result.velocity = player->velocity;
+        result.ducking = player->ducking;
+        result.grounded = player->grounded;
+        return result;
+    }
+
+    std::size_t index = 0;
+    while (index + 1 < snapshots_.size() && snapshots_[index + 1].server_time < target_time) {
+        ++index;
+    }
+
+    const WorldSnapshot& older = snapshots_[index];
+    const WorldSnapshot& newer = snapshots_[index + 1];
+    const PlayerSnapshot* a = find_player(older, player_id);
+    const PlayerSnapshot* b = find_player(newer, player_id);
+    if (a == nullptr || b == nullptr) {
+        return result;
+    }
+
+    const double span = newer.server_time - older.server_time;
+    const float t =
+        span > 1.0e-9 ? static_cast<float>((target_time - older.server_time) / span) : 0.0f;
+
+    result.valid = true;
+    result.position = a->position + (b->position - a->position) * t;
+    result.velocity = a->velocity + (b->velocity - a->velocity) * t;
+    result.ducking = a->ducking + (b->ducking - a->ducking) * t;
+    result.grounded = a->grounded;
+    return result;
+}
+
+} // namespace ose::net

@@ -1,0 +1,5 @@
+add_subdirectory(map_compiler)
+add_subdirectory(movement_lab)
+add_subdirectory(shooting_lab)
+add_subdirectory(network_simulator)
+add_subdirectory(net_client)

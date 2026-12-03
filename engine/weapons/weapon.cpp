@@ -1,0 +1,157 @@
+#include "engine/weapons/weapon.h"
+
+#include "engine/core/random.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace ose {
+namespace {
+
+constexpr float kMovementSpeedForAccuracy = 250.0f;
+constexpr double kBurstResetSeconds = 0.35;
+
+[[nodiscard]] float move_toward_zero(float value, float amount) {
+    if (std::abs(value) <= amount) {
+        return 0.0f;
+    }
+    return value - (value > 0.0f ? amount : -amount);
+}
+
+} // namespace
+
+Vec3 rotate_direction(const Vec3& direction, float yaw_degrees, float pitch_degrees) {
+    const Vec3 dir = normalized(direction);
+    if (length_squared(dir) < kEpsilon) {
+        return dir;
+    }
+
+    const float yaw = yaw_degrees * (kPi / 180.0f);
+    const float cy = std::cos(yaw);
+    const float sy = std::sin(yaw);
+    const Vec3 yawed{dir.x * cy - dir.y * sy, dir.x * sy + dir.y * cy, dir.z};
+
+    // Horizontal right axis for the yawed direction.
+    Vec3 right = normalized_2d({yawed.y, -yawed.x, 0.0f});
+    if (length_squared_2d(right) < kEpsilon) {
+        right = {0.0f, 1.0f, 0.0f};
+    }
+
+    Vec3 up = cross(right, yawed);
+    up = normalized(up);
+    if (length_squared(up) < kEpsilon) {
+        up = {0.0f, 0.0f, 1.0f};
+    }
+
+    const float pitch = pitch_degrees * (kPi / 180.0f);
+    const float cp = std::cos(pitch);
+    const float sp = std::sin(pitch);
+
+    return normalized(yawed * cp + up * sp);
+}
+
+Weapon::Weapon(WeaponDef def) : def_(std::move(def)) {}
+
+void Weapon::reset(WeaponState& state) const {
+    state = WeaponState{};
+    state.ammo_in_mag = def_.magazine;
+    state.reserve_ammo = def_.reserve;
+}
+
+void Weapon::tick(WeaponState& state, double now_seconds) {
+    double dt = now_seconds - state.last_tick_time;
+    if (dt < 0.0) {
+        dt = 0.0;
+    }
+    state.last_tick_time = now_seconds;
+    const float fdt = static_cast<float>(dt);
+
+    if (state.reloading && now_seconds >= state.reload_end_time) {
+        const int needed = def_.magazine - state.ammo_in_mag;
+        const int taken = std::min(needed, state.reserve_ammo);
+        state.ammo_in_mag += taken;
+        state.reserve_ammo -= taken;
+        state.reloading = false;
+    }
+
+    state.current_spread =
+        std::max(0.0f, state.current_spread - def_.spread_recovery_per_second * fdt);
+
+    const float recoil_recovery = def_.recoil_recovery_per_second * fdt;
+    state.recoil_yaw = move_toward_zero(state.recoil_yaw, recoil_recovery);
+    state.recoil_pitch = move_toward_zero(state.recoil_pitch, recoil_recovery);
+
+    if (now_seconds - state.last_shot_time > kBurstResetSeconds) {
+        state.shot_in_burst = 0;
+    }
+}
+
+bool Weapon::start_reload(WeaponState& state, double now_seconds) {
+    if (state.reloading || state.ammo_in_mag >= def_.magazine || state.reserve_ammo <= 0) {
+        return false;
+    }
+    state.reloading = true;
+    state.reload_end_time = now_seconds + static_cast<double>(def_.reload_seconds);
+    return true;
+}
+
+bool Weapon::try_fire(WeaponState& state, double now_seconds, const FireContext& context,
+                      ShotEvent& event) {
+    if (state.reloading || state.ammo_in_mag <= 0 || now_seconds + 1.0e-9 < state.next_fire_time) {
+        return false;
+    }
+
+    const float speed_fraction =
+        std::clamp(context.horizontal_speed / kMovementSpeedForAccuracy, 0.0f, 1.0f);
+    float spread =
+        def_.first_shot_spread + state.current_spread + def_.moving_inaccuracy * speed_fraction;
+    if (!context.grounded) {
+        spread += def_.jumping_inaccuracy;
+    }
+    if (context.crouched) {
+        spread *= def_.crouch_accuracy_multiplier;
+    }
+    spread = std::min(spread, def_.max_spread + def_.jumping_inaccuracy);
+
+    RecoilSample recoil{};
+    if (!def_.recoil_pattern.empty()) {
+        const auto index =
+            static_cast<std::size_t>(state.shot_in_burst) % def_.recoil_pattern.size();
+        recoil = def_.recoil_pattern[index];
+    }
+    state.recoil_yaw += recoil.yaw_degrees;
+    state.recoil_pitch += recoil.pitch_degrees;
+
+    const uint64_t seed =
+        context.rng_seed ^ (state.shots_fired * 0x9E3779B97F4A7C15ULL) ^ 0xD1B54A32D192ED03ULL;
+    Rng rng{seed};
+    const float angle = rng.next_float() * 2.0f * kPi;
+    const float radius = std::sqrt(rng.next_float()) * spread;
+    const float spread_yaw = radius * std::cos(angle);
+    const float spread_pitch = radius * std::sin(angle);
+
+    const float yaw_offset = state.recoil_yaw + spread_yaw;
+    const float pitch_offset = state.recoil_pitch + spread_pitch;
+
+    event = ShotEvent{};
+    event.shot_index = state.shots_fired;
+    event.time = now_seconds;
+    event.origin = context.origin;
+    event.direction = rotate_direction(context.direction, yaw_offset, pitch_offset);
+    event.spread_degrees = spread;
+    event.recoil_yaw_degrees = state.recoil_yaw;
+    event.recoil_pitch_degrees = state.recoil_pitch;
+    event.seed = seed;
+
+    --state.ammo_in_mag;
+    event.ammo_after = state.ammo_in_mag;
+    ++state.shots_fired;
+    ++state.shot_in_burst;
+    state.current_spread = std::min(state.current_spread + def_.spread_per_shot, def_.max_spread);
+    state.next_fire_time = now_seconds + 60.0 / std::max(def_.rpm, 1.0f);
+    state.last_shot_time = now_seconds;
+    return true;
+}
+
+} // namespace ose

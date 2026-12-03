@@ -1,0 +1,217 @@
+#include "engine/networking/protocol.h"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+
+namespace {
+
+using namespace ose;
+using namespace ose::net;
+
+TEST(Protocol, InputCommandRoundTrip) {
+    InputCommand command;
+    command.sequence = 42;
+    command.client_tick = 1337;
+    command.movement.wish_dir = {0.0f, -1.0f, 0.0f};
+    command.movement.jump = true;
+    command.movement.crouch = false;
+    command.movement.walk = true;
+    command.yaw_degrees = -37.5f;
+
+    const std::vector<uint8_t> bytes = serialize_input_command(command);
+    InputCommand decoded;
+    ASSERT_TRUE(deserialize_input_command(bytes, decoded));
+
+    EXPECT_EQ(decoded.sequence, command.sequence);
+    EXPECT_EQ(decoded.client_tick, command.client_tick);
+    EXPECT_FLOAT_EQ(decoded.movement.wish_dir.x, command.movement.wish_dir.x);
+    EXPECT_FLOAT_EQ(decoded.movement.wish_dir.y, command.movement.wish_dir.y);
+    EXPECT_FLOAT_EQ(decoded.movement.wish_dir.z, command.movement.wish_dir.z);
+    EXPECT_TRUE(decoded.movement.jump);
+    EXPECT_FALSE(decoded.movement.crouch);
+    EXPECT_TRUE(decoded.movement.walk);
+    EXPECT_FLOAT_EQ(decoded.yaw_degrees, command.yaw_degrees);
+}
+
+TEST(Protocol, SnapshotRoundTrip) {
+    WorldSnapshot snapshot;
+    snapshot.server_time = 12.5;
+    snapshot.server_tick = 1600;
+    snapshot.players.resize(2);
+
+    snapshot.players[0].player_id = 1;
+    snapshot.players[0].position = {10.0f, 20.0f, 30.0f};
+    snapshot.players[0].velocity = {1.0f, 2.0f, 3.0f};
+    snapshot.players[0].health = 87.0f;
+    snapshot.players[0].armor = 42.0f;
+    snapshot.players[0].ducking = 0.25f;
+    snapshot.players[0].grounded = true;
+    snapshot.players[0].jump_held = false;
+    snapshot.players[0].last_processed_command = 77;
+
+    snapshot.players[1].player_id = 2;
+    snapshot.players[1].position = {-10.0f, -20.0f, -30.0f};
+    snapshot.players[1].velocity = {-1.0f, -2.0f, -3.0f};
+    snapshot.players[1].ducking = 1.0f;
+    snapshot.players[1].grounded = false;
+    snapshot.players[1].jump_held = true;
+    snapshot.players[1].last_processed_command = 78;
+
+    const std::vector<uint8_t> bytes = serialize_snapshot(snapshot);
+    WorldSnapshot decoded;
+    ASSERT_TRUE(deserialize_snapshot(bytes, decoded));
+
+    EXPECT_DOUBLE_EQ(decoded.server_time, snapshot.server_time);
+    EXPECT_EQ(decoded.server_tick, snapshot.server_tick);
+    ASSERT_EQ(decoded.players.size(), 2u);
+    EXPECT_EQ(decoded.players[0].player_id, 1u);
+    EXPECT_FLOAT_EQ(decoded.players[0].position.y, 20.0f);
+    EXPECT_FLOAT_EQ(decoded.players[0].health, 87.0f);
+    EXPECT_FLOAT_EQ(decoded.players[0].armor, 42.0f);
+    EXPECT_FLOAT_EQ(decoded.players[0].ducking, 0.25f);
+    EXPECT_TRUE(decoded.players[0].grounded);
+    EXPECT_FALSE(decoded.players[0].jump_held);
+    EXPECT_EQ(decoded.players[0].last_processed_command, 77u);
+    EXPECT_FALSE(decoded.players[1].grounded);
+    EXPECT_TRUE(decoded.players[1].jump_held);
+}
+
+TEST(Protocol, RejectsTruncatedCommand) {
+    InputCommand command;
+    command.sequence = 1;
+    std::vector<uint8_t> bytes = serialize_input_command(command);
+    bytes.resize(bytes.size() - 3);
+    InputCommand decoded;
+    EXPECT_FALSE(deserialize_input_command(bytes, decoded));
+}
+
+TEST(Protocol, RejectsWrongVersion) {
+    InputCommand command;
+    std::vector<uint8_t> bytes = serialize_input_command(command);
+    ASSERT_GT(bytes.size(), 4u);
+    bytes[4] = 0xFF; // version byte
+    InputCommand decoded;
+    EXPECT_FALSE(deserialize_input_command(bytes, decoded));
+}
+
+TEST(Protocol, RejectsWrongPacketType) {
+    WorldSnapshot snapshot;
+    std::vector<uint8_t> bytes = serialize_snapshot(snapshot);
+    ASSERT_GT(bytes.size(), 5u);
+    bytes[5] = static_cast<uint8_t>(PacketType::input_command);
+    WorldSnapshot decoded;
+    EXPECT_FALSE(deserialize_snapshot(bytes, decoded));
+}
+
+} // namespace
+
+TEST(Protocol, HelloWelcomeAndShotRoundTrip) {
+    const ClientHello hello{0xDEADBEEF};
+    ClientHello decoded_hello;
+    ASSERT_TRUE(deserialize_client_hello(serialize_client_hello(hello), decoded_hello));
+    EXPECT_EQ(decoded_hello.client_nonce, hello.client_nonce);
+
+    ServerWelcome welcome;
+    welcome.player_id = 7;
+    welcome.server_tick = 1234;
+    welcome.server_time = 9.625;
+    ServerWelcome decoded_welcome;
+    ASSERT_TRUE(deserialize_server_welcome(serialize_server_welcome(welcome), decoded_welcome));
+    EXPECT_EQ(decoded_welcome.player_id, welcome.player_id);
+    EXPECT_EQ(decoded_welcome.server_tick, welcome.server_tick);
+    EXPECT_DOUBLE_EQ(decoded_welcome.server_time, welcome.server_time);
+
+    ShotRequest shot;
+    shot.sequence = 3;
+    shot.client_tick = 99;
+    shot.origin = {1.0f, 2.0f, 64.0f};
+    shot.direction = {0.0f, 1.0f, 0.0f};
+    shot.weapon_slot = 2;
+    ShotRequest decoded_shot;
+    ASSERT_TRUE(deserialize_shot_request(serialize_shot_request(shot), decoded_shot));
+    EXPECT_EQ(decoded_shot.sequence, shot.sequence);
+    EXPECT_EQ(decoded_shot.client_tick, shot.client_tick);
+    EXPECT_FLOAT_EQ(decoded_shot.origin.z, 64.0f);
+    EXPECT_FLOAT_EQ(decoded_shot.direction.y, 1.0f);
+    EXPECT_EQ(decoded_shot.weapon_slot, 2);
+}
+
+TEST(Protocol, PeekPacketTypeRejectsGarbage) {
+    EXPECT_FALSE(peek_packet_type(std::vector<uint8_t>{1, 2, 3}).has_value());
+    const auto type = peek_packet_type(serialize_client_hello({}));
+    ASSERT_TRUE(type.has_value());
+    EXPECT_EQ(*type, PacketType::client_hello);
+}
+
+TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
+    WorldSnapshot snapshot;
+    snapshot.round_phase = 2;
+    snapshot.round_end_reason = 4;
+    snapshot.round_number = 7;
+    snapshot.score_terrorists = 3;
+    snapshot.score_counter_terrorists = 4;
+    snapshot.phase_time_left = 42.5f;
+    snapshot.bomb.planted = true;
+    snapshot.bomb.position = {12.0f, -3.0f, 0.0f};
+    snapshot.bomb.timer = 33.0f;
+    snapshot.bomb.planter_id = 5;
+
+    PlayerSnapshot player;
+    player.player_id = 5;
+    player.team = 1;
+    player.alive = false;
+    player.money = 2500;
+    player.weapon_slot = 1;
+    player.ammo = 29;
+    player.reserve = 61;
+    player.reloading = true;
+    snapshot.players.push_back(player);
+
+    WorldSnapshot decoded;
+    ASSERT_TRUE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+    EXPECT_EQ(decoded.round_phase, snapshot.round_phase);
+    EXPECT_EQ(decoded.round_end_reason, snapshot.round_end_reason);
+    EXPECT_EQ(decoded.round_number, snapshot.round_number);
+    EXPECT_EQ(decoded.score_terrorists, snapshot.score_terrorists);
+    EXPECT_EQ(decoded.score_counter_terrorists, snapshot.score_counter_terrorists);
+    EXPECT_FLOAT_EQ(decoded.phase_time_left, snapshot.phase_time_left);
+    EXPECT_TRUE(decoded.bomb.planted);
+    EXPECT_FLOAT_EQ(decoded.bomb.timer, snapshot.bomb.timer);
+    EXPECT_EQ(decoded.bomb.planter_id, 5u);
+    ASSERT_EQ(decoded.players.size(), 1u);
+    EXPECT_EQ(decoded.players[0].team, 1);
+    EXPECT_FALSE(decoded.players[0].alive);
+    EXPECT_EQ(decoded.players[0].money, 2500);
+    EXPECT_EQ(decoded.players[0].weapon_slot, 1);
+    EXPECT_EQ(decoded.players[0].ammo, 29);
+    EXPECT_EQ(decoded.players[0].reserve, 61);
+    EXPECT_TRUE(decoded.players[0].reloading);
+
+    BuyRequest buy{9, 1};
+    BuyRequest decoded_buy;
+    ASSERT_TRUE(deserialize_buy_request(serialize_buy_request(buy), decoded_buy));
+    EXPECT_EQ(decoded_buy.sequence, 9u);
+    EXPECT_EQ(decoded_buy.item, 1);
+
+    PlantRequest plant{3, {1.0f, 2.0f, 0.0f}};
+    PlantRequest decoded_plant;
+    ASSERT_TRUE(deserialize_plant_request(serialize_plant_request(plant), decoded_plant));
+    EXPECT_EQ(decoded_plant.sequence, 3u);
+    EXPECT_FLOAT_EQ(decoded_plant.position.y, 2.0f);
+
+    DefuseRequest defuse{4};
+    DefuseRequest decoded_defuse;
+    ASSERT_TRUE(deserialize_defuse_request(serialize_defuse_request(defuse), decoded_defuse));
+    EXPECT_EQ(decoded_defuse.sequence, 4u);
+}
+
+TEST(Protocol, ReloadRequestRoundTrip) {
+    ReloadRequest request{77};
+    ReloadRequest decoded;
+    ASSERT_TRUE(deserialize_reload_request(serialize_reload_request(request), decoded));
+    EXPECT_EQ(decoded.sequence, 77u);
+    const auto type = peek_packet_type(serialize_reload_request(request));
+    ASSERT_TRUE(type.has_value());
+    EXPECT_EQ(*type, PacketType::reload_request);
+}

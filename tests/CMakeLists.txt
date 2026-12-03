@@ -1,0 +1,39 @@
+include(FetchContent)
+
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+    googletest
+    URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+FetchContent_MakeAvailable(googletest)
+
+add_executable(os_tests
+    movement/movement_tests.cpp
+    movement/movement_advanced_tests.cpp
+    input/input_tests.cpp
+    shooting/weapon_tests.cpp
+    shooting/combat_tests.cpp
+    networking/protocol_tests.cpp
+    networking/networking_tests.cpp
+    networking/interpolation_tests.cpp
+    networking/udp_socket_tests.cpp
+    networking/lag_compensation_tests.cpp
+    networking/game_server_tests.cpp
+    game/match_tests.cpp
+    ui/hud_layout_tests.cpp
+    editor/wrench_document_tests.cpp
+    maps/wmap_loader_tests.cpp
+    maps/map_pipeline_tests.cpp
+    console/console_tests.cpp
+)
+
+target_link_libraries(os_tests PRIVATE os_wrench_core os_mapdoc os_game_rules os_server os_net os_weapons os_sim os_input GTest::gtest_main)
+target_compile_definitions(os_tests PRIVATE OS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_compile_features(os_tests PRIVATE cxx_std_23)
+os_set_warnings(os_tests)
+
+include(GoogleTest)
+gtest_discover_tests(os_tests)

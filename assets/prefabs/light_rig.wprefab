@@ -1,0 +1,58 @@
+{
+  "format": "openstrike-wmap",
+  "version": 2,
+  "name": "light_rig",
+  "author": "Open-Strike blockout library",
+  "layers": [
+    {
+      "id": "default",
+      "name": "Default",
+      "visible": true,
+      "locked": false
+    }
+  ],
+  "objects": [
+    {
+      "id": "key_light_000",
+      "kind": "light",
+      "name": "key_light",
+      "layer": "default",
+      "group": "",
+      "hidden": false,
+      "locked": false,
+      "x": 0,
+      "y": 0,
+      "z": 192,
+      "w": 0,
+      "d": 0,
+      "h": 0,
+      "angle": 0.0,
+      "material": "dev_grey",
+      "property": "400",
+      "properties": [],
+      "model": "",
+      "scale": 1.0
+    },
+    {
+      "id": "fill_light_001",
+      "kind": "light",
+      "name": "fill_light",
+      "layer": "default",
+      "group": "",
+      "hidden": false,
+      "locked": false,
+      "x": 128,
+      "y": 128,
+      "z": 128,
+      "w": 0,
+      "d": 0,
+      "h": 0,
+      "angle": 0.0,
+      "material": "dev_grey",
+      "property": "180",
+      "properties": [],
+      "model": "",
+      "scale": 1.0
+    }
+  ]
+}

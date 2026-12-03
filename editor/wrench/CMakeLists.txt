@@ -1,0 +1,29 @@
+add_library(os_wrench_core STATIC
+    assets.cpp
+    compiler.cpp
+    document.cpp
+    interop.cpp
+    recent.cpp
+)
+
+target_include_directories(os_wrench_core PUBLIC ${PROJECT_SOURCE_DIR})
+target_compile_features(os_wrench_core PUBLIC cxx_std_23)
+target_link_libraries(os_wrench_core
+    PUBLIC os_core os_weapons nlohmann_json::nlohmann_json
+)
+if(WIN32)
+    target_link_libraries(os_wrench_core PUBLIC shell32)
+endif()
+os_set_warnings(os_wrench_core)
+add_library(OpenStrike::WrenchCore ALIAS os_wrench_core)
+
+add_executable(wrench
+    hub.cpp
+    main.cpp
+)
+
+target_link_libraries(wrench PRIVATE
+    os_wrench_core os_mapdoc os_imgui os_renderer os_platform os_core os_input os_sim
+)
+target_compile_features(wrench PRIVATE cxx_std_23)
+os_set_warnings(wrench)

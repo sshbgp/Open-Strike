@@ -1,0 +1,257 @@
+// Open-Strike dedicated server (M4b).
+//
+// Headless authoritative server: real UDP socket, fixed 128 Hz pacing, multi-client
+// sessions, snapshots and lag-compensation history.
+
+#include "engine/core/clock.h"
+#include "engine/core/log.h"
+#include "engine/networking/udp_socket.h"
+#include "game/maps/wmap_loader.h"
+#include "server/simulation/game_server.h"
+
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstdlib>
+#include <format>
+#include <string>
+#include <string_view>
+#include <thread>
+
+namespace {
+
+std::atomic_bool g_running{true};
+
+void handle_signal(int) {
+    g_running = false;
+}
+
+[[nodiscard]] uint16_t parse_port(const char* value) {
+    const int port = std::atoi(value);
+    if (port <= 0 || port > 65535) {
+        return 27015;
+    }
+    return static_cast<uint16_t>(port);
+}
+
+[[nodiscard]] int parse_int(const char* value, int fallback, int minimum, int maximum) {
+    const int parsed = std::atoi(value);
+    if (parsed < minimum || parsed > maximum) {
+        return fallback;
+    }
+    return parsed;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    using namespace ose;
+
+    uint16_t port = 27015;
+    int tick_rate = 128;
+    int snapshot_rate = 128;
+    int max_clients = 16;
+    std::string map_path;
+    double freeze_time = 15.0;
+    double round_time = 115.0;
+    double bomb_timer = 40.0;
+    double round_end_delay = 5.0;
+    int starting_money = 800;
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg{argv[i]};
+        if (arg == "--port" && i + 1 < argc) {
+            port = parse_port(argv[++i]);
+        } else if (arg == "--tick" && i + 1 < argc) {
+            tick_rate = parse_int(argv[++i], 128, 16, 512);
+        } else if (arg == "--snapshot-rate" && i + 1 < argc) {
+            snapshot_rate = parse_int(argv[++i], 128, 1, 512);
+        } else if (arg == "--max-clients" && i + 1 < argc) {
+            max_clients = parse_int(argv[++i], 16, 1, 64);
+        } else if (arg == "--freeze-time" && i + 1 < argc) {
+            freeze_time = std::atof(argv[++i]);
+        } else if (arg == "--round-time" && i + 1 < argc) {
+            round_time = std::atof(argv[++i]);
+        } else if (arg == "--bomb-timer" && i + 1 < argc) {
+            bomb_timer = std::atof(argv[++i]);
+        } else if (arg == "--round-end-delay" && i + 1 < argc) {
+            round_end_delay = std::atof(argv[++i]);
+        } else if (arg == "--map" && i + 1 < argc) {
+            map_path = argv[++i];
+        } else if (arg == "--starting-money" && i + 1 < argc) {
+            starting_money = std::atoi(argv[++i]);
+        } else if (arg == "--help") {
+            log::info("usage: openstrike_server [--port N] [--tick N] "
+                      "[--snapshot-rate N] [--max-clients N] [--freeze-time S] "
+                      "[--round-time S] [--bomb-timer S] [--round-end-delay S] "
+                      "[--starting-money N] [--map PATH]");
+            return 0;
+        }
+    }
+
+    std::signal(SIGINT, handle_signal);
+#ifdef SIGTERM
+    std::signal(SIGTERM, handle_signal);
+#endif
+
+    net::UdpSocket socket;
+    std::string error;
+    if (!socket.open(error) || !socket.bind_address("0.0.0.0", port, error) ||
+        !socket.set_non_blocking(error)) {
+        log::error("Server socket failed: {}", error);
+        return 1;
+    }
+
+    MovementRules rules;
+    rules.fixed_dt = 1.0f / static_cast<float>(tick_rate);
+
+    maps::RuntimeMap runtime_map;
+    bool has_map = false;
+    if (!map_path.empty()) {
+        std::string map_error;
+        has_map = maps::load_runtime_map(map_path, runtime_map, map_error);
+        if (!has_map) {
+            log::error("Map load failed: {}", map_error);
+        } else {
+            log::info("Loaded map '{}' ({} brushes, {} T spawns, {} CT spawns, "
+                      "{} bombsites, {} props, {} lights)",
+                      runtime_map.name, runtime_map.brushes.size(),
+                      runtime_map.terrorist_spawns.size(),
+                      runtime_map.counter_terrorist_spawns.size(), runtime_map.bombsites.size(),
+                      runtime_map.props.size(), runtime_map.lights.size());
+            for (const std::string& issue : maps::validate_runtime_map(runtime_map)) {
+                log::warn("Map validation: {}", issue);
+            }
+        }
+    }
+
+    CollisionWorld world;
+    if (has_map) {
+        for (const maps::MapBrush& brush : runtime_map.brushes) {
+            world.add_box(brush.box);
+        }
+    } else {
+        world.add_box({{400.0f, -200.0f, 0.0f}, {432.0f, 200.0f, 72.0f}});
+    }
+
+    server::GameServerConfig config;
+    config.max_clients = static_cast<uint32_t>(max_clients);
+    config.tick_seconds = 1.0 / static_cast<double>(tick_rate);
+    config.client_timeout_seconds = 10.0;
+    config.history_ticks = static_cast<std::size_t>(tick_rate * 2);
+    config.match_config.freeze_time = freeze_time;
+    config.match_config.round_time = round_time;
+    config.match_config.bomb_timer = bomb_timer;
+    config.match_config.round_end_delay = round_end_delay;
+    config.match_config.starting_money = starting_money;
+
+    if (has_map) {
+        if (!runtime_map.terrorist_spawns.empty()) {
+            config.terrorist_spawn = runtime_map.terrorist_spawns.front().position;
+        }
+        if (!runtime_map.counter_terrorist_spawns.empty()) {
+            config.counter_terrorist_spawn = runtime_map.counter_terrorist_spawns.front().position;
+        }
+        if (!runtime_map.bombsites.empty()) {
+            config.bombsite = runtime_map.bombsites.front().box;
+        }
+    }
+
+    server::GameServer game{config, rules, world};
+
+    const double tick_dt = 1.0 / static_cast<double>(tick_rate);
+    const double snapshot_interval = 1.0 / static_cast<double>(snapshot_rate);
+
+    log::info("Dedicated server listening on 0.0.0.0:{} ({} Hz tick, {} Hz snapshot, "
+              "max {} clients)",
+              socket.local_port(), tick_rate, snapshot_rate, max_clients);
+
+    double last = now_seconds();
+    double accumulator = 0.0;
+    double snapshot_timer = 0.0;
+    double stats_timer = 0.0;
+    uint64_t packets_in = 0;
+    uint64_t packets_out = 0;
+    uint64_t ticks = 0;
+    uint64_t last_stats_in = 0;
+    uint64_t last_stats_out = 0;
+
+    while (g_running) {
+        const double now = now_seconds();
+        double frame_time = now - last;
+        last = now;
+        if (frame_time > 0.25) {
+            frame_time = 0.25;
+        }
+        accumulator += frame_time;
+
+        std::string receive_error;
+        for (const net::ReceivedDatagram& packet : socket.receive_all(&receive_error)) {
+            ++packets_in;
+            for (const auto& response : game.handle_packet(packet.from, packet.data, now)) {
+                std::string send_error;
+                if (socket.send_to(response.endpoint, response.data, send_error)) {
+                    ++packets_out;
+                } else {
+                    log::warn("send handshake to {}: {}", response.endpoint.to_string(),
+                              send_error);
+                }
+            }
+        }
+        if (!receive_error.empty()) {
+            log::warn("receive: {}", receive_error);
+            receive_error.clear();
+        }
+
+        int ticks_this_frame = 0;
+        while (accumulator >= tick_dt && ticks_this_frame < 8) {
+            game.tick(now);
+            accumulator -= tick_dt;
+            ++ticks;
+            ++ticks_this_frame;
+        }
+        if (ticks_this_frame == 8) {
+            accumulator = 0.0; // drop excess rather than spiral
+        }
+
+        snapshot_timer += frame_time;
+        if (snapshot_timer >= snapshot_interval) {
+            snapshot_timer = 0.0;
+            for (const auto& [endpoint, data] : game.build_snapshot_packets()) {
+                std::string send_error;
+                if (socket.send_to(endpoint, data, send_error)) {
+                    ++packets_out;
+                } else {
+                    log::warn("send to {}: {}", endpoint.to_string(), send_error);
+                }
+            }
+        }
+
+        stats_timer += frame_time;
+        if (stats_timer >= 1.0) {
+            std::string players;
+            for (const auto& session : game.sessions()) {
+                players += std::format(
+                    " | p{} ({:.1f},{:.1f},{:.1f}) hp{:.0f} ap{:.0f} ack{} rej{} "
+                    "vf{} shots{}",
+                    session.player_id, session.state.position.x, session.state.position.y,
+                    session.state.position.z, session.health, session.armor,
+                    session.last_processed_command, session.commands_rejected,
+                    session.validation_failures, session.shots_received);
+            }
+            log::info("clients {} | tick {} | in {} pkt/s | out {} pkt/s{}", game.client_count(),
+                      game.tick_count(), packets_in - last_stats_in, packets_out - last_stats_out,
+                      players);
+            last_stats_in = packets_in;
+            last_stats_out = packets_out;
+            stats_timer = 0.0;
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    log::info("Dedicated server shutting down: ticks {} in {} out {}", ticks, packets_in,
+              packets_out);
+    socket.close();
+    return 0;
+}

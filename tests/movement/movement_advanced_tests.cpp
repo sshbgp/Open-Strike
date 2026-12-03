@@ -1,0 +1,163 @@
+#include "engine/movement/movement.h"
+#include "engine/movement/movement_validation.h"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <limits>
+
+namespace {
+
+using namespace ose;
+
+constexpr float kDt = 1.0f / 128.0f;
+
+[[nodiscard]] MovementRules default_rules() {
+    MovementRules rules;
+    rules.fixed_dt = kDt;
+    return rules;
+}
+
+struct Harness {
+    MovementRules rules = default_rules();
+    CollisionWorld world;
+    Movement movement{rules};
+    MovementState state;
+
+    void tick(MovementInput input) {
+        const MovementStep step = movement.step(state, input, world);
+        state = step.state;
+    }
+
+    void ticks(int count, MovementInput input) {
+        for (int i = 0; i < count; ++i) {
+            tick(input);
+        }
+    }
+};
+
+[[nodiscard]] MovementInput forward_input() {
+    MovementInput input;
+    input.wish_dir = {1.0f, 0.0f, 0.0f};
+    return input;
+}
+
+} // namespace
+
+TEST(Stairs, ClimbsLowStepAndContinues) {
+    Harness h;
+    h.world.add_box({{100.0f, -100.0f, 0.0f}, {500.0f, 100.0f, 8.0f}});
+
+    h.ticks(160, forward_input());
+
+    EXPECT_GT(h.state.position.x, 150.0f);
+    EXPECT_NEAR(h.state.position.z, 8.0f, 0.2f);
+    EXPECT_TRUE(h.state.grounded);
+}
+
+TEST(Stairs, ClimbsTwoConsecutiveSteps) {
+    Harness h;
+    h.world.add_box({{100.0f, -100.0f, 0.0f}, {220.0f, 100.0f, 8.0f}});
+    h.world.add_box({{220.0f, -100.0f, 0.0f}, {500.0f, 100.0f, 16.0f}});
+
+    h.ticks(200, forward_input());
+
+    EXPECT_GT(h.state.position.x, 240.0f);
+    EXPECT_NEAR(h.state.position.z, 16.0f, 0.3f);
+    EXPECT_TRUE(h.state.grounded);
+}
+
+TEST(Stairs, TallWallStillBlocks) {
+    Harness h;
+    h.world.add_box({{100.0f, -100.0f, 0.0f}, {500.0f, 100.0f, 40.0f}});
+
+    h.ticks(160, forward_input());
+
+    EXPECT_LE(h.state.position.x, 84.5f);
+    EXPECT_NEAR(h.state.position.z, 0.0f, 0.2f);
+}
+
+TEST(Crouch, CannotStandUnderLowCeiling) {
+    Harness h;
+    h.world.add_box({{-100.0f, -100.0f, 55.0f}, {100.0f, 100.0f, 65.0f}});
+    h.state.ducking = 1.0f;
+    h.state.grounded = true;
+
+    MovementInput no_crouch; // crouch = false
+    h.ticks(128, no_crouch);
+
+    EXPECT_NEAR(h.state.ducking, 1.0f, 0.001f);
+}
+
+TEST(Crouch, StandsUpWhenClear) {
+    Harness h;
+    h.state.ducking = 1.0f;
+    h.state.grounded = true;
+
+    MovementInput no_crouch;
+    h.ticks(128, no_crouch);
+
+    EXPECT_NEAR(h.state.ducking, 0.0f, 0.001f);
+}
+
+TEST(PlayerCollision, AnotherPlayerBlocksMovement) {
+    Harness h;
+    // A standing player-sized box at x = 100..132.
+    h.world.add_box({{100.0f, -16.0f, 0.0f}, {132.0f, 16.0f, 72.0f}});
+
+    h.ticks(160, forward_input());
+
+    EXPECT_LE(h.state.position.x, 84.5f);
+}
+
+TEST(MovementValidation, AcceptsPlausibleTick) {
+    MovementRules rules = default_rules();
+    MovementState previous;
+    previous.velocity = {250.0f, 0.0f, 0.0f};
+    MovementState next = previous;
+    next.position = {250.0f * kDt, 0.0f, 0.0f};
+
+    const auto result = validate_tick(previous, next, rules);
+    EXPECT_TRUE(result.ok) << result.reason;
+}
+
+TEST(MovementValidation, RejectsTeleport) {
+    MovementRules rules = default_rules();
+    MovementState previous;
+    MovementState next;
+    next.position = {1000.0f, 0.0f, 0.0f};
+
+    const auto result = validate_tick(previous, next, rules);
+    EXPECT_FALSE(result.ok);
+    EXPECT_EQ(result.reason, "displacement per tick exceeds limit");
+}
+
+TEST(MovementValidation, RejectsNonFiniteState) {
+    MovementRules rules = default_rules();
+    MovementState previous;
+    MovementState next;
+    next.velocity.x = std::numeric_limits<float>::infinity();
+
+    const auto result = validate_tick(previous, next, rules);
+    EXPECT_FALSE(result.ok);
+    EXPECT_EQ(result.reason, "non-finite movement state");
+}
+
+TEST(MovementValidation, RejectsClaimedPositionDrift) {
+    MovementState server;
+    MovementState claimed;
+    claimed.position = {100.0f, 0.0f, 0.0f};
+
+    const auto result = validate_claimed_state(server, claimed);
+    EXPECT_FALSE(result.ok);
+    EXPECT_EQ(result.reason, "client position deviates from server state");
+}
+
+TEST(MovementValidation, AcceptsSmallClaimedError) {
+    MovementState server;
+    MovementState claimed;
+    claimed.position = {1.0f, 0.0f, 0.0f};
+
+    const auto result = validate_claimed_state(server, claimed);
+    EXPECT_TRUE(result.ok) << result.reason;
+}

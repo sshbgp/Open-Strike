@@ -1,0 +1,49 @@
+#pragma once
+
+#include "engine/movement/movement.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <unordered_map>
+
+namespace ose::net {
+
+struct HistoricalPlayerState {
+    uint32_t server_tick = 0;
+    MovementState state{};
+};
+
+// Per-player transform history used to rewind targets for hitscan shots.
+// Server-only. Bounded to avoid unbounded memory growth.
+class LagCompensationHistory {
+  public:
+    explicit LagCompensationHistory(std::size_t max_ticks_per_player = 256);
+
+    void record(uint32_t player_id, uint32_t server_tick, const MovementState& state);
+
+    // Returns the newest recorded state at or before `server_tick`. If the request
+    // predates the buffer it returns the oldest entry (clamped), and if it is newer
+    // than the latest it returns the latest entry.
+    [[nodiscard]] std::optional<HistoricalPlayerState> rewind(uint32_t player_id,
+                                                              uint32_t server_tick) const;
+
+    void expire_before(uint32_t server_tick);
+    void remove_player(uint32_t player_id);
+    [[nodiscard]] std::size_t size() const;
+    [[nodiscard]] std::size_t player_count() const {
+        return players_.size();
+    }
+
+  private:
+    struct Entry {
+        uint32_t server_tick = 0;
+        MovementState state{};
+    };
+
+    std::unordered_map<uint32_t, std::deque<Entry>> players_;
+    std::size_t max_ticks_per_player_;
+};
+
+} // namespace ose::net

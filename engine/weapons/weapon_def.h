@@ -1,0 +1,80 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <string>
+#include <vector>
+
+namespace ose {
+
+enum class HitGroup : std::size_t {
+    head = 0,
+    chest,
+    stomach,
+    legs,
+    count,
+};
+
+[[nodiscard]] inline constexpr std::size_t hit_group_index(HitGroup group) {
+    return static_cast<std::size_t>(group);
+}
+
+[[nodiscard]] inline constexpr const char* hit_group_name(HitGroup group) {
+    switch (group) {
+    case HitGroup::head:
+        return "head";
+    case HitGroup::chest:
+        return "chest";
+    case HitGroup::stomach:
+        return "stomach";
+    case HitGroup::legs:
+        return "legs";
+    case HitGroup::count:
+        break;
+    }
+    return "?";
+}
+
+struct RecoilSample {
+    float yaw_degrees = 0.0f;
+    float pitch_degrees = 0.0f;
+};
+
+// Data-driven weapon definition. Values are starting points and must be tuned
+// against our own tests; they are not claims of CS:GO/CS2 equivalence.
+struct WeaponDef {
+    std::string id = "rifle";
+    int damage = 30;
+    float rpm = 600.0f;
+    int magazine = 30;
+    int reserve = 90;
+    float reload_seconds = 2.5f;
+    float range = 8192.0f;
+
+    // 0 = no armour penetration, 1 = ignores most armour.
+    float armor_penetration = 0.7f;
+
+    std::array<float, static_cast<std::size_t>(HitGroup::count)> hit_multipliers{4.0f, 1.0f, 1.25f,
+                                                                                 0.75f};
+
+    float first_shot_spread = 0.2f; // degrees
+    float spread_per_shot = 0.15f;  // degrees added per shot
+    float max_spread = 2.5f;        // degrees
+    float spread_recovery_per_second = 6.0f;
+    float moving_inaccuracy = 2.0f;  // degrees at max speed
+    float jumping_inaccuracy = 8.0f; // extra degrees while airborne
+    float crouch_accuracy_multiplier = 0.75f;
+
+    std::vector<RecoilSample> recoil_pattern;
+    float recoil_recovery_per_second = 8.0f; // degrees per second
+
+    int pellets = 1;
+    float penetration_power = 1.0f;
+
+    // Presentation metadata edited by Wrench. Gameplay does not depend on these.
+    std::string viewmodel = "assets/models/vm_m9.glb";
+    std::string skin_name = "Default";
+    std::string skin_texture;
+};
+
+} // namespace ose

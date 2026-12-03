@@ -1,0 +1,88 @@
+#pragma once
+
+#include "engine/core/math.h"
+
+namespace ose {
+
+// Source 2/CS2 defaults: sensitivity is a multiplier over these factors.
+constexpr float kDefaultMouseYaw = 0.022f;
+constexpr float kDefaultMousePitch = 0.022f;
+constexpr float kCS2DefaultSensitivity = 2.5f;
+
+enum class InputAction : int {
+    forward = 0,
+    back,
+    left,
+    right,
+    jump,
+    crouch,
+    walk,
+    fire,
+    reload,
+    use,
+    buy,
+    buy_rifle,
+    buy_armor,
+    console,
+    count,
+};
+
+[[nodiscard]] const char* input_action_name(InputAction action);
+
+struct ButtonState {
+    bool down = false;
+    bool pressed = false;
+    bool released = false;
+};
+
+// A single sampled input frame. Platform code fills this; simulation consumes it.
+// It contains no platform headers so it can be tested headlessly.
+struct InputFrame {
+    double timestamp = 0.0;
+    float mouse_dx = 0.0f;
+    float mouse_dy = 0.0f;
+
+    ButtonState forward;
+    ButtonState back;
+    ButtonState left;
+    ButtonState right;
+    ButtonState jump;
+    ButtonState crouch;
+    ButtonState walk;
+    ButtonState fire;      // primary mouse button
+    ButtonState reload;    // R
+    ButtonState use;       // E (plant/defuse)
+    ButtonState buy;       // B (toggle buy menu)
+    ButtonState buy_rifle; // 1
+    ButtonState buy_armor; // 2
+    ButtonState console;   // ~ / grave
+
+    bool quit = false;
+
+    [[nodiscard]] float move_axis_x() const {
+        return (right.down ? 1.0f : 0.0f) - (left.down ? 1.0f : 0.0f);
+    }
+
+    [[nodiscard]] float move_axis_y() const {
+        return (forward.down ? 1.0f : 0.0f) - (back.down ? 1.0f : 0.0f);
+    }
+};
+
+// Converts held movement keys + yaw (degrees) into a world-space horizontal wish
+// direction. Returns a zero vector when there is no movement input.
+struct LookDelta {
+    float yaw_degrees = 0.0f;
+    float pitch_degrees = 0.0f;
+};
+
+// CS2/CS:GO mouse look law: yaw -= dx * sensitivity * m_yaw and
+// pitch -= dy * sensitivity * m_pitch (SDL Y counts increase downward).
+[[nodiscard]] LookDelta look_delta_from_mouse(float mouse_dx, float mouse_dy, float sensitivity,
+                                              float m_yaw = kDefaultMouseYaw,
+                                              float m_pitch = kDefaultMousePitch);
+
+// Converts held movement keys + yaw (degrees) into a world-space horizontal wish
+// direction. Returns a zero vector when there is no movement input.
+[[nodiscard]] Vec3 wish_dir_from_input(const InputFrame& frame, float yaw_degrees);
+
+} // namespace ose

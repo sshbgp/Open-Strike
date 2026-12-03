@@ -1,0 +1,64 @@
+# Build output
+build/
+out/
+cmake-build-*/
+compile_commands.json
+
+# CMake / C++
+CMakeUserPresets.json
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exe
+*.dll
+*.lib
+*.a
+*.exp
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+export.cfg
+export_credentials.cfg
+*.translation
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local toolchains / caches
+.cache/
+
+# Secrets and local credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+.npmrc
+.pypirc
+.netrc
+secrets/
+*_token
+*token.txt
+
+/openstrike.cfg
+
+assets/maps/wrench_autosave.wmap
+
+wrench_layout.ini
+assets/maps/*.tmp
+assets/maps/*.bak
+assets/weapons/*.tmp
+assets/weapons/*.bak
+
+wrench_recent.txt

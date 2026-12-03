@@ -1,0 +1,121 @@
+# Open-Strike developer console
+
+Press **backtick / grave (`~`)** in the client to open the console. Press it again or
+`Esc` to close. The console releases mouse capture and pauses gameplay input.
+
+Development builds default `sv_cheats` to **1**. Cheat-protected cvars still respect
+`sv_cheats 0` if you disable it.
+
+## Core commands
+
+```text
+help [name]         list commands or show help
+cvarlist            list all console variables
+find <text>         search commands/cvars
+echo <text>         print text
+clear               clear output
+reset <cvar>        restore a cvar default
+toggle <cvar>       toggle a boolean cvar
+version             engine version
+status              local player/map/display status
+quit                exit the game
+disconnect          close the current network client
+connect <ip:port>   print the launch option required for now
+map <path>          print the launch option required for now
+mat_setvideomode <w> <h> <0|1|2>
+viewmodel knife|m9|ak47   switch the skinned viewmodel
+switchhands              toggle left/right viewmodel
+switchhandsleft/right    force a handedness
+exec <path>         execute a text config file
+key_listboundkeys   print default key bindings
+bind <key> [cmd]    use Settings > Mouse / Keyboard for live rebinding
+```
+
+`0` = windowed, `1` = exclusive fullscreen, `2` = borderless fullscreen.
+
+## Main cvars
+
+Mouse:
+
+```text
+sensitivity 2.5
+m_yaw 0.022
+m_pitch 0.022
+mouse_inverty 0
+sensitivity_y_scale 1.0
+dpi 800
+m_rawinput 1
+m_customaccel 0
+```
+
+Video / UI:
+
+```text
+fov 90
+viewmodel_fov 60
+viewmodel_offset_x 1
+viewmodel_offset_y 1
+viewmodel_offset_z -1
+cl_prefer_lefthanded 0
+cl_righthand 1
+r_drawviewmodel 1
+cl_bob 1
+cl_bobcycle 0.98
+cl_bobup 0.5
+cl_bobamt_vert 0.25
+cl_bobamt_lat 0.4
+cl_bob_lower_amt 21
+fps_max 0
+vsync 0
+cl_showfps 1
+net_graph 0
+cl_crosshairsize 5
+cl_crosshairgap 0
+cl_crosshairthickness 0.5
+cl_crosshaircolor 1
+cl_crosshairstyle 2
+```
+
+Audio (stored until the audio backend lands):
+
+```text
+volume 1.0
+snd_mute 0
+snd_musicvolume 1.0
+voice_modenable 1
+```
+
+Game/development:
+
+```text
+sv_cheats 1
+sv_gravity 800
+sv_maxspeed 320
+sv_accelerate 5.5
+sv_friction 5.2
+sv_infinite_ammo 0
+sv_showimpacts 0
+host_timescale 1.0
+mp_freezetime 15
+mp_roundtime 1.92
+mp_buytime 20
+mp_startmoney 800
+mp_maxrounds 24
+mp_overtime_enable 1
+mp_overtime_maxrounds 6
+mp_overtime_startmoney 10000
+```
+
+Cheat/gameplay commands such as `noclip`, `god`, `give`, `impulse`, `kill`,
+`restart`, `bot_add`, `mp_restartgame` and warmup/pause commands are registered and
+listed, but several are still stubs until their systems exist.
+
+## Launch helpers
+
+```powershell
+.\openstrike.exe --console
+.\openstrike.exe --exec "cl_showfps 1"
+.\openstrike.exe --exec "sensitivity 2.0"
+```
+
+`cl_showfps 1` draws the CS-style FPS / frame-time counter in the top-right corner.

@@ -1,0 +1,64 @@
+#pragma once
+
+#include "game/maps/map_geometry.h"
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace ose::maps {
+
+struct SkinVertex {
+    GeometryVertex vertex;
+    std::array<std::uint32_t, 4> joints{};
+    std::array<float, 4> weights{};
+};
+
+enum class AnimationPath {
+    translation,
+    rotation,
+    scale,
+};
+
+struct AnimationChannel {
+    int joint = -1;
+    AnimationPath path = AnimationPath::translation;
+    std::vector<float> times;
+    std::vector<std::array<float, 4>> values;
+};
+
+struct AnimationClip {
+    std::string name;
+    float duration = 0.0f;
+    std::vector<AnimationChannel> channels;
+};
+
+struct SkinJoint {
+    int parent = -1;
+    std::array<float, 3> bind_translation{};
+    std::array<float, 4> bind_rotation{0.0f, 0.0f, 0.0f, 1.0f};
+    std::array<float, 3> bind_scale{1.0f, 1.0f, 1.0f};
+    std::array<float, 16> inverse_bind{};
+};
+
+struct SkinnedModel {
+    std::vector<SkinVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    std::vector<SkinJoint> joints;
+    std::vector<AnimationClip> clips;
+
+    [[nodiscard]] bool empty() const {
+        return vertices.empty();
+    }
+};
+
+// Loads a skinned glTF 2.0 mesh, skeleton and animation clips.
+[[nodiscard]] bool load_skinned_gltf(const std::string& path, SkinnedModel& model,
+                                     std::string& error);
+
+// CPU-skins the model at `time` into a standard geometry mesh. `clip` < 0
+// produces the bind pose.
+void sample_skinned_model(const SkinnedModel& model, int clip, float time, GeometryMesh& out);
+
+} // namespace ose::maps

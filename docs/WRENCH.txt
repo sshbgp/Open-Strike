@@ -1,0 +1,196 @@
+# Open-Strike Wrench — Editor Foundation
+
+**Wrench** is Open-Strike's own map and weapon editor. It is inspired by the
+*workflow and naming* of Source 2 Hammer, but it is an independent editor with
+original code and formats. No Valve tools, formats or assets are used.
+
+Current stage: **multi-select 2D/3D blockout editor with layers, outliner, asset
+browser, prefabs, blockout CSG and a deterministic map compiler**, saving versioned
+JSON documents. Full Hammer-class brush vertex/face editing and baked visibility are
+still roadmap items.
+
+## Layout (Hammer-inspired)
+
+| Source 2 Hammer concept | Wrench |
+|---|---|
+| Top menu bar | File / Edit / View / Map / Tools / Help |
+| Tools panel | Selection, Block, Entity, Grid, Map actions |
+| Viewport | `Viewport — 2D Top (XY)` with grid, pan/zoom, snapping; `Viewport — 3D` preview with orbit camera |
+| Object Properties | Brush/entity position, dimensions, material, angle, properties |
+| Map Properties | Map name, author, object count, grid, validation |
+| Status bar | Object count, selection, tool, cursor, zoom, message |
+
+Entity naming mirrors Source internally: `info_player_terrorist`,
+`info_player_counterterrorist`, `func_bomb_target`, `func_buyzone`, `light`.
+The user-facing editor labels use player-friendly names: Attacker Spawn,
+Defender Spawn, Bombsite A/B, Buy Zone, Light and Prop. Serialized `.wmap` kind
+names remain stable for compatibility. Props reference original glTF assets such as
+`assets/props/crate.gltf`.
+
+## Features
+
+- Block tool: drag to create axis-aligned brush volumes.
+- Entity tools: place T/CT spawns, bombsites A/B, buy zones, lights and glTF props.
+- Three viewport modes: **First Person** (default), **3D Fly**, and **2D Top**. First
+  Person spawns at the map's attacker/defender spawn and uses real movement/collision:
+  the mouse is captured automatically, WASD moves, Space jumps, Ctrl crouches, Shift
+  walks, and Esc releases the cursor. Left-click the viewport to recapture. 3D Fly is
+  Unreal-style: RMB looks, WASD/QE flies, Shift boosts, Ctrl slows, wheel changes speed
+  and F focuses. F3 toggles 2D/3D, F4 selects First Person, F5 selects 3D Fly.
+  `--2d` starts in top view.
+- Select tool: click, Ctrl/Shift multi-select, marquee select, drag to move, and edit
+  exact values in Object Properties.
+- Outliner with filtering, layer assignment, per-object hide/lock, and kind visgroups.
+- Layers: add, rename, remove, toggle visibility/lock, and choose the active layer for
+  newly created objects.
+- Project Hub on startup: create an empty map, create a blockout, open a map or
+  weapon, import an asset, open project folders, or resume a recent map.
+- Asset browser docked on the right side, below the Inspector. It indexes models,
+  textures, materials, maps, weapons, prefabs and audio, with category filtering,
+  real image thumbnails for textures/materials, and a larger preview for the selected
+  asset. Documentation/README files are excluded. Double-click or drag models/materials
+  into the 2D viewport. Right-click to open a model in Blender, open a texture in its
+  default application, reveal it in Explorer, or apply it.
+- Prefabs: save the selection as a `.wprefab` and instantiate it from the asset browser.
+  A bundled blockout library includes stairs, doorways, windows, catwalks, crate
+  stacks, a rounded pillar, barrel, pipe and rounded cover.
+- Blockout CSG: hollow selected brushes and subtract selected cutters from a target.
+- Entity properties: arbitrary key/value metadata plus the legacy property field.
+- Material presets and CC0 starter textures: concrete, brick, metal, wood, floor, trim.
+  Development textures `dev_grey` and `dev_orange` approximate Hammer's grey/orange
+  measure textures for fast blockouts. Custom PNG/JPG/TGA paths can still be entered.
+- Weapon presentation metadata: viewmodel path, skin name and skin texture path.
+- External editing workflow: import PNG/JPG/GLB/GLTF/FBX/OBJ/WAV/OGG files into the
+  project, and open models in Blender or textures in Photoshop/Krita/GIMP/GIMP via the
+  operating system's default application.
+- Grid snapping (toggle, configurable 1–256 units), zoom-to-cursor and pan.
+- Transactional undo/redo (128 steps, selection restored, named commands).
+- Dirty-state tracking, autosave recovery, atomic saves, native Open/Save As dialogs,
+  recent layout persistence and document title status.
+- Stable UUIDs for objects and layers; version 1 documents migrate on load.
+- Two-bombsite blockout template (`--template` / Map menu).
+- Map validation: missing spawns/bombsites/buy zones, invalid volume sizes, empty names,
+  prop paths and spawns embedded in brushes.
+- Map properties: name, author, object count.
+- Weapon Maker: damage, RPM, magazine/reserve, reload, accuracy/spread, recoil
+  recovery, penetration, hit multipliers, pellets, and a visual recoil-pattern editor.
+- Deterministic compile CLI: `--validate` and `--compile` produce a checksummed
+  `.osmap` package with stats, layers, objects and validation results.
+- JSON save/load:
+  - maps: version 2 `.wmap` documents
+  - weapons: `assets/weapons/custom_rifle.osweapon`
+  - prefabs: `assets/prefabs/*.wprefab`
+- Sample blockout: `assets/maps/os_blockout.wmap`.
+- Original test arena: `assets/maps/os_greybox_arena.wmap` (stairs, platform, rounded
+  props, catwalk, spawns, sites, lights). This is an original map, not a Valve map.
+- Starter material textures: `assets/materials/` (ambientCG CC0, see README).
+
+## Shortcuts
+
+| Key | Action |
+|---|---|
+| 1 | Select |
+| 2 | Block (brush) |
+| 3–9 | Entity tools (spawns, sites, buy zone, light, prop) |
+| F3 | Toggle 2D / 3D viewport |
+| F4 | First Person view (default) |
+| F5 | 3D Fly view |
+| Esc | Release captured mouse in First Person |
+| LMB | Recapture mouse in First Person / select in editor views |
+| RMB | Look in 3D Fly |
+| WASD | Move; Space jump, Ctrl crouch, Shift walk in First Person |
+| Q/E | Down/up in 3D Fly |
+| F | Focus selected object in 3D Fly |
+| Wheel | 3D Fly speed / 2D zoom |
+| Left drag | Create block / move selected object / gizmo drag |
+| Middle drag or Space+Left | Pan 2D |
+| G | Toggle grid snap |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+| Ctrl+C / Ctrl+V / Ctrl+D | Copy / paste / duplicate |
+| Delete | Delete selection |
+| Ctrl+S / Ctrl+O / Ctrl+N | Save / open / new map |
+| Ctrl+Shift+S / Ctrl+Shift+O | Save As / Open dialog |
+
+## Running
+
+From the repository root (so `assets/` paths resolve):
+
+```powershell
+.\build\windows-gcc-debug\editor\wrench\wrench.exe
+.\build\windows-gcc-debug\editor\wrench\wrench.exe --template
+.\build\windows-gcc-debug\editor\wrench\wrench.exe --export-template
+.\build\windows-gcc-debug\editor\wrench\wrench.exe --template
+.\build\windows-gcc-debug\editor\wrench\wrench.exe --2d
+```
+
+`--template` opens the two-bombsite blockout; `--export-template` writes
+`assets/maps/os_blockout.wmap` and exits. `--map <path>` opens a map directly and
+`--weapon <path>` opens a weapon directly. **Map > Playtest Map** saves the current
+document, starts the dedicated server with it, and launches the client connected to
+`127.0.0.1:27015`.
+
+Headless validation/compile:
+
+```powershell
+.\build\windows-gcc-debug\editor\wrench\wrench.exe --validate assets\maps\os_blockout.wmap
+.\build\windows-gcc-debug\editor\wrench\wrench.exe --compile assets\maps\my_map.wmap assets\maps\my_map.osmap
+```
+
+Use `scripts\run_wrench.cmd` to launch from the repository root so relative asset
+paths resolve. `scripts\run_wrench.ps1` is available for PowerShell users.
+
+## Map document (`.wmap`)
+
+```json
+{
+  "format": "openstrike-wmap",
+  "version": 1,
+  "name": "os_blockout",
+  "author": "Open-Strike Wrench",
+  "objects": [
+    {"kind": "brush", "name": "floor", "x": -1024, "y": -768, "z": -16,
+     "w": 2048, "d": 1536, "h": 16, "angle": 0, "material": "concrete",
+     "property": ""}
+  ]
+}
+```
+
+Object kinds: `brush`, `terrorist_spawn`, `counter_terrorist_spawn`,
+`bombsite_a`, `bombsite_b`, `buyzone`, `light`, `prop_static`.
+Props add `model`, `scale` and use `angle` for yaw.
+
+## Weapon document (`.osweapon`)
+
+Versioned JSON with all `WeaponDef` fields plus recoil samples. The client/game can
+later load these into the weapon catalog; the server remains authoritative.
+
+## Roadmap to a Hammer-class editor
+
+1. **3D viewport**: orbit, click-selection and translation gizmos are working; add
+   rotate/scale, local/world modes, multi-object transforms and orthographic views.
+2. **Brush editing**: blockout hollow/subtract is in; add vertex/face/edge manipulation,
+   clipping, carving, per-face materials and UV/lightmap UV editing.
+3. **Prefabs/instances**: save/instantiate is in; add linked instances, overrides,
+   nested prefabs and entity I/O connections.
+4. **Map compiler + playtest**: deterministic `.osmap` package and validation are in;
+   add BSP/PVS or portal visibility, leak detection, lightmap/AO bake and navmesh bake.
+5. **Asset browser**: indexing and placement are in; add thumbnails, import settings,
+   dependency tracking, hot reload and a material graph.
+6. **Weapon Maker integration** with the live game catalog/hot reload.
+7. **Undo history UI**, command palette, configurable shortcuts, transform snapping
+   presets and multi-document tabs.
+
+## Limitations today
+
+- Brushes are still axis-aligned volumes; CSG is conservative blockout CSG, not
+  arbitrary convex brush editing.
+- 3D preview supports click-selection and translation; no rotate/scale gizmo or
+  vertex/face/edge editing yet.
+- Prefabs are copied on instantiation; there are no linked prefab overrides yet.
+- The compiler produces a deterministic package, but BSP/PVS, light baking, navmesh
+  baking and asset cooking are still pending.
+- Weapon Maker edits/saves data but does not hot-reload a running game yet.
+- Maps load brush faces with material colours, procedural material textures, point
+  lights and glTF props. External material textures can override the built-in
+  layers; directional shadows and chunk culling are in, compiled visibility is pending.
+- The template is a blockout skeleton, not a finished competitive map.

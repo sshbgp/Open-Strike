@@ -1,0 +1,79 @@
+{
+  "format": "openstrike-wmap",
+  "version": 2,
+  "name": "doorway_128",
+  "author": "Open-Strike blockout library",
+  "layers": [
+    {
+      "id": "default",
+      "name": "Default",
+      "visible": true,
+      "locked": false
+    }
+  ],
+  "objects": [
+    {
+      "id": "door_left_000",
+      "kind": "brush",
+      "name": "door_left",
+      "layer": "default",
+      "group": "",
+      "hidden": false,
+      "locked": false,
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 16,
+      "d": 32,
+      "h": 144,
+      "angle": 0.0,
+      "material": "dev_grey",
+      "property": "",
+      "properties": [],
+      "model": "",
+      "scale": 1.0
+    },
+    {
+      "id": "door_right_001",
+      "kind": "brush",
+      "name": "door_right",
+      "layer": "default",
+      "group": "",
+      "hidden": false,
+      "locked": false,
+      "x": 112,
+      "y": 0,
+      "z": 0,
+      "w": 16,
+      "d": 32,
+      "h": 144,
+      "angle": 0.0,
+      "material": "dev_grey",
+      "property": "",
+      "properties": [],
+      "model": "",
+      "scale": 1.0
+    },
+    {
+      "id": "door_lintel_002",
+      "kind": "brush",
+      "name": "door_lintel",
+      "layer": "default",
+      "group": "",
+      "hidden": false,
+      "locked": false,
+      "x": 0,
+      "y": 0,
+      "z": 128,
+      "w": 128,
+      "d": 32,
+      "h": 16,
+      "angle": 0.0,
+      "material": "dev_orange",
+      "property": "",
+      "properties": [],
+      "model": "",
+      "scale": 1.0
+    }
+  ]
+}

@@ -1,0 +1,209 @@
+#include "engine/networking/network_client.h"
+
+#include <utility>
+
+namespace ose::net {
+
+NetworkClient::NetworkClient(MovementRules rules, CollisionWorld world, Endpoint server,
+                             double tick_seconds)
+    : server_(std::move(server)), predictor_(0, rules, std::move(world), tick_seconds) {}
+
+bool NetworkClient::open(std::string& error) {
+    if (!socket_.open(error)) {
+        return false;
+    }
+    if (!socket_.bind_address("0.0.0.0", 0, error)) {
+        return false;
+    }
+    if (!socket_.set_non_blocking(error)) {
+        return false;
+    }
+
+    ClientHello hello;
+    hello.client_nonce = 1;
+    if (!socket_.send_to(server_, serialize_client_hello(hello), error)) {
+        return false;
+    }
+    last_hello_time_ = 0.0;
+    return true;
+}
+
+void NetworkClient::close() {
+    socket_.close();
+}
+
+InputCommand NetworkClient::send_input(const MovementInput& input, float yaw_degrees, double now) {
+    // Retry the handshake until the server assigns a player id.
+    if (!welcome_received_ && now - last_hello_time_ >= 0.25) {
+        ClientHello hello;
+        hello.client_nonce = 1;
+        std::string hello_error;
+        if (socket_.send_to(server_, serialize_client_hello(hello), hello_error)) {
+            last_hello_time_ = now;
+        } else {
+            last_error_ = hello_error;
+        }
+    }
+
+    InputCommand command = predictor_.make_command(input, yaw_degrees);
+    predictor_.predict(command);
+
+    const std::vector<uint8_t> packet = serialize_input_command(command);
+    std::string error;
+    if (!socket_.send_to(server_, packet, error)) {
+        last_error_ = error;
+    }
+    return command;
+}
+
+uint32_t NetworkClient::send_shot(const Vec3& origin, const Vec3& direction, uint32_t client_tick) {
+    if (!welcome_received_) {
+        return 0;
+    }
+
+    ShotRequest shot;
+    shot.sequence = next_shot_sequence_++;
+    shot.client_tick = client_tick;
+    shot.origin = origin;
+    shot.direction = direction;
+
+    std::string error;
+    if (!socket_.send_to(server_, serialize_shot_request(shot), error)) {
+        last_error_ = error;
+        return 0;
+    }
+    return shot.sequence;
+}
+
+uint32_t NetworkClient::send_buy(uint8_t item) {
+    if (!welcome_received_) {
+        return 0;
+    }
+    BuyRequest request;
+    request.sequence = next_action_sequence_++;
+    request.item = item;
+    std::string error;
+    if (!socket_.send_to(server_, serialize_buy_request(request), error)) {
+        last_error_ = error;
+        return 0;
+    }
+    return request.sequence;
+}
+
+uint32_t NetworkClient::send_plant(const Vec3& position) {
+    if (!welcome_received_) {
+        return 0;
+    }
+    PlantRequest request;
+    request.sequence = next_action_sequence_++;
+    request.position = position;
+    std::string error;
+    if (!socket_.send_to(server_, serialize_plant_request(request), error)) {
+        last_error_ = error;
+        return 0;
+    }
+    return request.sequence;
+}
+
+uint32_t NetworkClient::send_defuse() {
+    if (!welcome_received_) {
+        return 0;
+    }
+    DefuseRequest request;
+    request.sequence = next_action_sequence_++;
+    std::string error;
+    if (!socket_.send_to(server_, serialize_defuse_request(request), error)) {
+        last_error_ = error;
+        return 0;
+    }
+    return request.sequence;
+}
+
+uint32_t NetworkClient::send_reload() {
+    if (!welcome_received_) {
+        return 0;
+    }
+    ReloadRequest request;
+    request.sequence = next_action_sequence_++;
+    std::string error;
+    if (!socket_.send_to(server_, serialize_reload_request(request), error)) {
+        last_error_ = error;
+        return 0;
+    }
+    return request.sequence;
+}
+
+void NetworkClient::receive(double now) {
+    (void)now;
+    std::string error;
+    for (const ReceivedDatagram& datagram : socket_.receive_all(&error)) {
+        const auto type = peek_packet_type(datagram.data);
+        if (!type.has_value()) {
+            continue;
+        }
+
+        if (*type == PacketType::server_welcome) {
+            ServerWelcome welcome;
+            if (!deserialize_server_welcome(datagram.data, welcome)) {
+                continue;
+            }
+            player_id_ = welcome.player_id;
+            predictor_.set_player_id(player_id_);
+            welcome_received_ = true;
+            continue;
+        }
+
+        if (*type != PacketType::world_snapshot) {
+            continue;
+        }
+
+        WorldSnapshot snapshot;
+        if (!deserialize_snapshot(datagram.data, snapshot)) {
+            continue;
+        }
+        predictor_.apply_snapshot(snapshot);
+        interpolator_.add_snapshot(snapshot);
+        ++snapshots_received_;
+
+        round_phase_ = snapshot.round_phase;
+        round_end_reason_ = snapshot.round_end_reason;
+        round_number_ = snapshot.round_number;
+        score_terrorists_ = snapshot.score_terrorists;
+        score_counter_terrorists_ = snapshot.score_counter_terrorists;
+        phase_time_left_ = snapshot.phase_time_left;
+        bomb_ = snapshot.bomb;
+
+        alive_terrorists_ = 0;
+        alive_counter_terrorists_ = 0;
+        for (const PlayerSnapshot& player : snapshot.players) {
+            if (!player.alive) {
+                continue;
+            }
+            if (player.team == 1) {
+                ++alive_terrorists_;
+            } else if (player.team == 2) {
+                ++alive_counter_terrorists_;
+            }
+        }
+
+        for (const PlayerSnapshot& player : snapshot.players) {
+            if (player.player_id == player_id_) {
+                health_ = player.health;
+                armor_ = player.armor;
+                team_ = player.team;
+                alive_ = player.alive;
+                money_ = player.money;
+                weapon_slot_ = player.weapon_slot;
+                ammo_ = player.ammo;
+                reserve_ = player.reserve;
+                reloading_ = player.reloading;
+                break;
+            }
+        }
+    }
+    if (!error.empty()) {
+        last_error_ = error;
+    }
+}
+
+} // namespace ose::net

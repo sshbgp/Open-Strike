@@ -1,0 +1,45 @@
+#pragma once
+
+#include "engine/core/math.h"
+#include "game/maps/wmap_loader.h"
+
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+namespace ose::maps {
+
+struct GeometryVertex {
+    Vec3 position{};
+    Vec3 normal{0.0f, 0.0f, 1.0f};
+    Vec3 color{0.5f, 0.5f, 0.5f};
+    float u = 0.0f;
+    float v = 0.0f;
+    float material = 0.0f;
+};
+
+struct GeometryMesh {
+    std::vector<GeometryVertex> vertices;
+    std::vector<uint32_t> indices;
+
+    [[nodiscard]] bool empty() const {
+        return vertices.empty();
+    }
+};
+
+struct GeometryChunk {
+    GeometryMesh mesh;
+    Aabb bounds{};
+};
+
+struct MaterialInfo {
+    Vec3 color{0.5f, 0.5f, 0.5f};
+    float detail = 1.0f;
+    int layer = 0;
+};
+
+[[nodiscard]] MaterialInfo material_info(std::string_view name);
+[[nodiscard]] GeometryMesh build_map_geometry(const RuntimeMap& map);
+[[nodiscard]] std::vector<GeometryChunk> build_map_chunks(const RuntimeMap& map);
+
+} // namespace ose::maps

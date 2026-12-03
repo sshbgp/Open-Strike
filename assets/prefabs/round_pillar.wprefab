@@ -1,0 +1,37 @@
+{
+  "format": "openstrike-wmap",
+  "version": 2,
+  "name": "round_pillar",
+  "author": "Open-Strike blockout library",
+  "layers": [
+    {
+      "id": "default",
+      "name": "Default",
+      "visible": true,
+      "locked": false
+    }
+  ],
+  "objects": [
+    {
+      "id": "round_pillar_000",
+      "kind": "prop_static",
+      "name": "round_pillar",
+      "layer": "default",
+      "group": "",
+      "hidden": false,
+      "locked": false,
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 0,
+      "d": 0,
+      "h": 0,
+      "angle": 0.0,
+      "material": "dev_grey",
+      "property": "",
+      "properties": [],
+      "model": "assets/models/blockout/cylinder_pillar.glb",
+      "scale": 1.0
+    }
+  ]
+}
