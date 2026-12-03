@@ -13,7 +13,6 @@ namespace ose::ui {
 namespace {
 
 constexpr ImU32 kPanel = IM_COL32(10, 12, 16, 190);
-constexpr ImU32 kPanelLight = IM_COL32(20, 24, 30, 220);
 constexpr ImU32 kBorder = IM_COL32(255, 255, 255, 45);
 constexpr ImU32 kText = IM_COL32(235, 238, 240, 255);
 constexpr ImU32 kMuted = IM_COL32(160, 168, 176, 255);
