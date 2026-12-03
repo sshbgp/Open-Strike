@@ -1,10 +1,20 @@
 # Open-Strike maps
 
-Wrench `.wmap` files load directly in the client/server (`--map`). The default
-client map is `os_foundry.wmap`, an original two-site competitive blockout; the
-smaller `os_blockout.wmap` remains for fast tests. `wrench_map.wmap` is the default
-Wrench document. All maps use `dev_grey`/`dev_orange` development materials and
-original blockout props. `os_greybox_arena.wmap` is a larger test arena.
+Wrench `.wmap` files are the editable sources. Production maps compile to the
+original Open-Strike OSBSP1 `.bsp` package. The default client map is
+`os_foundry.bsp`, compiled from `os_foundry.wmap`; `os_blockout.bsp` and
+`os_greybox_arena.bsp` are also compiled. The `.wmap` files remain editable sources.
+`wrench_map.wmap` is the default Wrench document. All maps
+use `dev_grey`/`dev_orange` development materials and original blockout props.
+`os_greybox_arena.wmap` is a larger test arena.
+
+```powershell
+.\build\windows-gcc-debug\tools\bsp_compiler\openstrike_bsp_compiler.exe `
+  assets\maps\os_foundry.wmap assets\maps\os_foundry.bsp
+```
+
+OSBSP1 is our own documented package (magic `OSBSP1`, embedded validated map JSON,
+brush BSP tree, checksums), not a Valve/Source BSP.
 
 TrenchBroom
 `.map` sources use `openstrike.fgd` and can be converted with

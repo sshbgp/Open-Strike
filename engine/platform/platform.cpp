@@ -4,8 +4,10 @@
 #include "engine/core/log.h"
 
 #include <SDL3/SDL.h>
+#if defined(OS_RENDERER_VULKAN)
 #include <SDL3/SDL_vulkan.h>
 #include <vulkan/vulkan.h>
+#endif
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -142,6 +144,7 @@ bool Platform::create(const PlatformConfig& config, std::string& error) {
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_WARP_MOTION, "0");
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_MODE_CENTER, "1");
 
+#if defined(OS_RENDERER_VULKAN)
     if (config.vulkan) {
         if (!SDL_Vulkan_LoadLibrary(nullptr)) {
             error = std::string{"SDL_Vulkan_LoadLibrary failed: "} + SDL_GetError();
@@ -150,11 +153,16 @@ bool Platform::create(const PlatformConfig& config, std::string& error) {
         }
         impl_->vulkan_loaded = true;
     }
+#endif
 
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#if defined(OS_RENDERER_VULKAN)
     if (config.vulkan) {
         flags |= SDL_WINDOW_VULKAN;
     }
+#else
+    (void)config.vulkan;
+#endif
 
     impl_->window = SDL_CreateWindow(config.title.c_str(), config.width, config.height, flags);
     if (impl_->window == nullptr) {
@@ -169,11 +177,10 @@ bool Platform::create(const PlatformConfig& config, std::string& error) {
     }
 
     impl_->keyboard_layout = detect_keyboard_layout();
-    log::info("Platform ready: window {}x{} ({}), Vulkan {}", config.width, config.height,
+    log::info("Platform ready: window {}x{} ({})", config.width, config.height,
               config.display_mode == DisplayMode::fullscreen_windowed
                   ? "borderless fullscreen"
-                  : (config.display_mode == DisplayMode::fullscreen ? "fullscreen" : "windowed"),
-              config.vulkan ? "requested" : "disabled");
+                  : (config.display_mode == DisplayMode::fullscreen ? "fullscreen" : "windowed"));
     log::info("Keyboard layout: {} (movement uses physical key positions; AZERTY = ZQSD)",
               impl_->keyboard_layout);
     return true;
@@ -187,10 +194,12 @@ void Platform::destroy() {
         SDL_DestroyWindow(impl_->window);
         impl_->window = nullptr;
     }
+#if defined(OS_RENDERER_VULKAN)
     if (impl_->vulkan_loaded) {
         SDL_Vulkan_UnloadLibrary();
         impl_->vulkan_loaded = false;
     }
+#endif
     if (impl_->initialized) {
         SDL_Quit();
         impl_->initialized = false;
@@ -293,6 +302,7 @@ bool Platform::poll(InputFrame& frame) {
 }
 
 std::vector<std::string> Platform::vulkan_instance_extensions() const {
+#if defined(OS_RENDERER_VULKAN)
     std::vector<std::string> result;
     if (!impl_ || impl_->window == nullptr) {
         return result;
@@ -310,9 +320,13 @@ std::vector<std::string> Platform::vulkan_instance_extensions() const {
         result.emplace_back(extensions[i]);
     }
     return result;
+#else
+    return {};
+#endif
 }
 
 bool Platform::create_vulkan_surface(void* instance, uint64_t* surface) const {
+#if defined(OS_RENDERER_VULKAN)
     if (!impl_ || impl_->window == nullptr || surface == nullptr) {
         return false;
     }
@@ -326,14 +340,24 @@ bool Platform::create_vulkan_surface(void* instance, uint64_t* surface) const {
 
     *surface = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(vk_surface));
     return true;
+#else
+    (void)instance;
+    (void)surface;
+    return false;
+#endif
 }
 
 void Platform::destroy_vulkan_surface(void* instance, uint64_t surface) const {
+#if defined(OS_RENDERER_VULKAN)
     if (!impl_ || impl_->window == nullptr || surface == 0) {
         return;
     }
     const auto vk_surface = reinterpret_cast<VkSurfaceKHR>(static_cast<uintptr_t>(surface));
     SDL_Vulkan_DestroySurface(static_cast<VkInstance>(instance), vk_surface, nullptr);
+#else
+    (void)instance;
+    (void)surface;
+#endif
 }
 
 const std::string& Platform::keyboard_layout_name() const {
@@ -530,6 +554,18 @@ bool Platform::valid() const {
 
 void* Platform::native_window() const {
     return impl_ ? static_cast<void*>(impl_->window) : nullptr;
+}
+
+void* Platform::native_window_handle() const {
+#if defined(_WIN32)
+    if (!impl_ || impl_->window == nullptr) {
+        return nullptr;
+    }
+    SDL_PropertiesID properties = SDL_GetWindowProperties(impl_->window);
+    return SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+#else
+    return nullptr;
+#endif
 }
 
 } // namespace ose

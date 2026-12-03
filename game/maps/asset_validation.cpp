@@ -1,5 +1,6 @@
 #include "game/maps/asset_validation.h"
 
+#include "game/maps/bsp.h"
 #include "game/maps/gltf_loader.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/skinned_gltf.h"
@@ -332,6 +333,13 @@ void validate_asset_file(const std::filesystem::path& path, AssetValidationRepor
         validate_model(path, report);
     } else if (has_extension(path, ".wmap") || has_extension(path, ".wprefab")) {
         validate_map(path, report, has_extension(path, ".wprefab"));
+    } else if (has_extension(path, ".bsp")) {
+        std::string payload;
+        BspInfo info;
+        std::string error;
+        if (!load_bsp_payload(path.string(), payload, info, error)) {
+            report.add(AssetSeverity::error, path.generic_string(), error);
+        }
     } else if (has_extension(path, ".wav") || has_extension(path, ".ogg")) {
         validate_audio(path, report);
     } else if (has_extension(path, ".osweapon")) {

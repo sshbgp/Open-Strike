@@ -1,4 +1,4 @@
-#include "engine/renderer/vulkan_renderer.h"
+#include "engine/renderer/renderer.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
@@ -440,7 +440,7 @@ VKAPI_ATTR VkBool32 VKAPI_CALL vulkan_debug_callback(
     return true;
 }
 
-struct VulkanRenderer::Impl {
+struct Renderer::Impl {
     Platform* platform = nullptr;
 
     VkInstance instance = VK_NULL_HANDLE;
@@ -3562,13 +3562,13 @@ struct VulkanRenderer::Impl {
     }
 };
 
-VulkanRenderer::VulkanRenderer() = default;
+Renderer::Renderer() = default;
 
-VulkanRenderer::~VulkanRenderer() {
+Renderer::~Renderer() {
     shutdown();
 }
 
-bool VulkanRenderer::init(Platform& platform, std::string& error) {
+bool Renderer::init(Platform& platform, std::string& error) {
     shutdown();
     impl_ = std::make_unique<Impl>();
     impl_->platform = &platform;
@@ -3591,123 +3591,122 @@ bool VulkanRenderer::init(Platform& platform, std::string& error) {
     return true;
 }
 
-void VulkanRenderer::shutdown() {
+void Renderer::shutdown() {
     if (impl_) {
         impl_->cleanup();
         impl_.reset();
     }
 }
 
-void VulkanRenderer::set_viewmodel(const RenderViewmodel& viewmodel) {
+void Renderer::set_viewmodel(const RenderViewmodel& viewmodel) {
     if (impl_) {
         impl_->viewmodel = viewmodel;
     }
 }
 
-void VulkanRenderer::set_camera(const RenderCamera& camera) {
+void Renderer::set_camera(const RenderCamera& camera) {
     if (impl_) {
         impl_->camera = camera;
     }
 }
 
-void VulkanRenderer::set_sun(const RenderSun& sun) {
+void Renderer::set_sun(const RenderSun& sun) {
     if (impl_) {
         impl_->sun = sun;
     }
 }
 
-void VulkanRenderer::set_shadow_quality(int quality) {
+void Renderer::set_shadow_quality(int quality) {
     if (impl_) {
         impl_->set_shadow_quality(quality);
     }
 }
 
-void VulkanRenderer::set_msaa_samples(int samples) {
+void Renderer::set_msaa_samples(int samples) {
     if (impl_) {
         impl_->set_msaa_samples(samples);
     }
 }
 
-void VulkanRenderer::set_effect_mesh(const RenderMesh& mesh) {
+void Renderer::set_effect_mesh(const RenderMesh& mesh) {
     if (impl_) {
         impl_->set_effect_mesh(mesh);
     }
 }
 
-void VulkanRenderer::set_world_chunks(std::span<const RenderChunk> chunks) {
+void Renderer::set_world_chunks(std::span<const RenderChunk> chunks) {
     if (impl_) {
         impl_->set_world_chunks(chunks);
     }
 }
 
-VulkanRenderer::UiTextureHandle VulkanRenderer::create_ui_texture(const std::string& path,
-                                                                  std::string& error) {
+Renderer::UiTextureHandle Renderer::create_ui_texture(const std::string& path, std::string& error) {
     return impl_ ? impl_->create_ui_texture(path, error) : 0;
 }
 
-std::uint64_t VulkanRenderer::ui_texture_id(UiTextureHandle handle) const {
+std::uint64_t Renderer::ui_texture_id(UiTextureHandle handle) const {
     return impl_ ? impl_->ui_texture_id(handle) : 0;
 }
 
-void VulkanRenderer::set_viewmodel_mesh(const RenderMesh& mesh) {
+void Renderer::set_viewmodel_mesh(const RenderMesh& mesh) {
     if (impl_) {
         impl_->set_viewmodel_mesh(mesh);
     }
 }
 
-void VulkanRenderer::set_skinned_model(const RenderSkinnedModel& model) {
+void Renderer::set_skinned_model(const RenderSkinnedModel& model) {
     if (impl_) {
         impl_->set_skinned_model(model);
     }
 }
 
-void VulkanRenderer::set_skinned_players(std::span<const RenderSkinnedPlayer> players) {
+void Renderer::set_skinned_players(std::span<const RenderSkinnedPlayer> players) {
     if (impl_) {
         impl_->set_skinned_players(players);
     }
 }
 
-void VulkanRenderer::set_world_mesh(const RenderMesh& mesh) {
+void Renderer::set_world_mesh(const RenderMesh& mesh) {
     if (impl_) {
         impl_->set_world_mesh(mesh);
     }
 }
 
-void VulkanRenderer::set_world_boxes(std::span<const RenderBox> boxes) {
+void Renderer::set_world_boxes(std::span<const RenderBox> boxes) {
     if (impl_) {
         impl_->set_world_boxes(boxes);
     }
 }
 
-void VulkanRenderer::set_scene_visible(bool visible) {
+void Renderer::set_scene_visible(bool visible) {
     if (impl_) {
         impl_->scene_visible = visible;
     }
 }
 
-void VulkanRenderer::set_viewmodel_visible(bool visible) {
+void Renderer::set_viewmodel_visible(bool visible) {
     if (impl_) {
         impl_->viewmodel_visible = visible;
     }
 }
 
-bool VulkanRenderer::draw(float r, float g, float b) {
+bool Renderer::draw(float r, float g, float b) {
     return impl_ ? impl_->draw(r, g, b) : false;
 }
 
-bool VulkanRenderer::begin_ui_frame() {
+bool Renderer::begin_ui_frame() {
     return impl_ ? impl_->begin_ui_frame() : false;
 }
 
-bool VulkanRenderer::ui_available() const {
+bool Renderer::ui_available() const {
     return impl_ && impl_->imgui_context_created && impl_->imgui_vulkan_initialized;
 }
 
-bool VulkanRenderer::valid() const {
+bool Renderer::valid() const {
     return impl_ && impl_->device != VK_NULL_HANDLE && impl_->swapchain != VK_NULL_HANDLE;
 }
 
-const std::string& VulkanRenderer::device_name() const {
+const std::string& Renderer::device_name() const {
     static const std::string empty;
     return impl_ ? impl_->device_name : empty;
 }

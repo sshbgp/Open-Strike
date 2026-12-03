@@ -1,5 +1,6 @@
 #include "game/maps/animation_state_machine.h"
 #include "game/maps/asset_validation.h"
+#include "game/maps/bsp.h"
 #include "game/maps/gltf_loader.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/player_model.h"
@@ -253,6 +254,62 @@ TEST_F(MapPipelineTest, ResolvesMaterialPathsAndCombatResistance) {
     EXPECT_FLOAT_EQ(by_name.color.y, by_path.color.y);
     EXPECT_GT(ose::maps::combat_resistance("metal"), ose::maps::combat_resistance("wood"));
     EXPECT_GT(ose::maps::combat_resistance("concrete"), ose::maps::combat_resistance("glass"));
+}
+
+TEST_F(MapPipelineTest, CompilesAndLoadsOriginalBsp) {
+    write("bsp_source.wmap", R"({
+  "format": "openstrike-wmap",
+  "version": 2,
+  "name": "bsp_test",
+  "author": "test",
+  "objects": [
+    {"kind": "brush", "name": "floor", "x": -64, "y": -64, "z": -16, "w": 128, "d": 128,
+     "h": 16, "material": "concrete"},
+    {"kind": "terrorist_spawn", "x": 0, "y": -32, "z": 0, "angle": 90},
+    {"kind": "counter_terrorist_spawn", "x": 0, "y": 32, "z": 0, "angle": 270},
+    {"kind": "bombsite_a", "x": -48, "y": -48, "z": 0, "w": 32, "d": 32, "h": 32},
+    {"kind": "bombsite_b", "x": 16, "y": 16, "z": 0, "w": 32, "d": 32, "h": 32},
+    {"kind": "buyzone", "x": -48, "y": -48, "z": 0, "w": 96, "d": 96, "h": 64,
+     "property": "both"}
+  ]
+})");
+    std::string error;
+    ASSERT_TRUE(ose::maps::compile_bsp_file((dir_ / "bsp_source.wmap").string(),
+                                            (dir_ / "bsp_source.bsp").string(), error))
+        << error;
+
+    ose::maps::RuntimeMap loaded;
+    ASSERT_TRUE(ose::maps::load_runtime_map((dir_ / "bsp_source.bsp").string(), loaded, error))
+        << error;
+    EXPECT_EQ(loaded.name, "bsp_test");
+    ASSERT_EQ(loaded.brushes.size(), 1u);
+    ASSERT_EQ(loaded.bombsites.size(), 2u);
+    EXPECT_EQ(loaded.buyzones.size(), 1u);
+
+    ose::maps::BspInfo info;
+    std::string payload;
+    ASSERT_TRUE(
+        ose::maps::load_bsp_payload((dir_ / "bsp_source.bsp").string(), payload, info, error))
+        << error;
+    EXPECT_EQ(info.version, 1u);
+    EXPECT_GT(info.node_count, 0u);
+    EXPECT_EQ(info.brush_index_count, 1u);
+
+    std::vector<uint8_t> corrupt;
+    {
+        std::ifstream in{dir_ / "bsp_source.bsp", std::ios::binary};
+        corrupt.assign(std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{});
+    }
+    ASSERT_FALSE(corrupt.empty());
+    corrupt.back() ^= 0xFF;
+    {
+        std::ofstream out{dir_ / "corrupt.bsp", std::ios::binary};
+        out.write(reinterpret_cast<const char*>(corrupt.data()),
+                  static_cast<std::streamsize>(corrupt.size()));
+    }
+    ose::maps::RuntimeMap rejected;
+    EXPECT_FALSE(ose::maps::load_runtime_map((dir_ / "corrupt.bsp").string(), rejected, error));
+    EXPECT_NE(error.find("checksum"), std::string::npos);
 }
 
 TEST_F(MapPipelineTest, ValidatesRuntimeMapRequirements) {

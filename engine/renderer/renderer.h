@@ -88,14 +88,14 @@ struct RenderSun {
     bool shadows_enabled = true;
 };
 
-// Vulkan renderer for the world, shadow, effect and first-person viewmodel passes.
-class VulkanRenderer {
+// Realtime renderer interface for the world, shadow, effect and first-person viewmodel passes.
+class Renderer {
   public:
-    VulkanRenderer();
-    ~VulkanRenderer();
+    Renderer();
+    ~Renderer();
 
-    VulkanRenderer(const VulkanRenderer&) = delete;
-    VulkanRenderer& operator=(const VulkanRenderer&) = delete;
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
 
     [[nodiscard]] bool init(Platform& platform, std::string& error);
     void shutdown();

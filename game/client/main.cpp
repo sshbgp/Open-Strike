@@ -10,7 +10,7 @@
 #include "engine/networking/network_client.h"
 #include "engine/networking/udp_socket.h"
 #include "engine/platform/platform.h"
-#include "engine/renderer/vulkan_renderer.h"
+#include "engine/renderer/renderer.h"
 #include "engine/weapons/combat.h"
 #include "engine/weapons/weapon.h"
 #include "game/maps/animation_state_machine.h"
@@ -342,7 +342,7 @@ int main(int argc, char** argv) {
     int mouse_dpi = 800;
     DisplayMode initial_display_mode = DisplayMode::fullscreen_windowed;
     std::string connect_address;
-    std::string map_path = "assets/maps/os_foundry.wmap";
+    std::string map_path = "assets/maps/os_foundry.bsp";
     bool force_buy_menu = false;
     bool start_console = false;
     MovementProfile movement_profile = MovementProfile::csgo_inspired;
@@ -405,7 +405,7 @@ int main(int argc, char** argv) {
     platform.set_event_callback(forward_sdl_event);
     g_binding_platform = &platform;
 
-    VulkanRenderer renderer;
+    Renderer renderer;
     std::string renderer_error;
     if (!renderer.init(platform, renderer_error)) {
         log::error("Renderer init failed: {}", renderer_error);

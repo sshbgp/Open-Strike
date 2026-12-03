@@ -1,8 +1,11 @@
 #include "game/maps/wmap_loader.h"
 
+#include "game/maps/bsp.h"
+
 #include <nlohmann/json.hpp>
 
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 
 namespace ose::maps {
@@ -29,8 +32,118 @@ using json = nlohmann::json;
 
 } // namespace
 
+namespace {
+
+bool parse_runtime_map(const json& root, RuntimeMap& map, std::string& error) {
+    if (root.value("format", "") != "openstrike-wmap") {
+        error = "not an Open-Strike Wrench map";
+        return false;
+    }
+    const int version = root.value("version", 0);
+    if (version < 1 || version > 2) {
+        error = "unsupported map version";
+        return false;
+    }
+
+    RuntimeMap parsed;
+    parsed.name = root.value("name", "map");
+    parsed.author = root.value("author", "");
+
+    for (const json& item : root.value("objects", json::array())) {
+        const std::string kind = item.value("kind", "brush");
+        const float x = number_or(item, "x", 0.0f);
+        const float y = number_or(item, "y", 0.0f);
+        const float z = number_or(item, "z", 0.0f);
+        const float w = number_or(item, "w", 0.0f);
+        const float d = number_or(item, "d", 0.0f);
+        const float h = number_or(item, "h", 0.0f);
+
+        if (kind == "brush") {
+            if (w > 0.0f && d > 0.0f && h > 0.0f) {
+                MapBrush brush;
+                brush.box = make_box(x, y, z, w, d, h);
+                brush.slope_height = number_or(item, "slope_height", 0.0f);
+                brush.material = item.value("material", "default");
+                brush.name = item.value("name", "");
+                for (const json& plane_value : item.value("planes", json::array())) {
+                    if (!plane_value.is_object()) {
+                        continue;
+                    }
+                    Plane plane;
+                    plane.normal = {number_or(plane_value, "nx", 0.0f),
+                                    number_or(plane_value, "ny", 0.0f),
+                                    number_or(plane_value, "nz", 0.0f)};
+                    plane.distance = number_or(plane_value, "distance", 0.0f);
+                    if (is_finite(plane.normal) && std::isfinite(plane.distance) &&
+                        length_squared(plane.normal) > 0.5f) {
+                        plane.normal = normalized(plane.normal);
+                        brush.planes.push_back(plane);
+                    }
+                }
+                if (brush.planes.size() < 4) {
+                    brush.planes.clear();
+                }
+                parsed.brushes.push_back(std::move(brush));
+            }
+        } else if (kind == "terrorist_spawn" || kind == "counter_terrorist_spawn") {
+            MapSpawn spawn;
+            spawn.position = {x, y, z};
+            spawn.angle = number_or(item, "angle", 0.0f);
+            spawn.terrorist = kind == "terrorist_spawn";
+            if (spawn.terrorist) {
+                parsed.terrorist_spawns.push_back(spawn);
+            } else {
+                parsed.counter_terrorist_spawns.push_back(spawn);
+            }
+        } else if (kind == "bombsite_a" || kind == "bombsite_b") {
+            MapZone zone;
+            zone.box = make_box(x, y, z, w, d, h);
+            zone.property = item.value("property", kind == "bombsite_a" ? "A" : "B");
+            zone.name = item.value("name", "");
+            parsed.bombsites.push_back(std::move(zone));
+        } else if (kind == "buyzone") {
+            MapZone zone;
+            zone.box = make_box(x, y, z, w, d, h);
+            zone.property = item.value("property", "both");
+            zone.name = item.value("name", "");
+            parsed.buyzones.push_back(std::move(zone));
+        } else if (kind == "light") {
+            MapLight light;
+            light.position = {x, y, z};
+            light.color = color_or(item, "color", light.color);
+            light.intensity = number_or(item, "intensity", light.intensity);
+            light.radius = number_or(item, "radius", light.radius);
+            parsed.lights.push_back(light);
+        } else if (kind == "prop_static" || kind == "prop") {
+            MapProp prop;
+            prop.model = item.value("model", "");
+            prop.position = {x, y, z};
+            prop.angle = number_or(item, "angle", 0.0f);
+            prop.scale = number_or(item, "scale", 1.0f);
+            prop.name = item.value("name", "");
+            if (!prop.model.empty()) {
+                parsed.props.push_back(std::move(prop));
+            }
+        }
+    }
+    map = std::move(parsed);
+    return true;
+}
+
+} // namespace
+
 bool load_runtime_map(const std::string& path, RuntimeMap& map, std::string& error) {
     try {
+        if (std::filesystem::path{path}.extension() == ".bsp") {
+            std::string payload;
+            BspInfo info;
+            if (!load_bsp_payload(path, payload, info, error)) {
+                return false;
+            }
+            const json root = json::parse(payload);
+            return parse_runtime_map(root, map, error);
+        }
+
         std::ifstream in{path, std::ios::binary};
         if (!in) {
             error = "cannot open map: " + path;
@@ -38,100 +151,7 @@ bool load_runtime_map(const std::string& path, RuntimeMap& map, std::string& err
         }
         json root;
         in >> root;
-        if (root.value("format", "") != "openstrike-wmap") {
-            error = "not an Open-Strike Wrench map";
-            return false;
-        }
-        const int version = root.value("version", 0);
-        if (version < 1 || version > 2) {
-            error = "unsupported map version";
-            return false;
-        }
-
-        RuntimeMap parsed;
-        parsed.name = root.value("name", "map");
-        parsed.author = root.value("author", "");
-
-        for (const json& item : root.value("objects", json::array())) {
-            const std::string kind = item.value("kind", "brush");
-            const float x = number_or(item, "x", 0.0f);
-            const float y = number_or(item, "y", 0.0f);
-            const float z = number_or(item, "z", 0.0f);
-            const float w = number_or(item, "w", 0.0f);
-            const float d = number_or(item, "d", 0.0f);
-            const float h = number_or(item, "h", 0.0f);
-
-            if (kind == "brush") {
-                if (w > 0.0f && d > 0.0f && h > 0.0f) {
-                    MapBrush brush;
-                    brush.box = make_box(x, y, z, w, d, h);
-                    brush.slope_height = number_or(item, "slope_height", 0.0f);
-                    brush.material = item.value("material", "default");
-                    brush.name = item.value("name", "");
-                    for (const json& plane_value : item.value("planes", json::array())) {
-                        if (!plane_value.is_object()) {
-                            continue;
-                        }
-                        Plane plane;
-                        plane.normal = {number_or(plane_value, "nx", 0.0f),
-                                        number_or(plane_value, "ny", 0.0f),
-                                        number_or(plane_value, "nz", 0.0f)};
-                        plane.distance = number_or(plane_value, "distance", 0.0f);
-                        if (is_finite(plane.normal) && std::isfinite(plane.distance) &&
-                            length_squared(plane.normal) > 0.5f) {
-                            plane.normal = normalized(plane.normal);
-                            brush.planes.push_back(plane);
-                        }
-                    }
-                    if (brush.planes.size() < 4) {
-                        brush.planes.clear();
-                    }
-                    parsed.brushes.push_back(std::move(brush));
-                }
-            } else if (kind == "terrorist_spawn" || kind == "counter_terrorist_spawn") {
-                MapSpawn spawn;
-                spawn.position = {x, y, z};
-                spawn.angle = number_or(item, "angle", 0.0f);
-                spawn.terrorist = kind == "terrorist_spawn";
-                if (spawn.terrorist) {
-                    parsed.terrorist_spawns.push_back(spawn);
-                } else {
-                    parsed.counter_terrorist_spawns.push_back(spawn);
-                }
-            } else if (kind == "bombsite_a" || kind == "bombsite_b") {
-                MapZone zone;
-                zone.box = make_box(x, y, z, w, d, h);
-                zone.property = item.value("property", kind == "bombsite_a" ? "A" : "B");
-                zone.name = item.value("name", "");
-                parsed.bombsites.push_back(std::move(zone));
-            } else if (kind == "buyzone") {
-                MapZone zone;
-                zone.box = make_box(x, y, z, w, d, h);
-                zone.property = item.value("property", "both");
-                zone.name = item.value("name", "");
-                parsed.buyzones.push_back(std::move(zone));
-            } else if (kind == "light") {
-                MapLight light;
-                light.position = {x, y, z};
-                light.color = color_or(item, "color", light.color);
-                light.intensity = number_or(item, "intensity", light.intensity);
-                light.radius = number_or(item, "radius", light.radius);
-                parsed.lights.push_back(light);
-            } else if (kind == "prop_static" || kind == "prop") {
-                MapProp prop;
-                prop.model = item.value("model", "");
-                prop.position = {x, y, z};
-                prop.angle = number_or(item, "angle", 0.0f);
-                prop.scale = number_or(item, "scale", 1.0f);
-                prop.name = item.value("name", "");
-                if (!prop.model.empty()) {
-                    parsed.props.push_back(std::move(prop));
-                }
-            }
-        }
-
-        map = std::move(parsed);
-        return true;
+        return parse_runtime_map(root, map, error);
     } catch (const std::exception& ex) {
         error = ex.what();
         return false;

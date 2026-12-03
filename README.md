@@ -5,8 +5,16 @@ No Valve code, maps or assets are used.
 
 ## Build
 
+Windows defaults to the Direct3D 11 renderer (feature level 11.0+); Linux uses Vulkan.
+
 ```powershell
 .\scripts\build_windows.ps1
+```
+
+Optional backend override:
+
+```powershell
+cmake --preset windows-gcc-debug -DOS_RENDERER_BACKEND=vulkan
 ```
 
 ## Run
@@ -15,6 +23,16 @@ No Valve code, maps or assets are used.
 .\build\windows-gcc-debug\game\client\openstrike.exe
 .\scripts\run_wrench.cmd
 ```
+
+## Compile maps to BSP
+
+```powershell
+.\build\windows-gcc-debug\tools\bsp_compiler\openstrike_bsp_compiler.exe `
+  assets\maps\os_foundry.wmap assets\maps\os_foundry.bsp
+```
+
+Open-Strike `.bsp` is the original OSBSP1 package (validated map JSON, brush BSP
+tree, checksums). It is not a Valve/Source BSP file.
 
 ## Validate content
 
@@ -29,6 +47,7 @@ No Valve code, maps or assets are used.
 - `IMPLEMENTATION_ROADMAP.md`
 - `ENGINEERING_LOG.md`
 - `docs/ASSET_AUDIT.md`
+- `docs/BSP_FORMAT.md`
 - `docs/CONTENT_WORKFLOW.txt`
 - `docs/WRENCH.txt`
 

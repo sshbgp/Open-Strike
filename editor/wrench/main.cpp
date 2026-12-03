@@ -14,8 +14,9 @@
 #include "engine/input/input.h"
 #include "engine/movement/movement.h"
 #include "engine/platform/platform.h"
-#include "engine/renderer/vulkan_renderer.h"
+#include "engine/renderer/renderer.h"
 #include "engine/weapons/weapon_catalog.h"
+#include "game/maps/bsp.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/wmap_loader.h"
 
@@ -717,7 +718,7 @@ void copy_text(char* buffer, std::size_t size, const std::string& value) {
     return map;
 }
 
-void upload_editor_map(VulkanRenderer& renderer, const editor::WrenchMap& source) {
+void upload_editor_map(Renderer& renderer, const editor::WrenchMap& source) {
     const maps::RuntimeMap runtime = runtime_map_from_editor(source);
     const std::vector<maps::GeometryChunk> chunks = maps::build_map_chunks(runtime);
     std::vector<RenderChunk> render_chunks;
@@ -879,7 +880,6 @@ int main(int argc, char** argv) {
     config.width = 1600;
     config.height = 900;
     config.display_mode = DisplayMode::windowed;
-    config.vulkan = true;
 
     Platform platform;
     std::string error;
@@ -890,7 +890,7 @@ int main(int argc, char** argv) {
     platform.set_event_callback(forward_sdl_event);
     platform.set_relative_mouse(false);
 
-    VulkanRenderer renderer;
+    Renderer renderer;
     if (!renderer.init(platform, error)) {
         log::error("Renderer init failed: {}", error);
         platform.destroy();
@@ -999,7 +999,7 @@ int main(int argc, char** argv) {
     bool show_asset_browser = true;
     editor::AssetDatabase asset_database;
     asset_database.refresh();
-    std::unordered_map<std::string, VulkanRenderer::UiTextureHandle> asset_thumbnails;
+    std::unordered_map<std::string, Renderer::UiTextureHandle> asset_thumbnails;
     std::string selected_asset_path;
     char asset_filter[128]{};
     int asset_category_filter = 0;
@@ -1499,9 +1499,15 @@ int main(int argc, char** argv) {
     };
     auto playtest_current = [&] {
         save_current();
+        std::filesystem::path bsp_path{current_map_path};
+        bsp_path.replace_extension(".bsp");
         std::string launch_error;
-        if (launch_playtest(current_map_path, launch_error)) {
-            status = "Playtest launched in the client.";
+        if (!maps::compile_bsp_file(current_map_path, bsp_path.string(), launch_error)) {
+            status = "BSP compile failed: " + launch_error;
+            return;
+        }
+        if (launch_playtest(bsp_path.string(), launch_error)) {
+            status = "Playtest launched from " + bsp_path.filename().string();
         } else {
             status = "Playtest failed: " + launch_error;
         }
@@ -3299,14 +3305,14 @@ int main(int argc, char** argv) {
             const auto texture_for_asset = [&](const editor::AssetEntry& asset) {
                 if (asset.kind != editor::AssetKind::texture &&
                     asset.kind != editor::AssetKind::material) {
-                    return VulkanRenderer::UiTextureHandle{0};
+                    return Renderer::UiTextureHandle{0};
                 }
                 const auto existing = asset_thumbnails.find(asset.relative_path);
                 if (existing != asset_thumbnails.end()) {
                     return existing->second;
                 }
                 std::string texture_error;
-                const VulkanRenderer::UiTextureHandle handle =
+                const Renderer::UiTextureHandle handle =
                     renderer.create_ui_texture(asset.path.string(), texture_error);
                 if (handle == 0) {
                     log::warn("Asset thumbnail unavailable for {}: {}", asset.relative_path,

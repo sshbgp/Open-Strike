@@ -19,8 +19,10 @@ This installs, per-user:
 | Ninja | winget `Ninja-build.Ninja` (user scope) | same |
 | MSYS2 | winget `MSYS2.MSYS2` (user scope) | `%USERPROFILE%\msys64` |
 | GCC 16 UCRT64 | MSYS2 pacman | `%USERPROFILE%\msys64\ucrt64\bin` |
-| Vulkan Headers/Loader | MSYS2 pacman | `%USERPROFILE%\msys64\ucrt64` |
-| glslang | MSYS2 pacman | `%USERPROFILE%\msys64\ucrt64\bin` |
+| Vulkan Headers/Loader | MSYS2 pacman | `%USERPROFILE%\msys64\ucrt64` (Vulkan backend/Linux) |
+| glslang | MSYS2 pacman | `%USERPROFILE%\msys64\ucrt64\bin` (Vulkan backend) |
+| Direct3D 11 headers/libs | MSYS2 UCRT64 GCC | `%USERPROFILE%\msys64\ucrt64` |
+| d3dcompiler | Windows system / MSYS2 UCRT64 | linked by the D3D11 backend |
 
 If a tool is already present, it is left alone.
 
@@ -142,9 +144,9 @@ Controls: move with the physical **WASD cluster** (`ZQSD` on AZERTY), `Space` ju
 (layout-independent); the detected layout is logged at startup. Matches use MR12
 (first to 13, halftime after 12), pistol rounds 1/13 and the 2026-style economy; see
 `docs/research/CS2_RULES_ECONOMY.txt`.
-The client uses a real Vulkan swapchain and shader pipeline
-and fires hitscan shots at a demo target. It requires a working Vulkan driver
-(NVIDIA/AMD/Intel). A GPU is not needed to run the tests.
+Windows uses a Direct3D 11 feature-level 11.0+ swapchain and shader pipeline by
+default; Linux uses Vulkan. To force the Vulkan backend on Windows configure with
+`-DOS_RENDERER_BACKEND=vulkan`. A GPU is not needed to run the tests.
 
 ## 9. Run Open-Strike Wrench (editor)
 
@@ -179,7 +181,7 @@ for shortcuts, formats and the compiler.
 Tests use GoogleTest, fetched automatically by CMake at configure time (pinned to
 v1.14.0). Test sources live under `tests/`.
 
-## 11. Vulkan validation (recommended when changing the renderer)
+## 11. Vulkan validation (Vulkan backend only)
 
 Debug builds auto-request `VK_LAYER_KHRONOS_validation` when it is available. The
 MSYS2 layer is not on the loader's default search path, so use the run script, which
@@ -199,9 +201,10 @@ bugs to fix before committing. Release builds do not request validation unless
   `g++`. Use the build script, which sets the path for the process.
 - **CMake/Ninja version**: CMake >= 3.30 is required for C++26 language-level support. CMake 4.x is supported.
 - **First configure needs internet** to fetch GoogleTest.
-- **Vulkan is required for the client** (`openstrike`). The build uses MSYS2's Vulkan
-  headers/loader; the Vulkan SDK is not required. The tests and `movement_lab` run
-  headlessly and do not need a GPU.
+- **Windows client default is Direct3D 11** (feature level 11.0+). Vulkan is the
+  Linux backend and remains available on Windows via
+  `-DOS_RENDERER_BACKEND=vulkan`. The tests and `movement_lab` run headlessly and do
+  not need a GPU.
 - **Linux**: portable CMake presets exist for GCC, Clang and ASan/UBSan
   (`linux-gcc-debug`, `linux-clang-debug`, `linux-gcc-asan`). GitHub Actions builds
   these; this Windows workspace has not executed them locally.
@@ -220,19 +223,21 @@ bugs to fix before committing. Release builds do not request validation unless
 | `os_weapons` | static lib | Weapons, recoil/spread, hitscan, damage, penetration |
 | `os_game_rules` | static lib | Teams, rounds, bomb, economy, buy window, match state |
 | `os_game_ui` | static lib | Rendered HUD + five-column buy menu |
-| `os_imgui` | static lib | Dear ImGui v1.93.1 + SDL3/Vulkan backends |
+| `os_imgui` | static lib | Dear ImGui v1.93.1 + SDL3/D3D11 or SDL3/Vulkan backends |
 | `os_net` | static lib | Protocol, UDP sockets, prediction, interpolation, lag history |
 | `os_server` | static lib | Multi-client authoritative game server |
-| `os_platform` | static lib | SDL3 window, events, relative mouse, Vulkan surface bridge |
-| `os_renderer` | static lib | Vulkan instance/device/swapchain/render pass/pipeline/frame |
-| `os_shaders` | custom | Compiles GLSL to SPIR-V at build time |
+| `os_platform` | static lib | SDL3 window, events, relative mouse, native HWND/Vulkan surface bridge |
+| `os_renderer` | static lib | Direct3D 11 (Windows default) or Vulkan renderer |
+| `os_shaders` | custom | Compiles GLSL to SPIR-V for the Vulkan backend |
 | `os_wrench_core` | static lib | Wrench map/weapon JSON codecs |
 | `wrench` | exe | Open-Strike Wrench map & weapon editor |
-| `openstrike` | exe | Client: 128 Hz sim + input + Vulkan + shooting + HUD |
+| `openstrike` | exe | Client: 128 Hz sim + input + D3D11/Vulkan + shooting + HUD |
 | `movement_lab` | exe | Headless movement trace tool |
 | `shooting_lab` | exe | Headless weapon/hit regression tool |
 | `network_simulator` | exe | Client/server over a simulated latency/jitter/loss link |
 | `openstrike_server` | exe | Headless UDP dedicated server (128 Hz) |
+| `openstrike_bsp_compiler` | exe | Compiles `.wmap` sources to OSBSP1 `.bsp` packages |
+| `openstrike_asset_validator` | exe | Validates maps, BSPs, models, skins, clips, materials and audio |
 | `net_client` | exe | Headless UDP client for server integration tests |
 | `os_tests` | exe | GoogleTest unit/regression suite |
 

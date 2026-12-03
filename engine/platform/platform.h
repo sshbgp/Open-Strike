@@ -27,7 +27,11 @@ struct PlatformConfig {
     int height = 1080;
     DisplayMode display_mode = DisplayMode::fullscreen_windowed;
     bool vsync = false;
+#if defined(OS_RENDERER_VULKAN)
     bool vulkan = true;
+#else
+    bool vulkan = false;
+#endif
 };
 
 // SDL3-backed platform layer. SDL types are hidden behind a pimpl so the rest of
@@ -79,6 +83,8 @@ class Platform {
 
     [[nodiscard]] bool valid() const;
     [[nodiscard]] void* native_window() const;
+    // Native HWND on Windows (nullptr elsewhere). Used by the Direct3D 11 backend.
+    [[nodiscard]] void* native_window_handle() const;
 
   private:
     struct Impl;

@@ -8,7 +8,7 @@ Open-Strike is an independent C++26 engine. It does not link Unreal, Unity or Go
   headless, no rendering dependencies.
 - `engine/networking`: versioned UDP protocol, authoritative server core, prediction,
   reconciliation, interpolation and lag-compensation history.
-- `engine/renderer`: Vulkan device/swapchain, world chunks, shadows, sky, MSAA, GPU skinning and UI.
+- `engine/renderer`: Direct3D 11 (Windows default) and Vulkan (Linux) backends with a shared renderer API, world chunks, shadows, sky, MSAA, GPU skinning and UI.
 - `engine/platform`: SDL3 window/input and Vulkan surface bridge.
 - `game`: client, runtime map loading, geometry generation, match rules and HUD.
 - `server`: dedicated 128 Hz authoritative host.
@@ -29,6 +29,7 @@ Open-Strike is an independent C++26 engine. It does not link Unreal, Unity or Go
 - Simulation is independent from frame rate and rendering.
 - Server is authoritative for position, damage and round state.
 - Map collision is separate from render geometry.
+- Production maps compile from Wrench `.wmap` sources into Open-Strike OSBSP1 `.bsp` packages.
 - Wrench document/compiler code is separate from the runtime game.
 - Third-party dependencies retain their licenses and are pinned.
 

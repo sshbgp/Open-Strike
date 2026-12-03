@@ -22,6 +22,7 @@ add_library(os_mapdoc STATIC
     maps/player_model.cpp
     maps/asset_validation.cpp
     maps/animation_state_machine.cpp
+    maps/bsp.cpp
 )
 
 target_include_directories(os_mapdoc PUBLIC ${PROJECT_SOURCE_DIR})
