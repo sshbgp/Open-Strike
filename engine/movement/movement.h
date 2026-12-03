@@ -25,16 +25,21 @@ enum class MovementProfile {
 [[nodiscard]] bool movement_profile_from_name(std::string_view name, MovementProfile& out);
 
 struct MovementRules {
-    float max_speed = 250.0f; // units / second
-    float accelerate = 5.5f;
-    float friction = 4.0f;
-    float stop_speed = 80.0f;
-    float gravity = 800.0f;         // units / second^2
-    float jump_velocity = 301.993f; // units / second
-    float air_accelerate = 12.0f;
-    float air_max_wishspeed = 30.0f; // units / second
-    bool apply_deadstrafe = true;    // reproduce the documented friction quirk
+    float max_speed = 250.0f;        // units / second (knife/base movement speed)
+    float accelerate = 5.5f;         // sv_accelerate
+    float friction = 5.2f;           // sv_friction (CS:GO)
+    float stop_speed = 80.0f;        // sv_stopspeed
+    float gravity = 800.0f;          // sv_gravity, units / second^2
+    float jump_velocity = 301.993f;  // sqrt(2 * 800 * 57)
+    float air_accelerate = 12.0f;    // sv_airaccelerate
+    float air_max_wishspeed = 30.0f; // Source air wish-speed cap
+    float max_velocity = 3500.0f;    // sv_maxvelocity, per-axis clamp
+    float walk_speed_factor = 0.52f;
+    float walkable_normal_z = 0.7f; // Source walkable floor threshold
+    bool apply_deadstrafe = false;  // optional Source surface-friction quirk
     bool auto_bhop = false;
+    bool enable_bunnyhopping = false; // remove the CS:GO jump speed cap
+    float bunnyhop_max_speed_factor = 1.1f;
 
     float standing_height = 72.0f;
     float crouched_height = 54.0f;
@@ -62,10 +67,13 @@ struct MovementStep {
     MovementState state;
     bool jumped = false;
     bool landed = false;
+    bool stuck = false;
+    Vec3 ground_normal{0.0f, 0.0f, 1.0f};
 };
 
 // Low-level rules, exposed so they can be unit-tested in isolation.
-void apply_ground_friction(Vec3& velocity, float dt, const MovementRules& rules);
+void apply_ground_friction(Vec3& velocity, float dt, const MovementRules& rules,
+                           float surface_friction = 1.0f);
 
 void accelerate(Vec3& velocity, const Vec3& wish_dir, float wish_speed, float accel, float dt);
 

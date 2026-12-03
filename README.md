@@ -47,6 +47,7 @@ tree, checksums). It is not a Valve/Source BSP file.
 - `IMPLEMENTATION_ROADMAP.md`
 - `ENGINEERING_LOG.md`
 - `docs/ASSET_AUDIT.md`
+- `docs/MOVEMENT.md`
 - `docs/BSP_FORMAT.md`
 - `docs/CONTENT_WORKFLOW.txt`
 - `docs/WRENCH.txt`

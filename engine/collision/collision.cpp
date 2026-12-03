@@ -24,6 +24,14 @@ struct Expanded {
            half.z * std::abs(plane.normal.z);
 }
 
+[[nodiscard]] Vec3 slope_normal(const Slope& slope) {
+    const float width = slope.box.max.x - slope.box.min.x;
+    if (width <= 0.0001f) {
+        return {0.0f, 0.0f, 1.0f};
+    }
+    return normalized({-slope.rise, 0.0f, width});
+}
+
 struct ConvexContact {
     bool valid = false;
     Vec3 normal{};
@@ -71,6 +79,7 @@ struct ConvexContact {
 void record_contact(const ConvexContact& contact, CollisionWorld::MoveResult& result) {
     if (contact.normal.z > 0.7f) {
         result.grounded = true;
+        result.ground_normal = contact.normal;
     }
     const Vec3 absolute{std::abs(contact.normal.x), std::abs(contact.normal.y),
                         std::abs(contact.normal.z)};
@@ -131,8 +140,11 @@ void move_convex(const std::vector<ConvexBrush>& brushes, Vec3& center, Vec3& ve
             continue;
         }
         record_contact(contact, result);
-        if (contact.normal.z > 0.7f && velocity.z < 0.0f) {
-            velocity.z = 0.0f;
+        if (contact.normal.z > 0.7f) {
+            result.ground_normal = contact.normal;
+            if (velocity.z < 0.0f) {
+                velocity.z = 0.0f;
+            }
         }
     }
 }
@@ -143,7 +155,6 @@ CollisionWorld::MoveResult CollisionWorld::move_hull(Vec3& feet_position, Vec3& 
                                                      const Vec3& half_extents, float dt) const {
     MoveResult result{};
     Vec3 center = hull_center(feet_position, half_extents);
-
     // 1. Depenetrate if the hull starts inside a solid (e.g. spawned slightly
     //    overlapping). Push out along the least-penetrating axis.
     for (int iteration = 0; iteration < 4; ++iteration) {
@@ -268,6 +279,8 @@ CollisionWorld::MoveResult CollisionWorld::move_hull(Vec3& feet_position, Vec3& 
             }
             if (axis == 2) {
                 result.hit_z = true;
+                result.ground_normal =
+                    delta > 0.0f ? Vec3{0.0f, 0.0f, -1.0f} : Vec3{0.0f, 0.0f, 1.0f};
             }
         }
     }
@@ -283,6 +296,24 @@ CollisionWorld::MoveResult CollisionWorld::move_hull(Vec3& feet_position, Vec3& 
             center.y < box.min.y || center.y > box.max.y) {
             continue;
         }
+        const Vec3 normal = slope_normal(slope);
+        if (normal.z < walkable_normal_z_) {
+            // Steep surfaces are not floors: push the hull out along the plane and
+            // clip the velocity so it slides/surfs instead of sticking.
+            const Vec3 top_point{box.min.x, box.min.y, box.max.z};
+            const float plane_distance = dot(normal, top_point);
+            const float support = support_radius({normal, plane_distance}, half_extents);
+            const float depth = plane_distance - (dot(normal, center) - support);
+            if (depth > 0.0f) {
+                center += normal * depth;
+                const float normal_speed = dot(velocity, normal);
+                if (normal_speed < 0.0f) {
+                    velocity -= normal * normal_speed;
+                }
+                result.hit_z = true;
+            }
+            continue;
+        }
         const float t = std::clamp((center.x - box.min.x) / width, 0.0f, 1.0f);
         const float surface = box.max.z + slope.rise * t;
         const float target_center_z = surface + half_extents.z;
@@ -292,11 +323,13 @@ CollisionWorld::MoveResult CollisionWorld::move_hull(Vec3& feet_position, Vec3& 
                 velocity.z = 0.0f;
             }
             result.grounded = true;
+            result.ground_normal = normal;
             result.hit_z = true;
         } else if (center.z > target_center_z && center.z - target_center_z <= kSlopeSnap &&
                    velocity.z <= 0.0f) {
             center.z = target_center_z;
             result.grounded = true;
+            result.ground_normal = normal;
         }
     }
 
@@ -314,6 +347,7 @@ CollisionWorld::MoveResult CollisionWorld::move_hull(Vec3& feet_position, Vec3& 
     // 3. Ground detection: standing on the plane or on top of a box.
     if (center.z <= ground_z_ + half_extents.z + kGroundEpsilon) {
         result.grounded = true;
+        result.ground_normal = {0.0f, 0.0f, 1.0f};
     }
     for (const Aabb& box : boxes_) {
         const Expanded e = expand(box, half_extents);
@@ -322,6 +356,7 @@ CollisionWorld::MoveResult CollisionWorld::move_hull(Vec3& feet_position, Vec3& 
             center.y >= e.min.y - kGroundEpsilon && center.y <= e.max.y + kGroundEpsilon;
         if (horizontally_overlapping && std::abs(center.z - e.max.z) <= kGroundEpsilon) {
             result.grounded = true;
+            result.ground_normal = {0.0f, 0.0f, 1.0f};
         }
     }
     for (const Slope& slope : slopes_) {
@@ -331,22 +366,29 @@ CollisionWorld::MoveResult CollisionWorld::move_hull(Vec3& feet_position, Vec3& 
             center.y < box.min.y || center.y > box.max.y) {
             continue;
         }
+        const Vec3 normal = slope_normal(slope);
+        if (normal.z < walkable_normal_z_) {
+            continue;
+        }
         const float t = std::clamp((center.x - box.min.x) / width, 0.0f, 1.0f);
         const float surface = box.max.z + slope.rise * t;
         if (std::abs(center.z - (surface + half_extents.z)) <= kGroundEpsilon) {
             result.grounded = true;
+            result.ground_normal = normal;
         }
     }
     for (const ConvexBrush& brush : convex_) {
         ConvexContact contact;
         if (convex_contact(brush, center, half_extents, contact) && contact.normal.z > 0.7f) {
             result.grounded = true;
+            result.ground_normal = contact.normal;
         }
     }
 
     if (result.grounded && velocity.z < 0.0f) {
         velocity.z = 0.0f;
     }
+    result.stuck = hull_overlaps_solid(feet_position, half_extents);
 
     return result;
 }

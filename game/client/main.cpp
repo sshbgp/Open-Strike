@@ -461,6 +461,7 @@ int main(int argc, char** argv) {
     }
 
     CollisionWorld world;
+    world.set_walkable_normal_z(rules.walkable_normal_z);
     if (has_map) {
         for (const maps::MapBrush& brush : runtime_map.brushes) {
             maps::add_brush_to_collision(world, brush);
@@ -618,6 +619,7 @@ int main(int argc, char** argv) {
     int title_ticks = 0;
     uint64_t sim_tick = 0;
     bool jump_pending = false;
+    MovementStep debug_step;
     FrameStats frame_stats;
 
     log::info("Client started. Simulation rate: {:.0f} Hz.", 1.0 / rules.fixed_dt);
@@ -929,6 +931,7 @@ int main(int argc, char** argv) {
             audio.set_muted(console.get_bool("snd_mute", false));
         }
 
+        const float yaw_start = yaw_degrees;
         const LookDelta look = look_delta_from_mouse(frame.mouse_dx, frame.mouse_dy,
                                                      mouse_sensitivity, mouse_yaw, mouse_pitch);
         const float pitch_scale = console.get_float("sensitivity_y_scale", 1.0f);
@@ -945,8 +948,14 @@ int main(int argc, char** argv) {
         double frame_time = std::min(raw_frame_time, kMaxFrameTime);
         accumulator += frame_time;
 
-        const float wish_yaw = yaw_degrees;
+        const float yaw_end = yaw_degrees;
+        const int pending_ticks = static_cast<int>(accumulator / rules.fixed_dt);
+        int tick_in_frame = 0;
         while (accumulator >= rules.fixed_dt) {
+            const float yaw_alpha = pending_ticks > 0 ? static_cast<float>(tick_in_frame + 1) /
+                                                            static_cast<float>(pending_ticks)
+                                                      : 1.0f;
+            const float wish_yaw = yaw_start + (yaw_end - yaw_start) * yaw_alpha;
             MovementInput input;
             input.wish_dir = wish_dir_from_input(frame, wish_yaw);
             input.jump = frame.jump.down || jump_pending;
@@ -962,12 +971,17 @@ int main(int argc, char** argv) {
                 const net::InputCommand command = network->send_input(input, wish_yaw, now);
                 last_client_tick = command.client_tick;
                 state = network->predicted_state();
+                debug_step.stuck = false;
+                debug_step.ground_normal =
+                    state.grounded ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{0.0f, 0.0f, 0.0f};
             } else {
                 const MovementStep step = movement.step(state, input, world);
                 state = step.state;
+                debug_step = step;
             }
 
             jump_pending = false;
+            ++tick_in_frame;
             accumulator -= rules.fixed_dt;
             ++sim_tick;
             ++title_ticks;
@@ -1934,6 +1948,22 @@ int main(int argc, char** argv) {
                 if (!console_open) {
                     platform.set_relative_mouse(true);
                 }
+            }
+
+            if (console.get_bool("cl_showmovement")) {
+                ImGui::SetNextWindowPos({12.0f, 12.0f}, ImGuiCond_Always);
+                ImGui::SetNextWindowBgAlpha(0.45f);
+                ImGui::Begin("##movement_debug", nullptr,
+                             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                 ImGuiWindowFlags_NoSavedSettings |
+                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+                ImGui::Text("speed %.1f  vz %.1f", length_2d(state.velocity), state.velocity.z);
+                ImGui::Text("grounded %s  duck %.2f", state.grounded ? "yes" : "no", state.ducking);
+                ImGui::Text("tick %llu  stuck %s", static_cast<unsigned long long>(sim_tick),
+                            debug_step.stuck ? "yes" : "no");
+                ImGui::Text("ground normal (%.2f, %.2f, %.2f)", debug_step.ground_normal.x,
+                            debug_step.ground_normal.y, debug_step.ground_normal.z);
+                ImGui::End();
             }
 
             if (console.get_bool("cl_showfps")) {

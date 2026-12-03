@@ -6,6 +6,7 @@
 
 #include "engine/movement/movement.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -107,6 +108,34 @@ struct Scenario {
 
     {
         Scenario s;
+        s.name = "crouch_jump";
+        s.ticks = 256;
+        s.initial.ducking = 1.0f;
+        s.input = [](int tick, const MovementState&) {
+            MovementInput in;
+            in.jump = (tick == 0);
+            in.crouch = true;
+            return in;
+        };
+        scenarios.push_back(s);
+    }
+
+    {
+        Scenario s;
+        s.name = "jump_hold";
+        s.ticks = 512;
+        MovementRules rules;
+        (void)rules;
+        s.input = [](int, const MovementState&) {
+            MovementInput in;
+            in.jump = true;
+            return in;
+        };
+        scenarios.push_back(s);
+    }
+
+    {
+        Scenario s;
         s.name = "wall_stop";
         s.initial.velocity = {250.0f, 0.0f, 0.0f};
         s.ticks = 192;
@@ -156,6 +185,7 @@ void run_scenario(const Scenario& scenario, const MovementRules& rules) {
 int main(int argc, char** argv) {
     std::string_view only;
     MovementProfile profile = MovementProfile::csgo_inspired;
+    bool bench = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};
         if (arg == "--scenario" && i + 1 < argc) {
@@ -167,17 +197,42 @@ int main(int argc, char** argv) {
                              static_cast<int>(name.size()), name.data());
                 return 1;
             }
+        } else if (arg == "--bench") {
+            bench = true;
         } else if (arg == "--help") {
-            std::printf("usage: movement_lab [--scenario NAME] [--profile NAME]\n");
+            std::printf("usage: movement_lab [--scenario NAME] [--profile NAME] [--bench]\n");
             std::printf("scenarios: accelerate friction counter_strafe jump "
-                        "air_strafe wall_stop\n");
+                        "air_strafe crouch_jump jump_hold wall_stop\n");
             std::printf("profiles: csgo cs2 openstrike\n");
             return 0;
         }
     }
 
-    const MovementRules rules = ose::make_movement_rules(profile);
+    MovementRules rules = ose::make_movement_rules(profile);
+    rules.fixed_dt = kTick;
     std::fprintf(stderr, "movement profile: %s\n", ose::movement_profile_name(profile));
+
+    if (bench) {
+        CollisionWorld world;
+        world.add_box({{100.0f, -64.0f, 0.0f}, {132.0f, 64.0f, 72.0f}});
+        Movement movement{rules};
+        MovementState state;
+        constexpr int kBenchTicks = 2'000'000;
+        const auto start = std::chrono::steady_clock::now();
+        for (int tick = 0; tick < kBenchTicks; ++tick) {
+            MovementInput input;
+            input.wish_dir = {1.0f, (tick % 3 == 0) ? 0.25f : -0.25f, 0.0f};
+            input.jump = (tick % 37 == 0);
+            state = movement.step(state, input, world).state;
+        }
+        const auto end = std::chrono::steady_clock::now();
+        const double seconds = std::chrono::duration<double>(end - start).count();
+        std::printf("bench_ticks=%d seconds=%.6f ticks_per_second=%.0f ns_per_tick=%.2f\n",
+                    kBenchTicks, seconds, static_cast<double>(kBenchTicks) / seconds,
+                    seconds * 1.0e9 / static_cast<double>(kBenchTicks));
+        return 0;
+    }
+
     print_banner();
 
     for (const Scenario& scenario : make_scenarios()) {

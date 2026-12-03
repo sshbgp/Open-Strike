@@ -136,6 +136,7 @@ int main(int argc, char** argv) {
     }
 
     CollisionWorld world;
+    world.set_walkable_normal_z(rules.walkable_normal_z);
     if (has_map) {
         for (const maps::MapBrush& brush : runtime_map.brushes) {
             maps::add_brush_to_collision(world, brush);

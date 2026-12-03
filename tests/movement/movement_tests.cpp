@@ -173,6 +173,119 @@ TEST(Movement, AirStrafeBuildsSpeed) {
     EXPECT_GT(length_2d(h.state.velocity), start_speed + 20.0f);
 }
 
+TEST(Movement, JumpTickPreservesHorizontalSpeed) {
+    Harness h;
+    h.state.grounded = true;
+    h.state.velocity = {250.0f, 0.0f, 0.0f};
+
+    MovementInput jump;
+    jump.jump = true;
+    const MovementStep step = h.movement.step(h.state, jump, h.world);
+
+    EXPECT_TRUE(step.jumped);
+    EXPECT_GT(step.state.velocity.z, 0.0f);
+    EXPECT_NEAR(length_2d(step.state.velocity), 250.0f, 0.01f);
+}
+
+TEST(Movement, BunnyHopSpeedCapCanBeConfigured) {
+    MovementRules capped_rules = default_rules();
+    Movement movement{capped_rules};
+    CollisionWorld world;
+    MovementState state;
+    state.velocity = {300.0f, 0.0f, 0.0f};
+    state.grounded = true;
+    MovementInput jump;
+    jump.jump = true;
+    const MovementStep capped = movement.step(state, jump, world);
+    EXPECT_NEAR(length_2d(capped.state.velocity), 275.0f, 0.01f);
+
+    MovementRules free_rules = default_rules();
+    free_rules.enable_bunnyhopping = true;
+    Movement free_movement{free_rules};
+    const MovementStep free = free_movement.step(state, jump, world);
+    EXPECT_NEAR(length_2d(free.state.velocity), 300.0f, 0.01f);
+}
+
+TEST(Movement, BunnyHopChainDoesNotLoseGroundSpeed) {
+    MovementRules rules = default_rules();
+    rules.auto_bhop = true;
+    Movement movement{rules};
+    CollisionWorld world;
+    MovementState state;
+    state.position = {0.0f, 0.0f, 8.0f};
+    state.velocity = {250.0f, 0.0f, 0.0f};
+    state.grounded = false;
+
+    MovementInput jump;
+    jump.jump = true;
+    float minimum_speed = 250.0f;
+    for (int i = 0; i < 512; ++i) {
+        const MovementStep step = movement.step(state, jump, world);
+        state = step.state;
+        if (state.grounded) {
+            minimum_speed = std::min(minimum_speed, length_2d(state.velocity));
+        }
+    }
+    EXPECT_GT(minimum_speed, 245.0f);
+}
+
+TEST(Movement, CrouchJumpStartsAirborne) {
+    Harness h;
+    h.state.grounded = true;
+    h.state.ducking = 1.0f;
+
+    MovementInput jump;
+    jump.jump = true;
+    const MovementStep step = h.movement.step(h.state, jump, h.world);
+
+    EXPECT_TRUE(step.jumped);
+    EXPECT_FALSE(step.state.grounded);
+    EXPECT_GT(step.state.velocity.z, 0.0f);
+}
+
+TEST(Movement, MaxVelocityClampIsPerAxis) {
+    Harness h;
+    h.state.grounded = false;
+    h.state.velocity = {5000.0f, -5000.0f, 5000.0f};
+
+    h.tick(MovementInput{});
+
+    EXPECT_FLOAT_EQ(h.state.velocity.x, h.rules.max_velocity);
+    EXPECT_FLOAT_EQ(h.state.velocity.y, -h.rules.max_velocity);
+    EXPECT_LE(h.state.velocity.z, h.rules.max_velocity);
+}
+
+TEST(FixedTick, SimulationUses128HzAndFrameGroupingIsIrrelevant) {
+    MovementRules rules = default_rules();
+    EXPECT_FLOAT_EQ(rules.fixed_dt, 1.0f / 128.0f);
+
+    auto run = [&](const std::vector<int>& groups) {
+        Movement movement{rules};
+        CollisionWorld world;
+        MovementState state;
+        int tick = 0;
+        for (const int count : groups) {
+            for (int i = 0; i < count; ++i) {
+                MovementInput input;
+                input.wish_dir = {1.0f, 0.0f, 0.0f};
+                input.jump = (tick % 37 == 0);
+                state = movement.step(state, input, world).state;
+                ++tick;
+            }
+        }
+        return state;
+    };
+
+    const MovementState a = run({256});
+    const MovementState b = run({1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 24});
+    EXPECT_EQ(a.position.x, b.position.x);
+    EXPECT_EQ(a.position.y, b.position.y);
+    EXPECT_EQ(a.position.z, b.position.z);
+    EXPECT_EQ(a.velocity.x, b.velocity.x);
+    EXPECT_EQ(a.velocity.y, b.velocity.y);
+    EXPECT_EQ(a.velocity.z, b.velocity.z);
+}
+
 TEST(Collision, WallStopsHorizontalMovement) {
     Harness h;
     h.world.add_box({{100.0f, -64.0f, 0.0f}, {132.0f, 64.0f, 72.0f}});
@@ -253,11 +366,17 @@ TEST(MovementProfiles, CsgoMatchesRegressionBaseline) {
     const MovementRules rules = make_movement_rules(MovementProfile::csgo_inspired);
     EXPECT_FLOAT_EQ(rules.max_speed, 250.0f);
     EXPECT_FLOAT_EQ(rules.accelerate, 5.5f);
-    EXPECT_FLOAT_EQ(rules.friction, 4.0f);
+    EXPECT_FLOAT_EQ(rules.friction, 5.2f);
+    EXPECT_FLOAT_EQ(rules.stop_speed, 80.0f);
     EXPECT_FLOAT_EQ(rules.air_accelerate, 12.0f);
     EXPECT_FLOAT_EQ(rules.air_max_wishspeed, 30.0f);
     EXPECT_FLOAT_EQ(rules.jump_velocity, 301.993f);
+    EXPECT_FLOAT_EQ(rules.max_velocity, 3500.0f);
+    EXPECT_FLOAT_EQ(rules.walk_speed_factor, 0.52f);
+    EXPECT_FLOAT_EQ(rules.walkable_normal_z, 0.7f);
     EXPECT_FALSE(rules.auto_bhop);
+    EXPECT_FALSE(rules.enable_bunnyhopping);
+    EXPECT_FLOAT_EQ(rules.bunnyhop_max_speed_factor, 1.1f);
 }
 
 TEST(MovementProfiles, OpenStrikeExperimentalIsDistinct) {

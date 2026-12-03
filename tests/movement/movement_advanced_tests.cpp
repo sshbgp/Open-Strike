@@ -196,12 +196,25 @@ TEST(Collision, SlidesAlongWallInsteadOfStopping) {
 TEST(Collision, ThinWallStopsHighSpeedSweep) {
     Harness h;
     h.world.add_box({{100.0f, -200.0f, 0.0f}, {104.0f, 200.0f, 72.0f}});
-    h.state.velocity = {20000.0f, 0.0f, 0.0f};
+    h.state.position = {60.0f, 0.0f, 0.0f};
+    h.state.velocity = {h.rules.max_velocity, 0.0f, 0.0f};
 
     h.tick(MovementInput{});
 
     EXPECT_LE(h.state.position.x, 84.5f);
     EXPECT_LE(h.state.velocity.x, 0.0f);
+}
+
+TEST(CollisionWorldHighSpeed, DirectSweepStopsThinWall) {
+    CollisionWorld world;
+    world.add_box({{100.0f, -200.0f, 0.0f}, {104.0f, 200.0f, 72.0f}});
+    Vec3 position{0.0f, 0.0f, 0.0f};
+    Vec3 velocity{20000.0f, 0.0f, 0.0f};
+    const auto result = world.move_hull(position, velocity, {16.0f, 16.0f, 36.0f}, kDt);
+
+    EXPECT_LE(position.x, 84.5f);
+    EXPECT_LE(velocity.x, 0.0f);
+    EXPECT_TRUE(result.hit_x);
 }
 
 TEST(Collision, CornerDoesNotPenetrateEitherAxis) {
@@ -278,6 +291,43 @@ TEST(Slopes, SlopeRiseIsDeterministic) {
     EXPECT_EQ(a.position.z, b.position.z);
 }
 
+TEST(Stairs, WalksDownStepWithoutLaunching) {
+    Harness h;
+    h.world.add_box({{-100.0f, -100.0f, 0.0f}, {100.0f, 100.0f, 16.0f}});
+    h.world.add_box({{100.0f, -100.0f, 0.0f}, {300.0f, 100.0f, 8.0f}});
+    h.state.position = {80.0f, 0.0f, 16.0f};
+    h.state.grounded = true;
+
+    h.ticks(96, forward_input());
+
+    EXPECT_NEAR(h.state.position.z, 8.0f, 0.2f);
+    EXPECT_TRUE(h.state.grounded);
+}
+
+TEST(Collision, StartSolidIsRecovered) {
+    Harness h;
+    h.world.add_box({{0.0f, 0.0f, 0.0f}, {100.0f, 100.0f, 72.0f}});
+    h.state.position = {50.0f, 50.0f, 20.0f};
+    h.state.grounded = true;
+
+    h.tick(MovementInput{});
+
+    EXPECT_FALSE(
+        h.world.hull_overlaps_solid(h.state.position, h.movement.hull_half_extents(h.state)));
+}
+
+TEST(Slopes, SteepSlopeIsNotGround) {
+    Harness h;
+    h.world.add_slope({{0.0f, -100.0f, 0.0f}, {100.0f, 100.0f, 0.0f}}, 200.0f);
+    h.state.position = {50.0f, 0.0f, 100.0f};
+    h.state.velocity = {0.0f, 0.0f, -100.0f};
+    h.state.grounded = false;
+
+    h.tick(MovementInput{});
+
+    EXPECT_FALSE(h.state.grounded);
+}
+
 TEST(Convex, WallStopsAndSlides) {
     Harness h;
     const Aabb box{{100.0f, -200.0f, 0.0f}, {132.0f, 200.0f, 72.0f}};
@@ -299,7 +349,8 @@ TEST(Convex, ThinWallStopsHighSpeedSweep) {
     Harness h;
     const Aabb box{{100.0f, -200.0f, 0.0f}, {104.0f, 200.0f, 72.0f}};
     h.world.add_convex(box, box_planes(box));
-    h.state.velocity = {20000.0f, 0.0f, 0.0f};
+    h.state.position = {60.0f, 0.0f, 0.0f};
+    h.state.velocity = {h.rules.max_velocity, 0.0f, 0.0f};
 
     h.tick(MovementInput{});
 
@@ -315,7 +366,7 @@ TEST(Convex, PlayerWalksUpWedge) {
     h.state.position = {10.0f, 0.0f, 40.0f};
     h.state.grounded = true;
 
-    h.ticks(96, forward_input());
+    h.ticks(160, forward_input());
 
     EXPECT_GT(h.state.position.x, 100.0f);
     EXPECT_GT(h.state.position.z, 55.0f);

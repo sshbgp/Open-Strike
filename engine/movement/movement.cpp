@@ -124,20 +124,19 @@ MovementRules make_movement_rules(MovementProfile profile) {
     return rules;
 }
 
-void apply_ground_friction(Vec3& velocity, float dt, const MovementRules& rules) {
-    const float speed = length_2d(velocity);
+void apply_ground_friction(Vec3& velocity, float dt, const MovementRules& rules,
+                           float surface_friction) {
+    const float speed = length(velocity);
     if (speed < 0.1f) {
-        velocity.x = 0.0f;
-        velocity.y = 0.0f;
+        velocity = {};
         return;
     }
 
     const float control = std::max(speed, rules.stop_speed);
-    const float drop = control * rules.friction * dt;
+    const float drop = control * rules.friction * std::max(surface_friction, 0.0f) * dt;
     const float new_speed = std::max(speed - drop, 0.0f);
     const float scale = new_speed / speed;
-    velocity.x *= scale;
-    velocity.y *= scale;
+    velocity *= scale;
 }
 
 void accelerate(Vec3& velocity, const Vec3& wish_dir, float wish_speed, float accel, float dt) {
@@ -211,42 +210,73 @@ MovementStep Movement::step(const MovementState& state, const MovementInput& inp
         wish = {};
     }
 
-    const float duck_scale = 1.0f - (1.0f - rules_.duck_speed_factor) * out.state.ducking;
-    float wish_speed = rules_.max_speed * duck_scale;
+    float wish_speed = rules_.max_speed;
     if (input.walk) {
-        wish_speed *= 0.52f;
+        wish_speed *= rules_.walk_speed_factor;
+    }
+    if (out.state.grounded && out.state.ducking > 0.0f) {
+        wish_speed *= 1.0f - (1.0f - rules_.duck_speed_factor) * out.state.ducking;
+    }
+
+    // Source execution order: half gravity -> jump -> friction -> accelerate ->
+    // move -> categorize -> remaining half gravity. Jumping must happen before
+    // friction so a jump tick does not lose horizontal speed.
+    out.state.velocity.z -= rules_.gravity * 0.5f * dt;
+
+    const bool jump_edge = input.jump && !state.jump_held;
+    out.state.jump_held = input.jump;
+    if (out.state.grounded && input.jump && (rules_.auto_bhop || jump_edge)) {
+        // CS:GO matchmaking caps horizontal speed carried into a jump at 1.1x
+        // base speed. Servers/KZ configs can enable unrestricted bunnyhopping.
+        if (!rules_.enable_bunnyhopping) {
+            const float speed = length_2d(out.state.velocity);
+            const float cap = rules_.max_speed * rules_.bunnyhop_max_speed_factor;
+            if (speed > cap && speed > 0.0001f) {
+                out.state.velocity.x *= cap / speed;
+                out.state.velocity.y *= cap / speed;
+            }
+        }
+        // Source adds the impulse to the current (half-gravity) vertical velocity
+        // for a standing jump; a duck jump overwrites it.
+        if (out.state.ducking > 0.5f) {
+            out.state.velocity.z = rules_.jump_velocity;
+        } else {
+            out.state.velocity.z += rules_.jump_velocity;
+        }
+        out.state.grounded = false;
+        out.jumped = true;
     }
 
     if (out.state.grounded) {
+        out.state.velocity.z = 0.0f;
         apply_ground_friction(out.state.velocity, dt, rules_);
         accelerate(out.state.velocity, wish, wish_speed, rules_.accelerate, dt);
+        out.state.velocity.z = 0.0f;
     } else {
         float surface_multiplier = 1.0f;
-        if (rules_.apply_deadstrafe && out.state.velocity.z >= 0.0f &&
-            out.state.velocity.z <= 140.0f) {
+        if (rules_.apply_deadstrafe && out.state.velocity.z > 0.0f) {
+            // Source leaves surface friction at 0.25 after an upward-moving
+            // airborne categorisation; the next AirMove uses it.
             surface_multiplier = 0.25f;
         }
         air_accelerate(out.state.velocity, wish, wish_speed, rules_.air_accelerate, dt,
                        rules_.air_max_wishspeed, surface_multiplier);
     }
 
-    // Jump edge detection; auto-bhop is opt-in and defaults off.
-    const bool jump_edge = input.jump && !state.jump_held;
-    out.state.jump_held = input.jump;
-    if (out.state.grounded && input.jump && (rules_.auto_bhop || jump_edge)) {
-        out.state.velocity.z = rules_.jump_velocity;
-        out.state.grounded = false;
-        out.jumped = true;
-    }
-
-    // Gravity is applied every tick; the collision sweep clamps it on contact.
-    out.state.velocity.z -= rules_.gravity * dt;
+    out.state.velocity.x =
+        std::clamp(out.state.velocity.x, -rules_.max_velocity, rules_.max_velocity);
+    out.state.velocity.y =
+        std::clamp(out.state.velocity.y, -rules_.max_velocity, rules_.max_velocity);
+    out.state.velocity.z =
+        std::clamp(out.state.velocity.z, -rules_.max_velocity, rules_.max_velocity);
 
     const Vec3 pre_move_position = out.state.position;
     const Vec3 pre_move_velocity = out.state.velocity;
     const Vec3 half = hull_half_extents(out.state);
     const auto move = world.move_hull(out.state.position, out.state.velocity, half, dt);
     out.state.grounded = move.grounded;
+    out.ground_normal = move.ground_normal;
+    out.stuck = move.stuck;
 
     // Stair stepping: if a grounded move was blocked horizontally, try to climb a
     // low obstacle. Tall walls fail the probe and the blocked result is kept.
@@ -258,12 +288,41 @@ MovementStep Movement::step(const MovementState& state, const MovementInput& inp
         MovementState stepped;
         if (try_step_up(before, pre_move_velocity, half, world, rules_, dt, stepped)) {
             out.state = stepped;
+            out.ground_normal = {0.0f, 0.0f, 1.0f};
+            out.stuck = false;
         }
     }
 
-    out.landed = !was_grounded && out.state.grounded;
+    // StayOnGround/step-down: do not launch off small descents. Probe down by one
+    // step when a previously grounded player loses contact without jumping.
+    if (was_grounded && !out.jumped && !out.state.grounded && out.state.velocity.z <= 0.0f) {
+        MovementState probe = out.state;
+        probe.velocity = {0.0f, 0.0f, -rules_.step_height};
+        const auto down = world.move_hull(probe.position, probe.velocity, half, 1.0f);
+        const float drop = out.state.position.z - probe.position.z;
+        if (down.grounded && down.ground_normal.z >= rules_.walkable_normal_z && drop >= -0.1f &&
+            drop <= rules_.step_height + 0.1f) {
+            out.state.position = probe.position;
+            out.state.grounded = true;
+            out.state.velocity.z = 0.0f;
+            out.ground_normal = down.ground_normal;
+            out.stuck = down.stuck;
+        }
+    }
 
+    // Remaining half gravity, then clamp vertical velocity if standing.
+    if (!out.state.grounded) {
+        out.state.velocity.z -= rules_.gravity * 0.5f * dt;
+        out.state.velocity.z =
+            std::clamp(out.state.velocity.z, -rules_.max_velocity, rules_.max_velocity);
+    } else {
+        out.state.velocity.z = 0.0f;
+    }
+
+    out.landed = !was_grounded && out.state.grounded;
+    if (!out.state.grounded) {
+        out.ground_normal = {0.0f, 0.0f, 1.0f};
+    }
     return out;
 }
-
 } // namespace ose

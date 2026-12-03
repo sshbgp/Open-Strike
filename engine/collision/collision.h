@@ -47,6 +47,12 @@ class CollisionWorld {
     void add_slope(const Aabb& box, float rise) {
         slopes_.push_back({box, rise});
     }
+    void set_walkable_normal_z(float normal_z) {
+        walkable_normal_z_ = normal_z < 0.1f ? 0.1f : (normal_z > 1.0f ? 1.0f : normal_z);
+    }
+    [[nodiscard]] float walkable_normal_z() const {
+        return walkable_normal_z_;
+    }
     void add_convex(const Aabb& bounds, const std::vector<Plane>& planes) {
         if (planes.size() >= 4) {
             convex_.push_back({bounds, planes});
@@ -72,6 +78,8 @@ class CollisionWorld {
         bool hit_y = false;
         bool hit_z = false;
         bool grounded = false;
+        bool stuck = false;
+        Vec3 ground_normal{0.0f, 0.0f, 1.0f};
     };
 
     // Sweeps the hull along the velocity for dt seconds, resolving collisions
@@ -91,6 +99,7 @@ class CollisionWorld {
     std::vector<Slope> slopes_;
     std::vector<ConvexBrush> convex_;
     float ground_z_ = 0.0f;
+    float walkable_normal_z_ = 0.7f;
 };
 
 } // namespace ose
