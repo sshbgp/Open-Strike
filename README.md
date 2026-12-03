@@ -48,6 +48,8 @@ tree, checksums). It is not a Valve/Source BSP file.
 - `ENGINEERING_LOG.md`
 - `docs/ASSET_AUDIT.md`
 - `docs/MOVEMENT.md`
+- `docs/CHARACTER_RENDERING.md`
+- `THIRD_PARTY_ASSETS.md`
 - `docs/BSP_FORMAT.md`
 - `docs/CONTENT_WORKFLOW.txt`
 - `docs/WRENCH.txt`

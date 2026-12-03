@@ -61,6 +61,11 @@ struct RenderSkinnedPlayer {
     float yaw_degrees = 0.0f;
     float scale = 1.0f;
     std::vector<std::array<float, 16>> joints;
+    // 0 = no world weapon, 1 = rifle, 2 = pistol. The transform is the complete
+    // weapon-to-world matrix produced from the character hand/socket palette.
+    int weapon_slot = 0;
+    std::array<float, 16> weapon_transform{1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+                                           0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
 };
 
 struct RenderViewmodel {
@@ -113,6 +118,7 @@ class Renderer {
     void set_viewmodel_mesh(const RenderMesh& mesh);
     void set_skinned_model(const RenderSkinnedModel& model);
     void set_skinned_players(std::span<const RenderSkinnedPlayer> players);
+    void set_world_weapon_model(int slot, const RenderMesh& mesh);
     void set_scene_visible(bool visible);
     void set_viewmodel_visible(bool visible);
     [[nodiscard]] bool draw(float r, float g, float b);

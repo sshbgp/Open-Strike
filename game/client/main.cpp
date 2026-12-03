@@ -14,6 +14,7 @@
 #include "engine/weapons/combat.h"
 #include "engine/weapons/weapon.h"
 #include "game/maps/animation_state_machine.h"
+#include "game/maps/gltf_loader.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/player_model.h"
 #include "game/maps/skinned_gltf.h"
@@ -24,6 +25,9 @@
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -275,6 +279,54 @@ struct ViewmodelTransform {
         }
     }
     return -1;
+}
+
+[[nodiscard]] ose::RenderMesh to_world_weapon_render_mesh(const ose::maps::GeometryMesh& geometry,
+                                                          float target_length) {
+    ose::RenderMesh mesh;
+    if (geometry.vertices.empty()) {
+        return mesh;
+    }
+    ose::Vec3 min = geometry.vertices.front().position;
+    ose::Vec3 max = min;
+    for (const ose::maps::GeometryVertex& vertex : geometry.vertices) {
+        min = {std::min(min.x, vertex.position.x), std::min(min.y, vertex.position.y),
+               std::min(min.z, vertex.position.z)};
+        max = {std::max(max.x, vertex.position.x), std::max(max.y, vertex.position.y),
+               std::max(max.z, vertex.position.z)};
+    }
+    const ose::Vec3 extent = max - min;
+    const float longest = std::max({extent.x, extent.y, extent.z, 0.001f});
+    const float scale = target_length / longest;
+    const ose::Vec3 center = (min + max) * 0.5f;
+    mesh.vertices.reserve(geometry.vertices.size());
+    for (const ose::maps::GeometryVertex& vertex : geometry.vertices) {
+        const ose::Vec3 position = (vertex.position - center) * scale;
+        mesh.vertices.push_back(
+            {position, vertex.normal, vertex.color, vertex.u, vertex.v, vertex.material});
+    }
+    mesh.indices = geometry.indices;
+    return mesh;
+}
+
+[[nodiscard]] glm::mat4 matrix_from_array(const std::array<float, 16>& values) {
+    glm::mat4 result{1.0f};
+    for (std::size_t column = 0; column < 4; ++column) {
+        for (std::size_t row = 0; row < 4; ++row) {
+            result[column][row] = values[column * 4 + row];
+        }
+    }
+    return result;
+}
+
+[[nodiscard]] std::array<float, 16> array_from_matrix(const glm::mat4& matrix) {
+    std::array<float, 16> result{};
+    for (std::size_t column = 0; column < 4; ++column) {
+        for (std::size_t row = 0; row < 4; ++row) {
+            result[column * 4 + row] = matrix[column][row];
+        }
+    }
+    return result;
 }
 
 [[nodiscard]] ose::RenderSkinnedModel
@@ -536,8 +588,10 @@ int main(int argc, char** argv) {
 
     maps::SkinnedModel viewmodel_asset;
     std::string viewmodel_error;
+    const std::string initial_viewmodel =
+        weapon.def().viewmodel.empty() ? "assets/models/vm_m9.glb" : weapon.def().viewmodel;
     const bool has_skinned_viewmodel =
-        maps::load_skinned_gltf("assets/models/vm_m9.glb", viewmodel_asset, viewmodel_error);
+        maps::load_skinned_gltf(initial_viewmodel, viewmodel_asset, viewmodel_error);
     if (!has_skinned_viewmodel) {
         log::warn("Skinned viewmodel unavailable, using placeholder: {}", viewmodel_error);
     } else {
@@ -607,6 +661,25 @@ int main(int argc, char** argv) {
     log::info("Remote player model: {} vertices, {} joints, {} clips",
               remote_player_asset.vertices.size(), remote_player_asset.joints.size(),
               remote_player_asset.clips.size());
+    {
+        maps::GeometryMesh rifle_mesh;
+        maps::GeometryMesh pistol_mesh;
+        std::string weapon_error;
+        if (maps::load_gltf_mesh("assets/models/external/ak47_quaternius_cc0.glb", rifle_mesh,
+                                 weapon_error)) {
+            renderer.set_world_weapon_model(1, to_world_weapon_render_mesh(rifle_mesh, 32.0f));
+            log::info("World rifle mesh: {} vertices", rifle_mesh.vertices.size());
+        } else {
+            log::warn("World rifle unavailable: {}", weapon_error);
+        }
+        if (maps::load_gltf_mesh("assets/models/external/m9_bayonet_cc0.glb", pistol_mesh,
+                                 weapon_error)) {
+            renderer.set_world_weapon_model(2, to_world_weapon_render_mesh(pistol_mesh, 24.0f));
+            log::info("World pistol mesh: {} vertices", pistol_mesh.vertices.size());
+        } else {
+            log::warn("World pistol unavailable: {}", weapon_error);
+        }
+    }
 
     CombatWorld combat_world;
     combat_world.targets.push_back(make_local_target());
@@ -1337,6 +1410,28 @@ int main(int argc, char** argv) {
                 render_player.tint = tint;
                 render_player.joints =
                     maps::blend_skin_palettes(idle_palette, run_palette, run_weight);
+                const int socket_index = maps::find_joint(remote_player_asset, "weapon_socket");
+                if (socket_index >= 0) {
+                    const int socket_clip = run_weight > 0.5f ? remote_run_clip : remote_idle_clip;
+                    const auto socket_world = maps::sample_bone_world_matrices(
+                        remote_player_asset, socket_clip, static_cast<float>(now));
+                    if (socket_index < static_cast<int>(socket_world.size())) {
+                        glm::mat4 player_model =
+                            glm::translate(glm::mat4(1.0f), glm::vec3{interpolated.position.x,
+                                                                      interpolated.position.y,
+                                                                      interpolated.position.z});
+                        player_model =
+                            glm::rotate(player_model, glm::radians(interpolated.yaw_degrees),
+                                        glm::vec3{0.0f, 0.0f, 1.0f});
+                        const glm::mat4 socket =
+                            matrix_from_array(socket_world[static_cast<std::size_t>(socket_index)]);
+                        const glm::mat4 weapon_local =
+                            glm::translate(glm::mat4(1.0f), glm::vec3{10.0f, 0.0f, 0.0f});
+                        render_player.weapon_transform =
+                            array_from_matrix(player_model * socket * weapon_local);
+                        render_player.weapon_slot = player.weapon_slot == 1 ? 1 : 2;
+                    }
+                }
                 remote_players.push_back(std::move(render_player));
 
                 if (draw_hitboxes) {

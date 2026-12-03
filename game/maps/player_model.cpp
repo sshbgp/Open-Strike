@@ -19,6 +19,10 @@ enum Joint : std::size_t {
     arm_right,
     leg_left,
     leg_right,
+    hand_left,
+    hand_right,
+    weapon_socket,
+    back_socket,
     joint_count,
 };
 
@@ -88,8 +92,10 @@ void add_rotation_channel(AnimationClip& clip, std::size_t joint, const Vec3& ax
     clip.channels.push_back(std::move(channel));
 }
 
-void add_joint(SkinnedModel& model, std::size_t index, int parent, const Vec3& local) {
+void add_joint(SkinnedModel& model, std::size_t index, const char* name, int parent,
+               const Vec3& local) {
     SkinJoint joint;
+    joint.name = name;
     joint.parent = parent;
     joint.bind_translation = {local.x, local.y, local.z};
     joint.inverse_bind = identity_matrix();
@@ -101,14 +107,19 @@ void add_joint(SkinnedModel& model, std::size_t index, int parent, const Vec3& l
 SkinnedModel make_blockout_player_model() {
     SkinnedModel model;
     model.joints.resize(joint_count);
-    add_joint(model, root, -1, {0.0f, 0.0f, 0.0f});
-    add_joint(model, pelvis, static_cast<int>(root), {0.0f, 0.0f, 34.0f});
-    add_joint(model, chest, static_cast<int>(pelvis), {0.0f, 0.0f, 11.0f});
-    add_joint(model, head, static_cast<int>(chest), {0.0f, 0.0f, 13.0f});
-    add_joint(model, arm_left, static_cast<int>(chest), {0.0f, -14.0f, 0.0f});
-    add_joint(model, arm_right, static_cast<int>(chest), {0.0f, 14.0f, 0.0f});
-    add_joint(model, leg_left, static_cast<int>(pelvis), {0.0f, -6.0f, -1.0f});
-    add_joint(model, leg_right, static_cast<int>(pelvis), {0.0f, 6.0f, -1.0f});
+    add_joint(model, root, "root", -1, {0.0f, 0.0f, 0.0f});
+    add_joint(model, pelvis, "pelvis", static_cast<int>(root), {0.0f, 0.0f, 34.0f});
+    add_joint(model, chest, "spine", static_cast<int>(pelvis), {0.0f, 0.0f, 11.0f});
+    add_joint(model, head, "head", static_cast<int>(chest), {0.0f, 0.0f, 13.0f});
+    add_joint(model, arm_left, "arm_left", static_cast<int>(chest), {0.0f, -14.0f, 0.0f});
+    add_joint(model, arm_right, "arm_right", static_cast<int>(chest), {0.0f, 14.0f, 0.0f});
+    add_joint(model, leg_left, "leg_left", static_cast<int>(pelvis), {0.0f, -6.0f, -1.0f});
+    add_joint(model, leg_right, "leg_right", static_cast<int>(pelvis), {0.0f, 6.0f, -1.0f});
+    add_joint(model, hand_left, "hand_left", static_cast<int>(arm_left), {0.0f, 0.0f, -26.0f});
+    add_joint(model, hand_right, "hand_right", static_cast<int>(arm_right), {0.0f, 0.0f, -26.0f});
+    add_joint(model, weapon_socket, "weapon_socket", static_cast<int>(hand_right),
+              {0.0f, 0.0f, 0.0f});
+    add_joint(model, back_socket, "back_socket", static_cast<int>(chest), {0.0f, 7.0f, 5.0f});
 
     const Vec3 suit{0.68f, 0.70f, 0.74f};
     const Vec3 dark{0.44f, 0.46f, 0.50f};

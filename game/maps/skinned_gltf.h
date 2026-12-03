@@ -35,6 +35,7 @@ struct AnimationClip {
 };
 
 struct SkinJoint {
+    std::string name;
     int parent = -1;
     std::array<float, 3> bind_translation{};
     std::array<float, 4> bind_rotation{0.0f, 0.0f, 0.0f, 1.0f};
@@ -61,6 +62,14 @@ struct SkinnedModel {
 // column-major, matching glTF and the renderer's palette layout.
 [[nodiscard]] std::vector<std::array<float, 16>> sample_skin_palette(const SkinnedModel& model,
                                                                      int clip, float time);
+
+// Raw animated joint world matrices (not multiplied by inverse bind). Use for
+// attachment sockets and editor skeleton visualisation.
+[[nodiscard]] std::vector<std::array<float, 16>>
+sample_bone_world_matrices(const SkinnedModel& model, int clip, float time);
+
+// Stable named-bone lookup. Returns -1 when the name is absent.
+[[nodiscard]] int find_joint(const SkinnedModel& model, std::string_view name);
 
 // Linear matrix blend used to crossfade two sampled palettes.
 [[nodiscard]] std::vector<std::array<float, 16>>

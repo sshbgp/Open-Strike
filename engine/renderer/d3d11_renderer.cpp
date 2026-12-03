@@ -270,6 +270,7 @@ struct Renderer::Impl {
     GpuMesh effect_mesh;
     GpuMesh viewmodel_mesh;
     GpuMesh skinned_mesh;
+    std::array<GpuMesh, 3> world_weapon_meshes{};
     std::vector<RenderSkinnedPlayer> skinned_players;
     RenderMesh world_mesh_cpu;
     glm::vec3 world_bounds_min{};
@@ -1039,6 +1040,30 @@ struct Renderer::Impl {
             }
         }
 
+        if (scene_visible) {
+            context->IASetInputLayout(mesh_layout);
+            context->VSSetShader(mesh_vs, nullptr, 0);
+            context->PSSetShader(mesh_ps, nullptr, 0);
+            for (const RenderSkinnedPlayer& player : skinned_players) {
+                if (player.weapon_slot <= 0 || player.weapon_slot >= 3) {
+                    continue;
+                }
+                const GpuMesh& weapon =
+                    world_weapon_meshes[static_cast<std::size_t>(player.weapon_slot)];
+                if (weapon.index_count == 0) {
+                    continue;
+                }
+                glm::mat4 weapon_matrix{1.0f};
+                for (std::size_t column = 0; column < 4; ++column) {
+                    for (std::size_t row = 0; row < 4; ++row) {
+                        weapon_matrix[column][row] = player.weapon_transform[column * 4 + row];
+                    }
+                }
+                update_object_constants(weapon_matrix, glm::vec4(1.0f), 0);
+                draw_gpu_mesh(weapon);
+            }
+        }
+
         if (viewmodel_visible && viewmodel_mesh.index_count > 0) {
             context->ClearDepthStencilView(depth_dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
             const float aspect =
@@ -1113,6 +1138,9 @@ struct Renderer::Impl {
         ui_textures.clear();
         for (GpuMesh* mesh : {&world_mesh, &effect_mesh, &viewmodel_mesh, &skinned_mesh}) {
             destroy_mesh(*mesh);
+        }
+        for (GpuMesh& weapon : world_weapon_meshes) {
+            destroy_mesh(weapon);
         }
         destroy_chunks();
         release(bone_srv);
@@ -1287,6 +1315,15 @@ void Renderer::set_skinned_players(std::span<const RenderSkinnedPlayer> players)
     impl_->skinned_players.assign(players.begin(), players.end());
     if (impl_->skinned_players.size() > kMaxSkinnedPlayers) {
         impl_->skinned_players.resize(kMaxSkinnedPlayers);
+    }
+}
+void Renderer::set_world_weapon_model(int slot, const RenderMesh& mesh) {
+    if (!impl_ || slot <= 0 || slot >= 3)
+        return;
+    std::string error;
+    GpuMesh& target = impl_->world_weapon_meshes[static_cast<std::size_t>(slot)];
+    if (!impl_->create_mesh(mesh, target, error)) {
+        impl_->destroy_mesh(target);
     }
 }
 Renderer::UiTextureHandle Renderer::create_ui_texture(const std::string& path, std::string& error) {

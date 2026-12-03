@@ -524,6 +524,7 @@ struct Renderer::Impl {
     GpuMesh effect_mesh;
     GpuMesh viewmodel_mesh;
     GpuMesh skinned_mesh;
+    std::array<GpuMesh, 3> world_weapon_meshes{};
     std::vector<RenderSkinnedPlayer> skinned_players;
     VkBuffer skin_palette_buffer = VK_NULL_HANDLE;
     VkDeviceMemory skin_palette_memory = VK_NULL_HANDLE;
@@ -1897,6 +1898,22 @@ struct Renderer::Impl {
         std::string error;
         if (!create_gpu_mesh(mesh, skinned_mesh, error)) {
             log::error("Skinned model upload failed: {}", error);
+        }
+    }
+
+    void set_world_weapon_model(int slot, const RenderMesh& source) {
+        if (device == VK_NULL_HANDLE || slot <= 0 || slot >= 3) {
+            return;
+        }
+        vkDeviceWaitIdle(device);
+        destroy_gpu_mesh(world_weapon_meshes[static_cast<std::size_t>(slot)]);
+        const MeshData mesh = make_world_mesh_from_render_mesh(source);
+        if (mesh.vertices.empty()) {
+            return;
+        }
+        std::string error;
+        if (!create_gpu_mesh(mesh, world_weapon_meshes[static_cast<std::size_t>(slot)], error)) {
+            log::error("World weapon upload failed: {}", error);
         }
     }
 
@@ -3378,6 +3395,22 @@ struct Renderer::Impl {
                                     &zero_dynamic_offset);
         }
 
+        if (scene_visible) {
+            for (const RenderSkinnedPlayer& player : skinned_players) {
+                if (player.weapon_slot <= 0 || player.weapon_slot >= 3) {
+                    continue;
+                }
+                const GpuMesh& weapon =
+                    world_weapon_meshes[static_cast<std::size_t>(player.weapon_slot)];
+                if (weapon.index_count == 0) {
+                    continue;
+                }
+                glm::mat4 weapon_matrix{1.0f};
+                std::memcpy(&weapon_matrix, player.weapon_transform.data(), sizeof(weapon_matrix));
+                draw_mesh(weapon, weapon_matrix, projection * view);
+            }
+        }
+
         // First-person viewmodel: clear depth and render with its own FOV.
         if (viewmodel_visible) {
             VkClearAttachment depth_clear{};
@@ -3512,6 +3545,9 @@ struct Renderer::Impl {
             destroy_gpu_mesh(effect_mesh);
             destroy_gpu_mesh(viewmodel_mesh);
             destroy_gpu_mesh(skinned_mesh);
+            for (GpuMesh& weapon : world_weapon_meshes) {
+                destroy_gpu_mesh(weapon);
+            }
 
             if (command_pool != VK_NULL_HANDLE) {
                 vkDestroyCommandPool(device, command_pool, nullptr);
@@ -3663,6 +3699,12 @@ void Renderer::set_skinned_model(const RenderSkinnedModel& model) {
 void Renderer::set_skinned_players(std::span<const RenderSkinnedPlayer> players) {
     if (impl_) {
         impl_->set_skinned_players(players);
+    }
+}
+
+void Renderer::set_world_weapon_model(int slot, const RenderMesh& mesh) {
+    if (impl_) {
+        impl_->set_world_weapon_model(slot, mesh);
     }
 }
 

@@ -376,7 +376,10 @@ TEST(PlayerModel, BuildsBlockoutSkeletonAndAnimatedPalette) {
     const ose::maps::SkinnedModel model = ose::maps::make_blockout_player_model();
     EXPECT_GE(model.vertices.size(), 100u);
     EXPECT_FALSE(model.indices.empty());
-    EXPECT_EQ(model.joints.size(), 8u);
+    EXPECT_EQ(model.joints.size(), 12u);
+    EXPECT_GE(ose::maps::find_joint(model, "weapon_socket"), 0);
+    EXPECT_GE(ose::maps::find_joint(model, "hand_right"), 0);
+    EXPECT_EQ(ose::maps::find_joint(model, "missing_socket"), -1);
     ASSERT_GE(model.clips.size(), 2u);
 
     const auto bind = ose::maps::sample_skin_palette(model, -1, 0.0f);
@@ -396,6 +399,21 @@ TEST(PlayerModel, BuildsBlockoutSkeletonAndAnimatedPalette) {
     const auto blended = ose::maps::blend_skin_palettes(bind, run, 0.5f);
     ASSERT_EQ(blended.size(), bind.size());
     EXPECT_TRUE(std::isfinite(blended.front().front()));
+
+    const auto bind_bones = ose::maps::sample_bone_world_matrices(model, -1, 0.0f);
+    const auto run_bones = ose::maps::sample_bone_world_matrices(model, 1, 0.2f);
+    ASSERT_EQ(bind_bones.size(), model.joints.size());
+    ASSERT_EQ(run_bones.size(), model.joints.size());
+    const int socket = ose::maps::find_joint(model, "weapon_socket");
+    ASSERT_GE(socket, 0);
+    bool socket_moves = false;
+    for (std::size_t i = 0; i < 16; ++i) {
+        if (std::abs(bind_bones[static_cast<std::size_t>(socket)][i] -
+                     run_bones[static_cast<std::size_t>(socket)][i]) > 1.0e-4f) {
+            socket_moves = true;
+        }
+    }
+    EXPECT_TRUE(socket_moves);
 }
 
 TEST(SkinnedGltf, LoadsAndSamplesGeneratedViewmodel) {

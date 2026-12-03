@@ -266,8 +266,8 @@ void append_meshes(const cgltf_node& node, const cgltf_skin* skin, SkinnedModel&
     return -1;
 }
 
-[[nodiscard]] std::vector<Mat4> compute_skin_matrices(const SkinnedModel& model, int clip_index,
-                                                      float time) {
+[[nodiscard]] std::vector<Mat4> compute_world_matrices(const SkinnedModel& model, int clip_index,
+                                                       float time) {
     std::vector<std::array<float, 3>> translations(model.joints.size());
     std::vector<std::array<float, 4>> rotations(model.joints.size());
     std::vector<std::array<float, 3>> scales(model.joints.size());
@@ -333,17 +333,19 @@ void append_meshes(const cgltf_node& node, const cgltf_skin* skin, SkinnedModel&
         (void)solve(solve, i);
     }
 
+    return world;
+}
+
+[[nodiscard]] std::vector<Mat4> compute_skin_matrices(const SkinnedModel& model, int clip_index,
+                                                      float time) {
+    const std::vector<Mat4> world = compute_world_matrices(model, clip_index, time);
     std::vector<Mat4> skin_matrices(model.joints.size(), identity());
     for (std::size_t i = 0; i < model.joints.size(); ++i) {
-        const Mat4 inverse_bind = [&] {
-            Mat4 result{};
-            std::copy(model.joints[i].inverse_bind.begin(), model.joints[i].inverse_bind.end(),
-                      result.begin());
-            return result;
-        }();
+        Mat4 inverse_bind{};
+        std::copy(model.joints[i].inverse_bind.begin(), model.joints[i].inverse_bind.end(),
+                  inverse_bind.begin());
         skin_matrices[i] = multiply(world[i], inverse_bind);
     }
-
     return skin_matrices;
 }
 
@@ -374,6 +376,7 @@ bool load_skinned_gltf(const std::string& path, SkinnedModel& model, std::string
     for (cgltf_size i = 0; i < skin->joints_count; ++i) {
         const cgltf_node* node = skin->joints[i];
         SkinJoint joint;
+        joint.name = node->name != nullptr ? node->name : "joint_" + std::to_string(i);
         joint.parent = parent_joint_index(skin, node);
         if (node->has_translation) {
             joint.bind_translation = {node->translation[0], node->translation[1],
@@ -494,6 +497,20 @@ void sample_skinned_model(const SkinnedModel& model, int clip_index, float time,
 std::vector<std::array<float, 16>> sample_skin_palette(const SkinnedModel& model, int clip,
                                                        float time) {
     return compute_skin_matrices(model, clip, time);
+}
+
+std::vector<std::array<float, 16>> sample_bone_world_matrices(const SkinnedModel& model, int clip,
+                                                              float time) {
+    return compute_world_matrices(model, clip, time);
+}
+
+int find_joint(const SkinnedModel& model, std::string_view name) {
+    for (std::size_t i = 0; i < model.joints.size(); ++i) {
+        if (model.joints[i].name == name) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
 }
 
 std::vector<std::array<float, 16>> blend_skin_palettes(const std::vector<std::array<float, 16>>& a,
