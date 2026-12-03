@@ -220,3 +220,42 @@ TEST(Collision, RepeatedSweepsAreDeterministic) {
     EXPECT_EQ(a.velocity.y, b.velocity.y);
     EXPECT_EQ(a.velocity.z, b.velocity.z);
 }
+TEST(Slopes, PlayerWalksUpSlope) {
+    Harness h;
+    h.world.add_slope({{0.0f, -100.0f, 0.0f}, {300.0f, 100.0f, 40.0f}}, 64.0f);
+    h.state.position = {10.0f, 0.0f, 40.0f};
+    h.state.grounded = true;
+
+    h.ticks(96, forward_input());
+
+    EXPECT_GT(h.state.position.x, 100.0f);
+    EXPECT_GT(h.state.position.z, 55.0f);
+    EXPECT_TRUE(h.state.grounded);
+}
+
+TEST(Slopes, FallingPlayerLandsOnSlope) {
+    Harness h;
+    h.world.add_slope({{0.0f, -100.0f, 0.0f}, {300.0f, 100.0f, 40.0f}}, 64.0f);
+    h.state.position = {150.0f, 0.0f, 200.0f};
+    h.state.grounded = false;
+
+    h.ticks(512, MovementInput{});
+
+    EXPECT_TRUE(h.state.grounded);
+    EXPECT_NEAR(h.state.position.z, 72.0f, 0.5f);
+}
+
+TEST(Slopes, SlopeRiseIsDeterministic) {
+    auto run = []() {
+        Harness h;
+        h.world.add_slope({{0.0f, -100.0f, 0.0f}, {300.0f, 100.0f, 40.0f}}, 64.0f);
+        h.state.position = {10.0f, 0.0f, 40.0f};
+        h.state.grounded = true;
+        h.ticks(128, forward_input());
+        return h.state;
+    };
+    const MovementState a = run();
+    const MovementState b = run();
+    EXPECT_EQ(a.position.x, b.position.x);
+    EXPECT_EQ(a.position.z, b.position.z);
+}

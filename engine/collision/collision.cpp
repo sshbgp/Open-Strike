@@ -149,6 +149,34 @@ CollisionWorld::MoveResult CollisionWorld::move_hull(Vec3& feet_position, Vec3& 
         }
     }
 
+    // Sloped surfaces are handled after horizontal movement. A wedge raises the
+    // hull while walking uphill and catches a falling hull within a small snap
+    // distance, without turning the whole wedge into an AABB wall.
+    constexpr float kSlopeSnap = 16.0f;
+    for (const Slope& slope : slopes_) {
+        const Aabb& box = slope.box;
+        const float width = box.max.x - box.min.x;
+        if (width <= 0.0001f || center.x < box.min.x || center.x > box.max.x ||
+            center.y < box.min.y || center.y > box.max.y) {
+            continue;
+        }
+        const float t = std::clamp((center.x - box.min.x) / width, 0.0f, 1.0f);
+        const float surface = box.max.z + slope.rise * t;
+        const float target_center_z = surface + half_extents.z;
+        if (center.z < target_center_z && center.z + half_extents.z >= box.min.z) {
+            center.z = target_center_z;
+            if (velocity.z < 0.0f) {
+                velocity.z = 0.0f;
+            }
+            result.grounded = true;
+            result.hit_z = true;
+        } else if (center.z > target_center_z && center.z - target_center_z <= kSlopeSnap &&
+                   velocity.z <= 0.0f) {
+            center.z = target_center_z;
+            result.grounded = true;
+        }
+    }
+
     feet_position = {center.x, center.y, center.z - half_extents.z};
 
     // 3. Ground detection: standing on the plane or on top of a box.
@@ -161,6 +189,19 @@ CollisionWorld::MoveResult CollisionWorld::move_hull(Vec3& feet_position, Vec3& 
             center.x >= e.min.x - kGroundEpsilon && center.x <= e.max.x + kGroundEpsilon &&
             center.y >= e.min.y - kGroundEpsilon && center.y <= e.max.y + kGroundEpsilon;
         if (horizontally_overlapping && std::abs(center.z - e.max.z) <= kGroundEpsilon) {
+            result.grounded = true;
+        }
+    }
+    for (const Slope& slope : slopes_) {
+        const Aabb& box = slope.box;
+        const float width = box.max.x - box.min.x;
+        if (width <= 0.0001f || center.x < box.min.x || center.x > box.max.x ||
+            center.y < box.min.y || center.y > box.max.y) {
+            continue;
+        }
+        const float t = std::clamp((center.x - box.min.x) / width, 0.0f, 1.0f);
+        const float surface = box.max.z + slope.rise * t;
+        if (std::abs(center.z - (surface + half_extents.z)) <= kGroundEpsilon) {
             result.grounded = true;
         }
     }
@@ -182,6 +223,19 @@ bool CollisionWorld::hull_overlaps_solid(const Vec3& feet_position,
         const Expanded e = expand(box, half_extents);
         if (center.x > e.min.x && center.x < e.max.x && center.y > e.min.y && center.y < e.max.y &&
             center.z > e.min.z && center.z < e.max.z) {
+            return true;
+        }
+    }
+    for (const Slope& slope : slopes_) {
+        const Aabb& box = slope.box;
+        const float width = box.max.x - box.min.x;
+        if (width <= 0.0001f || center.x < box.min.x || center.x > box.max.x ||
+            center.y < box.min.y || center.y > box.max.y) {
+            continue;
+        }
+        const float t = std::clamp((center.x - box.min.x) / width, 0.0f, 1.0f);
+        const float surface = box.max.z + slope.rise * t;
+        if (center.z - half_extents.z < surface && center.z + half_extents.z > box.min.z) {
             return true;
         }
     }

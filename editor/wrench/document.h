@@ -47,6 +47,7 @@ struct MapObject {
     float w = 0.0f;
     float d = 0.0f;
     float h = 0.0f;
+    float slope_height = 0.0f;
     float angle = 0.0f;
     std::string material = "dev_grey";
     std::string property;

@@ -40,6 +40,8 @@ constexpr const char* kValidMap = R"({
     {"kind": "brush", "name": "floor", "x": -100, "y": -100, "z": -8,
      "w": 200, "d": 200, "h": 8, "material": "concrete"},
     {"kind": "brush", "x": 0, "y": 0, "z": 0, "w": 32, "d": 32, "h": 32},
+    {"kind": "brush", "name": "ramp", "x": 200, "y": 0, "z": 0, "w": 128, "d": 128,
+     "h": 8, "slope_height": 64},
     {"kind": "brush", "x": 10, "y": 10, "z": 10, "w": 0, "d": 32, "h": 32},
     {"kind": "terrorist_spawn", "x": 10, "y": 20, "z": 4, "angle": 90},
     {"kind": "counter_terrorist_spawn", "x": 30, "y": 40, "z": 4, "angle": 180},
@@ -59,11 +61,12 @@ TEST_F(WmapLoaderTest, LoadsBrushesSpawnsZonesAndLights) {
     ASSERT_TRUE(ose::maps::load_runtime_map(path_.string(), map, error)) << error;
     EXPECT_EQ(map.name, "loader_test");
     EXPECT_EQ(map.author, "test");
-    ASSERT_EQ(map.brushes.size(), 2u);
+    ASSERT_EQ(map.brushes.size(), 3u);
     EXPECT_EQ(map.brushes[0].name, "floor");
     EXPECT_EQ(map.brushes[0].material, "concrete");
     EXPECT_FLOAT_EQ(map.brushes[0].box.min.x, -100.0f);
     EXPECT_FLOAT_EQ(map.brushes[0].box.max.z, 0.0f);
+    EXPECT_FLOAT_EQ(map.brushes[2].slope_height, 64.0f);
     ASSERT_EQ(map.terrorist_spawns.size(), 1u);
     EXPECT_TRUE(map.terrorist_spawns[0].terrorist);
     EXPECT_FLOAT_EQ(map.terrorist_spawns[0].angle, 90.0f);

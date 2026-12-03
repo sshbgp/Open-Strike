@@ -135,7 +135,11 @@ int main(int argc, char** argv) {
     CollisionWorld world;
     if (has_map) {
         for (const maps::MapBrush& brush : runtime_map.brushes) {
-            world.add_box(brush.box);
+            if (brush.slope_height != 0.0f) {
+                world.add_slope(brush.box, brush.slope_height);
+            } else {
+                world.add_box(brush.box);
+            }
         }
     } else {
         world.add_box({{400.0f, -200.0f, 0.0f}, {432.0f, 200.0f, 72.0f}});

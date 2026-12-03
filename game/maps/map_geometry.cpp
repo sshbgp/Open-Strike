@@ -67,6 +67,26 @@ void append_brush(GeometryMesh& mesh, const RuntimeMap& map, const MapBrush& bru
     const Vec3 min = brush.box.min;
     const Vec3 max = brush.box.max;
 
+    if (brush.slope_height != 0.0f) {
+        const Vec3 top0{min.x, min.y, max.z};
+        const Vec3 top1{max.x, min.y, max.z + brush.slope_height};
+        const Vec3 top2{max.x, max.y, max.z + brush.slope_height};
+        const Vec3 top3{min.x, max.y, max.z};
+        const Vec3 top_normal = normalized(cross(top1 - top0, top3 - top0));
+        append_face(mesh, map, top0, top1, top2, top3, top_normal, material);
+        append_face(mesh, map, {min.x, min.y, min.z}, {min.x, max.y, min.z}, {max.x, max.y, min.z},
+                    {max.x, min.y, min.z}, {0.0f, 0.0f, -1.0f}, material);
+        append_face(mesh, map, {max.x, min.y, min.z}, {max.x, max.y, min.z}, top2, top1,
+                    {1.0f, 0.0f, 0.0f}, material);
+        append_face(mesh, map, {min.x, min.y, min.z}, top0, top3, {min.x, max.y, min.z},
+                    {-1.0f, 0.0f, 0.0f}, material);
+        append_face(mesh, map, {min.x, max.y, min.z}, top3, top2, {max.x, max.y, min.z},
+                    {0.0f, 1.0f, 0.0f}, material);
+        append_face(mesh, map, {min.x, min.y, min.z}, {max.x, min.y, min.z}, top1, top0,
+                    {0.0f, -1.0f, 0.0f}, material);
+        return;
+    }
+
     append_face(mesh, map, {min.x, min.y, max.z}, {max.x, min.y, max.z}, {max.x, max.y, max.z},
                 {min.x, max.y, max.z}, {0.0f, 0.0f, 1.0f}, material);
     append_face(mesh, map, {min.x, min.y, min.z}, {min.x, max.y, min.z}, {max.x, max.y, min.z},

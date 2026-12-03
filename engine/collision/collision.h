@@ -11,6 +11,13 @@ struct Aabb {
     Vec3 max;
 };
 
+// Axis-aligned wedge with a top surface rising along +X. `rise` is the total
+// height difference from the min-X edge to the max-X edge.
+struct Slope {
+    Aabb box;
+    float rise = 0.0f;
+};
+
 // Axis-aligned static collision world used by the headless simulation.
 //
 // Convention: a player's position is the centre of the *feet*, and the hull
@@ -29,11 +36,18 @@ class CollisionWorld {
     void add_box(const Aabb& box) {
         boxes_.push_back(box);
     }
+    void add_slope(const Aabb& box, float rise) {
+        slopes_.push_back({box, rise});
+    }
     void clear_boxes() {
         boxes_.clear();
+        slopes_.clear();
     }
     [[nodiscard]] const std::vector<Aabb>& boxes() const {
         return boxes_;
+    }
+    [[nodiscard]] const std::vector<Slope>& slopes() const {
+        return slopes_;
     }
 
     struct MoveResult {
@@ -57,6 +71,7 @@ class CollisionWorld {
     }
 
     std::vector<Aabb> boxes_;
+    std::vector<Slope> slopes_;
     float ground_z_ = 0.0f;
 };
 

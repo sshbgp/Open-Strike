@@ -64,6 +64,7 @@ bool load_runtime_map(const std::string& path, RuntimeMap& map, std::string& err
                 if (w > 0.0f && d > 0.0f && h > 0.0f) {
                     MapBrush brush;
                     brush.box = make_box(x, y, z, w, d, h);
+                    brush.slope_height = number_or(item, "slope_height", 0.0f);
                     brush.material = item.value("material", "default");
                     brush.name = item.value("name", "");
                     parsed.brushes.push_back(std::move(brush));

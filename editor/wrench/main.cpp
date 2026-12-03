@@ -418,6 +418,19 @@ void copy_text(char* buffer, std::size_t size, const std::string& value) {
                                 620.0f, 0.0f, -90.0f));
     map.objects.push_back(point(editor::ObjectKind::counter_terrorist_spawn, "ct_spawn_3", 200.0f,
                                 620.0f, 0.0f, -90.0f));
+    editor::MapObject ramp;
+    ramp.kind = editor::ObjectKind::brush;
+    ramp.name = "ramp_east";
+    ramp.x = 600.0f;
+    ramp.y = -240.0f;
+    ramp.z = 0.0f;
+    ramp.w = 256.0f;
+    ramp.d = 128.0f;
+    ramp.h = 16.0f;
+    ramp.slope_height = 64.0f;
+    ramp.material = "dev_grey";
+    map.objects.push_back(std::move(ramp));
+
     // Dev-textured staircase on the west side.
     for (int step = 0; step < 8; ++step) {
         map.objects.push_back(volume(
@@ -638,6 +651,7 @@ void copy_text(char* buffer, std::size_t size, const std::string& value) {
             maps::MapBrush brush;
             brush.box = {{object.x, object.y, object.z},
                          {object.x + object.w, object.y + object.d, object.z + object.h}};
+            brush.slope_height = object.slope_height;
             brush.material = object.material;
             brush.name = object.name;
             map.brushes.push_back(std::move(brush));
@@ -2053,7 +2067,11 @@ int main(int argc, char** argv) {
                 const maps::RuntimeMap runtime = runtime_map_from_editor(map);
                 first_person_world.clear_boxes();
                 for (const maps::MapBrush& brush : runtime.brushes) {
-                    first_person_world.add_box(brush.box);
+                    if (brush.slope_height != 0.0f) {
+                        first_person_world.add_slope(brush.box, brush.slope_height);
+                    } else {
+                        first_person_world.add_box(brush.box);
+                    }
                 }
                 if (!first_person_initialized) {
                     const maps::MapSpawn* spawn = nullptr;
@@ -2967,6 +2985,13 @@ int main(int argc, char** argv) {
                     map_preview_dirty = true;
                 }
                 after_item("Resize object");
+                if (object.kind == editor::ObjectKind::brush &&
+                    ImGui::DragFloat("Slope height", &object.slope_height, 1.0f, -1024.0f,
+                                     1024.0f)) {
+                    dirty = true;
+                    map_preview_dirty = true;
+                }
+                after_item("Edit slope");
                 static constexpr std::array<const char*, 10> material_presets{
                     "default", "concrete", "brick", "metal",    "wood",
                     "floor",   "trim",     "glass", "dev_grey", "dev_orange"};

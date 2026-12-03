@@ -183,6 +183,7 @@ CompileResult compile_document(const WrenchMap& source) {
                                    {"w", object.w},
                                    {"d", object.d},
                                    {"h", object.h},
+                                   {"slope_height", object.slope_height},
                                    {"angle", object.angle},
                                    {"material", object.material},
                                    {"property", object.property},

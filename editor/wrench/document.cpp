@@ -262,6 +262,7 @@ bool save_map(const std::string& path, const WrenchMap& map, std::string& error)
             item["w"] = object.w;
             item["d"] = object.d;
             item["h"] = object.h;
+            item["slope_height"] = object.slope_height;
             item["angle"] = object.angle;
             item["material"] = object.material;
             item["property"] = object.property;
@@ -331,6 +332,7 @@ bool load_map(const std::string& path, WrenchMap& map, std::string& error) {
             object.w = number_or(item, "w", 0.0f);
             object.d = number_or(item, "d", 0.0f);
             object.h = number_or(item, "h", 0.0f);
+            object.slope_height = number_or(item, "slope_height", 0.0f);
             object.angle = number_or(item, "angle", 0.0f);
             object.material = item.value("material", "default");
             object.property = item.value("property", "");

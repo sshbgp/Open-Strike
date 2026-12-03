@@ -10,6 +10,7 @@ namespace ose::maps {
 
 struct MapBrush {
     Aabb box;
+    float slope_height = 0.0f; // rise along +X across the brush width
     std::string material = "default";
     std::string name;
 };

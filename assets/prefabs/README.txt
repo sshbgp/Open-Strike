@@ -3,6 +3,7 @@
 Original `.wprefab` library for Wrench. All prefabs are Apache-2.0 with the project.
 
 - stairs_8 — 8-step staircase, 32 in run, 16 in rise, 128 in wide
+- ramp_slope — 256 in square wedge rising 128 in along +X
 - stairs_12_wide — wider/shallower 12-step staircase
 - doorway_128 — 128 in doorway frame
 - window_160 — 160 in window frame
