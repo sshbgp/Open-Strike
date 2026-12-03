@@ -62,3 +62,19 @@ assets/weapons/*.tmp
 assets/weapons/*.bak
 
 wrench_recent.txt
+
+# Private engineering docs (kept outside this repository: /home/siR/Open-Strike-Private)
+/docs/research/
+/ENGINE_STATUS.md
+/ENGINEERING_LOG.md
+/IMPLEMENTATION_ROADMAP.md
+/PERFORMANCE_BASELINES.md
+/docs/DECISIONS.txt
+/docs/MASTER_TECHNICAL_PLAN.txt
+/docs/KNOWN_LIMITATIONS.txt
+/docs/ROADMAP.txt
+/docs/MOVEMENT.md
+/docs/CHARACTER_RENDERING.md
+/docs/UI.md
+/docs/ASSET_AUDIT.md
+/docs/CONTENT_WORKFLOW.txt

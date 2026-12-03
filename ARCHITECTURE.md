@@ -33,4 +33,4 @@ Open-Strike is an independent C++26 engine. It does not link Unreal, Unity or Go
 - Wrench document/compiler code is separate from the runtime game.
 - Third-party dependencies retain their licenses and are pinned.
 
-See `ENGINE_STATUS.md` for the current implementation/missing matrix.
+See `README.md` and `BUILDING.txt` for build, run and usage documentation.

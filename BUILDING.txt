@@ -142,8 +142,8 @@ Controls: move with the physical **WASD cluster** (`ZQSD` on AZERTY), `Space` ju
 `Ctrl` crouch, `Shift` walk, left mouse fire, `R` reload, `E` plant/defuse,
 `B` buy menu, `1` rifle, `2` armour, `Esc` quit. Bindings use physical scancodes
 (layout-independent); the detected layout is logged at startup. Matches use MR12
-(first to 13, halftime after 12), pistol rounds 1/13 and the 2026-style economy; see
-`docs/research/CS2_RULES_ECONOMY.txt`.
+(first to 13, halftime after 12), pistol rounds 1/13 and a 2026-style economy; economy
+values are configurable by the server.
 Windows uses a Direct3D 11 feature-level 11.0+ swapchain and shader pipeline by
 default; Linux uses Vulkan. To force the Vulkan backend on Windows configure with
 `-DOS_RENDERER_BACKEND=vulkan`. A GPU is not needed to run the tests.
