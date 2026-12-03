@@ -11,6 +11,9 @@ concurrency:
 jobs:
   linux-gcc:
     runs-on: ubuntu-24.04
+    env:
+      CC: gcc-14
+      CXX: g++-14
     steps:
       - uses: actions/checkout@v4
       - uses: lukka/get-cmake@latest
@@ -18,7 +21,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential libvulkan-dev glslang-tools pkg-config \
+            build-essential g++-14 libvulkan-dev glslang-tools pkg-config \
             libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev \
             libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols \
             libdecor-0-dev libxss-dev libxtst-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev \

@@ -3,11 +3,19 @@
 #include <utility>
 
 namespace ose::net {
+namespace {
+
+[[nodiscard]] MovementRules with_tick_seconds(MovementRules rules, double tick_seconds) {
+    rules.fixed_dt = static_cast<float>(tick_seconds);
+    return rules;
+}
+
+} // namespace
 
 PredictingClient::PredictingClient(uint32_t player_id, MovementRules rules, CollisionWorld world,
                                    double tick_seconds)
-    : player_id_(player_id), movement_(rules), world_(std::move(world)),
-      tick_seconds_(tick_seconds) {}
+    : player_id_(player_id), movement_(with_tick_seconds(rules, tick_seconds)),
+      world_(std::move(world)) {}
 
 InputCommand PredictingClient::make_command(const MovementInput& input, float yaw_degrees) {
     InputCommand command;

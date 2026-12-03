@@ -54,7 +54,6 @@ class PredictingClient {
     Movement movement_;
     CollisionWorld world_;
     MovementState state_;
-    double tick_seconds_;
 
     std::deque<InputCommand> unacked_;
     uint32_t next_sequence_ = 1;
