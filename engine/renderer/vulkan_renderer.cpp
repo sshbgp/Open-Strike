@@ -3406,7 +3406,11 @@ struct Renderer::Impl {
                     continue;
                 }
                 glm::mat4 weapon_matrix{1.0f};
-                std::memcpy(&weapon_matrix, player.weapon_transform.data(), sizeof(weapon_matrix));
+                for (std::size_t column = 0; column < 4; ++column) {
+                    for (std::size_t row = 0; row < 4; ++row) {
+                        weapon_matrix[column][row] = player.weapon_transform[column * 4 + row];
+                    }
+                }
                 draw_mesh(weapon, weapon_matrix, projection * view);
             }
         }
