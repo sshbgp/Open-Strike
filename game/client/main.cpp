@@ -493,7 +493,10 @@ int main(int argc, char** argv) {
     int fire_clip = find_clip(viewmodel_asset, "fire");
     int reload_clip = find_clip(viewmodel_asset, "reload");
     int viewmodel_clip = idle_clip;
+    int viewmodel_previous_clip = idle_clip;
     double viewmodel_clip_start = now_seconds();
+    double viewmodel_previous_start = viewmodel_clip_start;
+    double viewmodel_blend_start = -1.0;
     double viewmodel_fire_until = 0.0;
     ViewmodelTransform viewmodel_transform = compute_viewmodel_transform(viewmodel_asset);
     ViewmodelBob viewmodel_bob;
@@ -525,7 +528,10 @@ int main(int argc, char** argv) {
         fire_clip = find_clip(viewmodel_asset, "fire");
         reload_clip = find_clip(viewmodel_asset, "reload");
         viewmodel_clip = idle_clip;
+        viewmodel_previous_clip = idle_clip;
         viewmodel_clip_start = now_seconds();
+        viewmodel_previous_start = viewmodel_clip_start;
+        viewmodel_blend_start = -1.0;
         viewmodel_transform = compute_viewmodel_transform(viewmodel_asset);
         log::info("Viewmodel switched to {} ({} vertices)", path, viewmodel_asset.vertices.size());
         return true;
@@ -1021,12 +1027,30 @@ int main(int argc, char** argv) {
                 wanted = idle_clip;
             }
             if (wanted != viewmodel_clip) {
+                viewmodel_previous_clip = viewmodel_clip;
+                viewmodel_previous_start = viewmodel_clip_start;
                 viewmodel_clip = wanted;
                 viewmodel_clip_start = now;
+                viewmodel_blend_start = now;
             }
             maps::GeometryMesh animated;
-            maps::sample_skinned_model(viewmodel_asset, viewmodel_clip,
-                                       static_cast<float>(now - viewmodel_clip_start), animated);
+            constexpr double kViewmodelBlendSeconds = 0.12;
+            const float blend =
+                viewmodel_blend_start < 0.0
+                    ? 1.0f
+                    : static_cast<float>(std::clamp(
+                          (now - viewmodel_blend_start) / kViewmodelBlendSeconds, 0.0, 1.0));
+            if (blend < 1.0f && viewmodel_previous_clip >= 0) {
+                maps::sample_skinned_model_blend(
+                    viewmodel_asset, viewmodel_previous_clip,
+                    static_cast<float>(now - viewmodel_previous_start), viewmodel_clip,
+                    static_cast<float>(now - viewmodel_clip_start), blend, animated);
+            } else {
+                viewmodel_blend_start = -1.0;
+                maps::sample_skinned_model(viewmodel_asset, viewmodel_clip,
+                                           static_cast<float>(now - viewmodel_clip_start),
+                                           animated);
+            }
             renderer.set_viewmodel_mesh(to_viewmodel_render_mesh(animated, viewmodel_transform));
         }
 

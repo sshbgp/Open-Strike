@@ -61,4 +61,8 @@ struct SkinnedModel {
 // produces the bind pose.
 void sample_skinned_model(const SkinnedModel& model, int clip, float time, GeometryMesh& out);
 
+// Crossfades between two clips of the same model. `blend` 0 = clip A, 1 = clip B.
+void sample_skinned_model_blend(const SkinnedModel& model, int clip_a, float time_a, int clip_b,
+                                float time_b, float blend, GeometryMesh& out);
+
 } // namespace ose::maps

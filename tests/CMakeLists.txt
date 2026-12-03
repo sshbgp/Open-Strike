@@ -26,6 +26,7 @@ add_executable(os_tests
     game/match_tests.cpp
     ui/hud_layout_tests.cpp
     editor/wrench_document_tests.cpp
+    maps/skinned_blend_tests.cpp
     maps/wmap_loader_tests.cpp
     maps/map_pipeline_tests.cpp
     console/console_tests.cpp

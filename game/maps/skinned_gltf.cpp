@@ -485,4 +485,35 @@ void sample_skinned_model(const SkinnedModel& model, int clip_index, float time,
     }
 }
 
+void sample_skinned_model_blend(const SkinnedModel& model, int clip_a, float time_a, int clip_b,
+                                float time_b, float blend, GeometryMesh& out) {
+    if (blend <= 0.0f) {
+        sample_skinned_model(model, clip_a, time_a, out);
+        return;
+    }
+    if (blend >= 1.0f) {
+        sample_skinned_model(model, clip_b, time_b, out);
+        return;
+    }
+
+    GeometryMesh a;
+    GeometryMesh b;
+    sample_skinned_model(model, clip_a, time_a, a);
+    sample_skinned_model(model, clip_b, time_b, b);
+    if (a.vertices.size() != b.vertices.size()) {
+        out = std::move(b);
+        return;
+    }
+
+    out.indices = a.indices;
+    out.vertices.resize(a.vertices.size());
+    for (std::size_t i = 0; i < a.vertices.size(); ++i) {
+        out.vertices[i] = a.vertices[i];
+        out.vertices[i].position =
+            a.vertices[i].position + (b.vertices[i].position - a.vertices[i].position) * blend;
+        out.vertices[i].normal = normalized(a.vertices[i].normal +
+                                            (b.vertices[i].normal - a.vertices[i].normal) * blend);
+    }
+}
+
 } // namespace ose::maps
