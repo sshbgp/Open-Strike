@@ -1,3 +1,4 @@
+add_subdirectory(asset_validator)
 add_subdirectory(map_compiler)
 add_subdirectory(movement_lab)
 add_subdirectory(shooting_lab)

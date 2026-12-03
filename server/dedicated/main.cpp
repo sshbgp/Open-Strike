@@ -6,10 +6,13 @@
 #include "engine/core/clock.h"
 #include "engine/core/log.h"
 #include "engine/networking/udp_socket.h"
+#include "game/maps/map_geometry.h"
 #include "game/maps/wmap_loader.h"
 #include "server/simulation/game_server.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
@@ -153,14 +156,45 @@ int main(int argc, char** argv) {
     config.match_config.starting_money = starting_money;
 
     if (has_map) {
-        if (!runtime_map.terrorist_spawns.empty()) {
-            config.terrorist_spawn = runtime_map.terrorist_spawns.front().position;
+        for (const maps::MapSpawn& spawn : runtime_map.terrorist_spawns) {
+            config.terrorist_spawns.push_back({spawn.position, spawn.angle});
         }
-        if (!runtime_map.counter_terrorist_spawns.empty()) {
-            config.counter_terrorist_spawn = runtime_map.counter_terrorist_spawns.front().position;
+        for (const maps::MapSpawn& spawn : runtime_map.counter_terrorist_spawns) {
+            config.counter_terrorist_spawns.push_back({spawn.position, spawn.angle});
         }
-        if (!runtime_map.bombsites.empty()) {
-            config.bombsite = runtime_map.bombsites.front().box;
+        if (!config.terrorist_spawns.empty()) {
+            config.terrorist_spawn = config.terrorist_spawns.front().position;
+        }
+        if (!config.counter_terrorist_spawns.empty()) {
+            config.counter_terrorist_spawn = config.counter_terrorist_spawns.front().position;
+        }
+        for (const maps::MapZone& site : runtime_map.bombsites) {
+            config.bombsites.push_back({site.box, site.name.empty() ? site.property : site.name});
+        }
+        if (!config.bombsites.empty()) {
+            config.bombsite = config.bombsites.front().box;
+        }
+        const auto lower_copy = [](std::string value) {
+            std::transform(value.begin(), value.end(), value.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return value;
+        };
+        for (const maps::MapZone& zone : runtime_map.buyzones) {
+            const std::string team = lower_copy(zone.property);
+            server::BuyZone buyzone;
+            buyzone.box = zone.box;
+            buyzone.team =
+                team == "t" || team == "terrorist" || team == "terrorists" ? game::Team::terrorists
+                : team == "ct" || team == "counter-terrorist" || team == "counter_terrorists"
+                    ? game::Team::counter_terrorists
+                    : game::Team::none;
+            config.buyzones.push_back(std::move(buyzone));
+        }
+        for (const maps::MapBrush& brush : runtime_map.brushes) {
+            ose::StaticMaterialBox wall;
+            wall.box = brush.box;
+            wall.resistance = maps::combat_resistance(brush.material);
+            config.combat_walls.push_back(std::move(wall));
         }
     }
 

@@ -1,3 +1,5 @@
+#include "game/maps/animation_state_machine.h"
+#include "game/maps/asset_validation.h"
 #include "game/maps/gltf_loader.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/player_model.h"
@@ -209,6 +211,50 @@ TEST_F(MapPipelineTest, LoadsGltfTriangle) {
     EXPECT_FLOAT_EQ(mesh.vertices[2].position.z, 1.0f);
 }
 
+TEST_F(MapPipelineTest, AssetValidationAcceptsBundledAssets) {
+#ifdef OS_SOURCE_DIR
+    const std::filesystem::path previous = std::filesystem::current_path();
+    std::filesystem::current_path(OS_SOURCE_DIR);
+    ose::maps::AssetValidationReport report;
+    ose::maps::validate_asset_tree(std::filesystem::path{OS_SOURCE_DIR} / "assets", report);
+    std::filesystem::current_path(previous);
+    EXPECT_TRUE(report.ok()) << (report.issues.empty() ? "" : report.issues.front().message);
+    EXPECT_GT(report.scanned, 40u);
+#else
+    GTEST_SKIP() << "OS_SOURCE_DIR is not defined";
+#endif
+}
+
+TEST_F(MapPipelineTest, AssetValidationRejectsCorruptModelAndMissingProp) {
+    write("bad.glb", "not a valid glb");
+    ose::maps::AssetValidationReport model_report;
+    ose::maps::validate_asset_file(dir_ / "bad.glb", model_report);
+    EXPECT_FALSE(model_report.ok());
+    ASSERT_FALSE(model_report.issues.empty());
+    EXPECT_NE(model_report.issues.front().message.find("parse"), std::string::npos);
+
+    write("missing_prop.wprefab", R"({
+  "format": "openstrike-wmap",
+  "version": 2,
+  "name": "missing_prop",
+  "objects": [
+    {"kind": "prop_static", "name": "missing", "model": "assets/models/does_not_exist.glb"}
+  ]
+})");
+    ose::maps::AssetValidationReport map_report;
+    ose::maps::validate_asset_file(dir_ / "missing_prop.wprefab", map_report);
+    EXPECT_FALSE(map_report.ok());
+}
+
+TEST_F(MapPipelineTest, ResolvesMaterialPathsAndCombatResistance) {
+    const ose::maps::MaterialInfo by_name = ose::maps::material_info("brick");
+    const ose::maps::MaterialInfo by_path = ose::maps::material_info("assets/materials/brick.jpg");
+    EXPECT_FLOAT_EQ(by_name.color.x, by_path.color.x);
+    EXPECT_FLOAT_EQ(by_name.color.y, by_path.color.y);
+    EXPECT_GT(ose::maps::combat_resistance("metal"), ose::maps::combat_resistance("wood"));
+    EXPECT_GT(ose::maps::combat_resistance("concrete"), ose::maps::combat_resistance("glass"));
+}
+
 TEST_F(MapPipelineTest, ValidatesRuntimeMapRequirements) {
     ose::maps::RuntimeMap map;
     EXPECT_EQ(ose::maps::validate_runtime_map(map).size(), 4u);
@@ -224,6 +270,49 @@ TEST_F(MapPipelineTest, ValidatesRuntimeMapRequirements) {
     site.box = {{0.0f, 0.0f, 0.0f}, {32.0f, 32.0f, 32.0f}};
     map.bombsites.push_back(site);
     EXPECT_TRUE(ose::maps::validate_runtime_map(map).empty());
+}
+
+TEST(AnimationStateMachine, ChoosesStatesAndCrossfades) {
+    ose::maps::AnimationStateMachine machine{0.1f};
+    ose::maps::AnimationContext context;
+    machine.update(context, 0.016f);
+    EXPECT_EQ(machine.state(), ose::maps::AnimationState::idle);
+    EXPECT_EQ(machine.blend(), 1.0f);
+
+    context.firing = true;
+    machine.update(context, 0.016f);
+    EXPECT_EQ(machine.state(), ose::maps::AnimationState::fire);
+    EXPECT_EQ(machine.previous_state(), ose::maps::AnimationState::idle);
+    EXPECT_LT(machine.blend(), 1.0f);
+    machine.update(context, 0.2f);
+    EXPECT_EQ(machine.blend(), 1.0f);
+
+    context.firing = false;
+    context.grounded = false;
+    context.vertical_speed = 100.0f;
+    machine.update(context, 0.016f);
+    EXPECT_EQ(machine.state(), ose::maps::AnimationState::jump);
+    context.vertical_speed = -100.0f;
+    machine.update(context, 0.016f);
+    EXPECT_EQ(machine.state(), ose::maps::AnimationState::fall);
+
+    context.grounded = true;
+    context.ducking = 1.0f;
+    context.horizontal_speed = 0.0f;
+    machine.update(context, 0.016f);
+    EXPECT_EQ(machine.state(), ose::maps::AnimationState::crouch_idle);
+    context.horizontal_speed = 50.0f;
+    machine.update(context, 0.016f);
+    EXPECT_EQ(machine.state(), ose::maps::AnimationState::crouch_walk);
+
+    context.ducking = 0.0f;
+    context.horizontal_speed = 200.0f;
+    machine.update(context, 0.016f);
+    EXPECT_EQ(machine.state(), ose::maps::AnimationState::run);
+
+    context.dead = true;
+    machine.update(context, 0.016f);
+    EXPECT_EQ(machine.state(), ose::maps::AnimationState::death);
 }
 
 TEST(PlayerModel, BuildsBlockoutSkeletonAndAnimatedPalette) {

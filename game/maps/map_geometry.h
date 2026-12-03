@@ -39,6 +39,9 @@ struct MaterialInfo {
 };
 
 [[nodiscard]] MaterialInfo material_info(std::string_view name);
+// Bullet resistance used by the authoritative combat wall set. Higher values
+// absorb more penetration energy per unit of thickness.
+[[nodiscard]] float combat_resistance(std::string_view name);
 [[nodiscard]] GeometryMesh build_map_geometry(const RuntimeMap& map);
 [[nodiscard]] std::vector<GeometryChunk> build_map_chunks(const RuntimeMap& map);
 

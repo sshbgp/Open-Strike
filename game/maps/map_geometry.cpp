@@ -224,7 +224,15 @@ void append_brush(GeometryMesh& mesh, const RuntimeMap& map, const MapBrush& bru
 } // namespace
 
 MaterialInfo material_info(std::string_view name) {
-    const std::string key = lower_copy(name);
+    std::string key = lower_copy(name);
+    const std::size_t slash = key.find_last_of("/\\");
+    if (slash != std::string::npos) {
+        key = key.substr(slash + 1);
+    }
+    const std::size_t dot = key.find_last_of('.');
+    if (dot != std::string::npos) {
+        key = key.substr(0, dot);
+    }
     if (key == "concrete" || key == "wall") {
         return {{0.56f, 0.57f, 0.58f}, 1.0f, 1};
     }
@@ -253,6 +261,27 @@ MaterialInfo material_info(std::string_view name) {
         return {{0.86f, 0.47f, 0.16f}, 1.0f, 9};
     }
     return {{0.52f, 0.53f, 0.55f}, 1.0f};
+}
+
+float combat_resistance(std::string_view name) {
+    const std::string key = lower_copy(name);
+    if (key == "metal" || key == "trim") {
+        return 2.5f;
+    }
+    if (key == "brick") {
+        return 1.4f;
+    }
+    if (key == "concrete" || key == "wall" || key == "floor" || key == "dev_grey" ||
+        key == "dev_orange") {
+        return 1.2f;
+    }
+    if (key == "wood" || key == "crate") {
+        return 0.65f;
+    }
+    if (key == "glass") {
+        return 0.15f;
+    }
+    return 1.0f;
 }
 
 void append_prop(GeometryMesh& mesh, const RuntimeMap& map, const MapProp& prop,

@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 
@@ -224,6 +225,12 @@ TEST(WrenchDocument, CompileValidatesAndIsDeterministic) {
     EXPECT_EQ(first.stats.brushes, 1u);
     EXPECT_EQ(first.stats.spawns, 2u);
     EXPECT_FALSE(first.document.empty());
+}
+
+TEST(WrenchAssets, DefaultRootsIncludePrefabsAndImportedContent) {
+    const std::vector<std::string> roots = AssetDatabase::default_roots();
+    EXPECT_NE(std::find(roots.begin(), roots.end(), "assets/prefabs"), roots.end());
+    EXPECT_NE(std::find(roots.begin(), roots.end(), "assets/imported"), roots.end());
 }
 
 TEST(WrenchAssets, ClassifiesEditorCategories) {

@@ -13,6 +13,7 @@
 #include "engine/renderer/vulkan_renderer.h"
 #include "engine/weapons/combat.h"
 #include "engine/weapons/weapon.h"
+#include "game/maps/animation_state_machine.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/player_model.h"
 #include "game/maps/skinned_gltf.h"
@@ -33,6 +34,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 
 namespace {
 
@@ -340,7 +342,7 @@ int main(int argc, char** argv) {
     int mouse_dpi = 800;
     DisplayMode initial_display_mode = DisplayMode::fullscreen_windowed;
     std::string connect_address;
-    std::string map_path = "assets/maps/os_blockout.wmap";
+    std::string map_path = "assets/maps/os_foundry.wmap";
     bool force_buy_menu = false;
     bool start_console = false;
     MovementProfile movement_profile = MovementProfile::csgo_inspired;
@@ -548,6 +550,12 @@ int main(int argc, char** argv) {
     int reload_clip = find_clip(viewmodel_asset, "reload");
     int viewmodel_clip = idle_clip;
     int viewmodel_previous_clip = idle_clip;
+    maps::AnimationStateMachine viewmodel_anim;
+    struct RemoteAnimation {
+        maps::AnimationStateMachine machine;
+        float run_weight = 0.0f;
+    };
+    std::unordered_map<uint32_t, RemoteAnimation> remote_anims;
     double viewmodel_clip_start = now_seconds();
     double viewmodel_previous_start = viewmodel_clip_start;
     double viewmodel_blend_start = -1.0;
@@ -1078,13 +1086,39 @@ int main(int argc, char** argv) {
         }
 
         if (has_skinned_viewmodel) {
+            maps::AnimationContext animation_context;
+            animation_context.horizontal_speed = length_2d(state.velocity);
+            animation_context.vertical_speed = state.velocity.z;
+            animation_context.ducking = state.ducking;
+            animation_context.grounded = state.grounded;
+            animation_context.firing = now < viewmodel_fire_until;
+            animation_context.reloading =
+                weapon_state.reloading || (network && network->reloading());
+            viewmodel_anim.update(animation_context, static_cast<float>(frame_time));
             int wanted = idle_clip;
-            if (weapon_state.reloading || (network && network->reloading())) {
-                wanted = reload_clip;
-            } else if (now < viewmodel_fire_until) {
+            switch (viewmodel_anim.state()) {
+            case maps::AnimationState::fire:
                 wanted = fire_clip;
-            } else if (length_2d(state.velocity) > 20.0f) {
+                break;
+            case maps::AnimationState::reload:
+                wanted = reload_clip;
+                break;
+            case maps::AnimationState::walk:
+            case maps::AnimationState::run:
+            case maps::AnimationState::crouch_walk:
                 wanted = walk_clip;
+                break;
+            case maps::AnimationState::idle:
+            case maps::AnimationState::crouch_idle:
+            case maps::AnimationState::jump:
+            case maps::AnimationState::fall:
+            case maps::AnimationState::land:
+            case maps::AnimationState::switching:
+            case maps::AnimationState::inspect:
+            case maps::AnimationState::death:
+            case maps::AnimationState::hit:
+                wanted = idle_clip;
+                break;
             }
             if (wanted < 0) {
                 wanted = idle_clip;
@@ -1265,8 +1299,20 @@ int main(int argc, char** argv) {
                 const Vec3 tint = player.team == 1   ? Vec3{0.95f, 0.55f, 0.15f}
                                   : player.team == 2 ? Vec3{0.20f, 0.55f, 1.0f}
                                                      : Vec3{0.7f, 0.7f, 0.7f};
-                const float speed = length_2d(interpolated.velocity);
-                const float run_weight = std::clamp((speed - 35.0f) / 160.0f, 0.0f, 1.0f);
+                RemoteAnimation& animation = remote_anims[player.player_id];
+                maps::AnimationContext animation_context;
+                animation_context.horizontal_speed = length_2d(interpolated.velocity);
+                animation_context.vertical_speed = interpolated.velocity.z;
+                animation_context.ducking = interpolated.ducking;
+                animation_context.grounded = interpolated.grounded;
+                animation.machine.update(animation_context, static_cast<float>(frame_time));
+                const bool wants_run =
+                    animation.machine.state() == maps::AnimationState::run ||
+                    animation.machine.state() == maps::AnimationState::crouch_walk;
+                const float target_run_weight = wants_run ? 1.0f : 0.0f;
+                animation.run_weight += (target_run_weight - animation.run_weight) *
+                                        std::min(1.0f, static_cast<float>(frame_time) * 12.0f);
+                const float run_weight = std::clamp(animation.run_weight, 0.0f, 1.0f);
                 const auto idle_palette = maps::sample_skin_palette(
                     remote_player_asset, remote_idle_clip, static_cast<float>(now));
                 const auto run_palette = maps::sample_skin_palette(

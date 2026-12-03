@@ -17,7 +17,8 @@ namespace {
 } // namespace
 
 std::vector<std::string> AssetDatabase::default_roots() {
-    return {"assets/models", "assets/props", "assets/materials", "assets/maps", "assets/weapons"};
+    return {"assets/models",  "assets/props",   "assets/materials", "assets/maps",
+            "assets/weapons", "assets/prefabs", "assets/imported"};
 }
 
 AssetKind AssetDatabase::classify(const std::filesystem::path& path) {

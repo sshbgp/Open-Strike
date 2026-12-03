@@ -1,0 +1,9 @@
+add_executable(openstrike_asset_validator
+    main.cpp
+)
+
+target_link_libraries(openstrike_asset_validator PRIVATE os_mapdoc os_core)
+target_compile_features(openstrike_asset_validator PRIVATE cxx_std_26)
+os_set_warnings(openstrike_asset_validator)
+
+os_copy_mingw_runtime(openstrike_asset_validator)

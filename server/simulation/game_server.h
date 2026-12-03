@@ -4,12 +4,14 @@
 #include "engine/networking/lag_compensation.h"
 #include "engine/networking/protocol.h"
 #include "engine/networking/udp_socket.h"
+#include "engine/weapons/combat.h"
 #include "engine/weapons/weapon.h"
 #include "game/rules/match.h"
 
 #include <cstdint>
 #include <deque>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -18,6 +20,21 @@ namespace ose::server {
 enum class WeaponSlot : uint8_t {
     pistol = 0,
     rifle = 1,
+};
+
+struct SpawnPoint {
+    Vec3 position{};
+    float yaw_degrees = 0.0f;
+};
+
+struct Bombsite {
+    Aabb box{};
+    std::string name;
+};
+
+struct BuyZone {
+    Aabb box{};
+    game::Team team = game::Team::none; // none means both teams
 };
 
 struct GameServerConfig {
@@ -32,6 +49,13 @@ struct GameServerConfig {
     Vec3 terrorist_spawn{-200.0f, 0.0f, 0.0f};
     Vec3 counter_terrorist_spawn{200.0f, 0.0f, 0.0f};
     Aabb bombsite{{-50.0f, -50.0f, 0.0f}, {50.0f, 50.0f, 72.0f}};
+
+    // Vector forms take precedence over the scalar compatibility fields above.
+    std::vector<SpawnPoint> terrorist_spawns;
+    std::vector<SpawnPoint> counter_terrorist_spawns;
+    std::vector<Bombsite> bombsites;
+    std::vector<BuyZone> buyzones;
+    std::vector<StaticMaterialBox> combat_walls;
 };
 
 struct ClientSession {
@@ -149,6 +173,8 @@ class GameServer {
 
     std::vector<ClientSession> sessions_;
     uint32_t next_player_id_ = 1;
+    std::size_t next_terrorist_spawn_ = 0;
+    std::size_t next_counter_terrorist_spawn_ = 0;
     uint32_t last_round_number_ = 0;
 
     uint32_t server_tick_ = 0;

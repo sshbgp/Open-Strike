@@ -1,9 +1,10 @@
 # Open-Strike maps
 
 Wrench `.wmap` files load directly in the client/server (`--map`). The default
-client map is `os_blockout.wmap`; `wrench_map.wmap` is the default Wrench document.
-Both use `dev_grey`/`dev_orange` development materials and include stairs plus rounded
-blockout props. `os_greybox_arena.wmap` is a larger original test arena.
+client map is `os_foundry.wmap`, an original two-site competitive blockout; the
+smaller `os_blockout.wmap` remains for fast tests. `wrench_map.wmap` is the default
+Wrench document. All maps use `dev_grey`/`dev_orange` development materials and
+original blockout props. `os_greybox_arena.wmap` is a larger test arena.
 
 TrenchBroom
 `.map` sources use `openstrike.fgd` and can be converted with

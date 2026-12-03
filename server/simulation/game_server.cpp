@@ -37,8 +37,42 @@ constexpr int kArmorPrice = 650;
            position.y <= box.max.y && position.z >= box.min.z && position.z <= box.max.z;
 }
 
-[[nodiscard]] Vec3 spawn_for(const GameServerConfig& config, game::Team team) {
-    return team == game::Team::terrorists ? config.terrorist_spawn : config.counter_terrorist_spawn;
+[[nodiscard]] SpawnPoint spawn_for(const GameServerConfig& config, game::Team team,
+                                   std::size_t index) {
+    const std::vector<SpawnPoint>& spawns =
+        team == game::Team::terrorists ? config.terrorist_spawns : config.counter_terrorist_spawns;
+    if (!spawns.empty()) {
+        return spawns[index % spawns.size()];
+    }
+    SpawnPoint fallback;
+    fallback.position =
+        team == game::Team::terrorists ? config.terrorist_spawn : config.counter_terrorist_spawn;
+    return fallback;
+}
+
+[[nodiscard]] bool is_on_bombsite(const GameServerConfig& config, const Vec3& position) {
+    if (config.bombsites.empty()) {
+        return is_inside(config.bombsite, position);
+    }
+    for (const Bombsite& site : config.bombsites) {
+        if (is_inside(site.box, position)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] bool is_in_buy_zone(const GameServerConfig& config, const Vec3& position,
+                                  game::Team team) {
+    if (config.buyzones.empty()) {
+        return true;
+    }
+    for (const BuyZone& zone : config.buyzones) {
+        if ((zone.team == game::Team::none || zone.team == team) && is_inside(zone.box, position)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -87,8 +121,13 @@ ClientSession* GameServer::find_or_create_session(const net::Endpoint& endpoint,
     created.endpoint = endpoint;
     created.last_seen = now;
     created.team = choose_team();
+    const std::size_t spawn_index = created.team == game::Team::terrorists
+                                        ? next_terrorist_spawn_++
+                                        : next_counter_terrorist_spawn_++;
+    const SpawnPoint spawn = spawn_for(config_, created.team, spawn_index);
     created.state.grounded = true;
-    created.state.position = spawn_for(config_, created.team);
+    created.state.position = spawn.position;
+    created.last_yaw_degrees = spawn.yaw_degrees;
     created.health = 100.0f;
     created.armor = 0.0f;
     created.alive = true;
@@ -350,6 +389,11 @@ void GameServer::handle_input_command(ClientSession& session, const net::InputCo
 }
 
 void GameServer::handle_buy(ClientSession& session, const net::BuyRequest& request) {
+    if (!is_in_buy_zone(config_, session.state.position, session.team)) {
+        ++session.actions_rejected;
+        return;
+    }
+
     int cost = -1;
     if (request.item == 0) {
         cost = kRiflePrice;
@@ -378,7 +422,7 @@ void GameServer::handle_plant(ClientSession& session, const net::PlantRequest& r
         ++session.actions_rejected;
         return;
     }
-    if (!is_inside(config_.bombsite, request.position)) {
+    if (!is_on_bombsite(config_, request.position)) {
         ++session.actions_rejected;
         return;
     }
@@ -467,6 +511,7 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
     rewind_tick = std::clamp(rewind_tick, min_tick, server_tick_);
 
     CombatWorld world;
+    world.walls = config_.combat_walls;
     for (const ClientSession& other : sessions_) {
         if (other.player_id == shooter.player_id || !other.alive) {
             continue;
@@ -531,9 +576,14 @@ void GameServer::respawn_session(ClientSession& session) {
     }
 
     session.team = match_player->team;
+    const std::size_t spawn_index = session.team == game::Team::terrorists
+                                        ? next_terrorist_spawn_++
+                                        : next_counter_terrorist_spawn_++;
+    const SpawnPoint spawn = spawn_for(config_, session.team, spawn_index);
     session.state = MovementState{};
-    session.state.position = spawn_for(config_, session.team);
+    session.state.position = spawn.position;
     session.state.grounded = true;
+    session.last_yaw_degrees = spawn.yaw_degrees;
     session.health = 100.0f;
     if (pistol_round || session.died_last_round) {
         session.armor = 0.0f;

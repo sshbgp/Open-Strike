@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <vector>
 
 namespace {
@@ -239,6 +240,102 @@ TEST(GameServer, ServerShotAppliesDamageWithRewind) {
     ASSERT_NE(target_after, nullptr);
     EXPECT_LT(target_after->health, 100.0f);
     EXPECT_FALSE(target_after->alive);
+}
+
+TEST(GameServer, ShotStopsAtAuthoritativeMapWall) {
+    GameServerConfig config = test_config(2);
+    config.match_config.starting_money = 5000;
+    StaticMaterialBox wall;
+    wall.box = {{15.0f, -50.0f, 0.0f}, {120.0f, 50.0f, 72.0f}};
+    wall.resistance = 1.0f;
+    config.combat_walls.push_back(wall);
+    GameServer game{config, test_rules(), CollisionWorld{}};
+    const Endpoint a{"127.0.0.1", 9150};
+    const Endpoint b{"127.0.0.1", 9151};
+    (void)game.handle_packet(a, serialize_client_hello({}), 0.0);
+    (void)game.handle_packet(b, serialize_client_hello({}), 0.0);
+    game.tick(0.0);
+
+    BuyRequest buy{1, 0};
+    deliver(game, a, serialize_buy_request(buy), 0.0);
+    ASSERT_EQ(game.sessions().front().weapon_slot, WeaponSlot::rifle);
+
+    ShotRequest shot;
+    shot.sequence = 1;
+    shot.client_tick = 1;
+    shot.origin = {0.0f, 0.0f, 64.0f};
+    shot.direction = {1.0f, 0.0f, 0.0f};
+    deliver(game, a, serialize_shot_request(shot), 0.0);
+
+    const ClientSession* target = session_by_id(game, 2);
+    ASSERT_NE(target, nullptr);
+    EXPECT_FLOAT_EQ(target->health, 100.0f);
+    EXPECT_EQ(game.sessions().front().rifle_state.ammo_in_mag, 29);
+}
+
+TEST(GameServer, BuyRequiresConfiguredBuyZone) {
+    GameServerConfig config = test_config(1);
+    config.match_config.starting_money = 5000;
+    BuyZone zone;
+    zone.box = {{1000.0f, 1000.0f, 0.0f}, {1100.0f, 1100.0f, 72.0f}};
+    zone.team = game::Team::terrorists;
+    config.buyzones.push_back(zone);
+    GameServer game{config, test_rules(), CollisionWorld{}};
+    const Endpoint endpoint{"127.0.0.1", 9160};
+    (void)game.handle_packet(endpoint, serialize_client_hello({}), 0.0);
+
+    BuyRequest buy{1, 1}; // armor
+    deliver(game, endpoint, serialize_buy_request(buy), 0.0);
+
+    const ClientSession& session = game.sessions().front();
+    EXPECT_FLOAT_EQ(session.armor, 0.0f);
+    EXPECT_EQ(session.actions_rejected, 1u);
+    ASSERT_NE(game.match().find_player(1), nullptr);
+    EXPECT_EQ(game.match().find_player(1)->money, 5000);
+}
+
+TEST(GameServer, UsesAllSpawnsAndBombsites) {
+    GameServerConfig config = test_config(4);
+    config.bombsite = {{1000.0f, 1000.0f, 0.0f}, {1100.0f, 1100.0f, 72.0f}};
+    config.terrorist_spawns = {{{0.0f, 0.0f, 0.0f}, 0.0f}, {{64.0f, 0.0f, 0.0f}, 90.0f}};
+    config.counter_terrorist_spawns = {{{200.0f, 0.0f, 0.0f}, 180.0f},
+                                       {{264.0f, 0.0f, 0.0f}, 270.0f}};
+    Bombsite site_a;
+    site_a.box = {{1000.0f, 1000.0f, 0.0f}, {1100.0f, 1100.0f, 72.0f}};
+    site_a.name = "A";
+    Bombsite site_b;
+    site_b.box = {{-50.0f, -50.0f, 0.0f}, {50.0f, 50.0f, 72.0f}};
+    site_b.name = "B";
+    config.bombsites = {site_a, site_b};
+    GameServer game{config, test_rules(), CollisionWorld{}};
+    const std::array<Endpoint, 4> endpoints{
+        {{"127.0.0.1", 9170}, {"127.0.0.1", 9171}, {"127.0.0.1", 9172}, {"127.0.0.1", 9173}}};
+    for (const Endpoint& endpoint : endpoints) {
+        (void)game.handle_packet(endpoint, serialize_client_hello({}), 0.0);
+    }
+    game.tick(0.0);
+
+    const ClientSession& p1 = *session_by_id(game, 1);
+    const ClientSession& p2 = *session_by_id(game, 2);
+    const ClientSession& p3 = *session_by_id(game, 3);
+    const ClientSession& p4 = *session_by_id(game, 4);
+    EXPECT_FLOAT_EQ(p1.state.position.x, 0.0f);
+    EXPECT_FLOAT_EQ(p3.state.position.x, 64.0f);
+    EXPECT_FLOAT_EQ(p2.state.position.x, 200.0f);
+    EXPECT_FLOAT_EQ(p4.state.position.x, 264.0f);
+    EXPECT_FLOAT_EQ(p3.last_yaw_degrees, 90.0f);
+
+    PlantRequest plant;
+    plant.sequence = 1;
+    plant.position = {0.0f, 0.0f, 0.0f};
+    deliver(game, endpoints[0], serialize_plant_request(plant), 0.0);
+    EXPECT_TRUE(game.match().bomb().planted);
+
+    PlantRequest outside;
+    outside.sequence = 2;
+    outside.position = {500.0f, 500.0f, 0.0f};
+    deliver(game, endpoints[0], serialize_plant_request(outside), 0.0);
+    EXPECT_EQ(game.sessions().front().actions_rejected, 1u);
 }
 
 TEST(GameServer, RejectsSpoofedShotOrigin) {
