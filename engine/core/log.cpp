@@ -10,6 +10,7 @@ namespace {
 
 std::mutex g_mutex;
 Level g_min_level = Level::info;
+Sink g_sink;
 
 [[nodiscard]] const char* level_tag(Level level) {
     switch (level) {
@@ -39,10 +40,19 @@ Level min_level() {
     return g_min_level;
 }
 
-void write(Level level, std::string_view message) {
+void set_sink(Sink sink) {
     std::lock_guard lock(g_mutex);
-    if (static_cast<int>(level) < static_cast<int>(g_min_level)) {
-        return;
+    g_sink = std::move(sink);
+}
+
+void write(Level level, std::string_view message) {
+    Sink sink;
+    {
+        std::lock_guard lock(g_mutex);
+        if (static_cast<int>(level) < static_cast<int>(g_min_level)) {
+            return;
+        }
+        sink = g_sink;
     }
 
     const auto now = std::chrono::system_clock::now();
@@ -64,6 +74,10 @@ void write(Level level, std::string_view message) {
     std::fprintf(stderr, "[%s] [%s] %.*s\n", stamp.data(), level_tag(level),
                  static_cast<int>(message.size()), message.data());
     std::fflush(stderr);
+
+    if (sink) {
+        sink(level, message);
+    }
 }
 
 } // namespace ose::log

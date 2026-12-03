@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ose {
@@ -59,13 +60,17 @@ class Platform {
     void destroy_vulkan_surface(void* instance, uint64_t surface) const;
 
     void get_window_size(int& width, int& height) const;
-    [[nodiscard]] bool set_display_mode(DisplayMode mode, int width, int height,
+    [[nodiscard]] bool set_display_mode(DisplayMode mode, int width, int height, int refresh_hz,
                                         std::string& error);
     [[nodiscard]] DisplayMode display_mode() const;
     [[nodiscard]] std::vector<DisplayResolution> available_resolutions() const;
     void set_binding(InputAction action, int scancode);
+    void unbind(int scancode);
     [[nodiscard]] int binding(InputAction action) const;
     [[nodiscard]] std::string scancode_name(int scancode) const;
+    [[nodiscard]] std::string scancode_display_name(int scancode) const;
+    [[nodiscard]] int scancode_from_name(std::string_view name) const;
+    void clear_bindings();
     void reset_bindings();
     void set_relative_mouse(bool enabled);
     void set_text_input(bool enabled);

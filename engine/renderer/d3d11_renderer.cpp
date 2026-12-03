@@ -1,6 +1,8 @@
 #if defined(OS_RENDERER_D3D11)
 #include "engine/renderer/renderer.h"
 
+#include "engine/renderer/ui_font.h"
+
 #include "d3d11_shaders_generated.h"
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -285,6 +287,7 @@ struct Renderer::Impl {
     bool scene_visible = true;
     bool viewmodel_visible = true;
     int msaa_request = 4;
+    bool vsync = false;
     uint32_t sample_count = 1;
     uint32_t shadow_quality = 3;
     uint32_t shadow_size = 4096;
@@ -773,6 +776,7 @@ struct Renderer::Impl {
             io.IniFilename = nullptr;
             io.LogFilename = nullptr;
             ImGui::StyleColorsDark();
+            add_default_ui_font(io);
             imgui_context_created = true;
         }
         auto* window = static_cast<SDL_Window*>(platform->native_window());
@@ -1105,7 +1109,7 @@ struct Renderer::Impl {
             ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
             imgui_frame_active = false;
         }
-        swapchain->Present(0, 0);
+        swapchain->Present(vsync ? 1 : 0, 0);
     }
 
     bool begin_ui_frame() {
@@ -1237,6 +1241,12 @@ void Renderer::set_msaa_samples(int samples) {
     std::string error;
     if (!impl_->create_render_targets(error)) {
         log::error("{}", error);
+    }
+}
+void Renderer::set_vsync(bool enabled) {
+    if (impl_ && impl_->vsync != enabled) {
+        impl_->vsync = enabled;
+        log::info("VSync {}", enabled ? "enabled" : "disabled");
     }
 }
 void Renderer::set_viewmodel(const RenderViewmodel& viewmodel) {

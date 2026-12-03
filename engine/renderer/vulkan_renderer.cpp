@@ -1,5 +1,7 @@
 #include "engine/renderer/renderer.h"
 
+#include "engine/renderer/ui_font.h"
+
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
@@ -137,7 +139,15 @@ choose_surface_format(const std::vector<VkSurfaceFormatKHR>& formats) {
     return formats.front();
 }
 
-[[nodiscard]] VkPresentModeKHR choose_present_mode(const std::vector<VkPresentModeKHR>& modes) {
+[[nodiscard]] VkPresentModeKHR choose_present_mode(const std::vector<VkPresentModeKHR>& modes,
+                                                   bool vsync) {
+    if (vsync) {
+        for (const auto mode : modes) {
+            if (mode == VK_PRESENT_MODE_FIFO_KHR) {
+                return mode;
+            }
+        }
+    }
     for (const auto mode : modes) {
         if (mode == VK_PRESENT_MODE_MAILBOX_KHR) {
             return mode;
@@ -511,6 +521,7 @@ struct Renderer::Impl {
     VkSampleCountFlagBits msaa_samples = VK_SAMPLE_COUNT_1_BIT;
     int msaa_request = 4;
     bool msaa_selected = false;
+    bool vsync = false;
 
     struct WorldChunk {
         GpuMesh mesh;
@@ -1576,6 +1587,21 @@ struct Renderer::Impl {
         std::string error;
         if (!recreate_swapchain(error)) {
             log::error("MSAA change failed: {}", error);
+        }
+    }
+
+    void set_vsync(bool enabled) {
+        if (vsync == enabled) {
+            return;
+        }
+        vsync = enabled;
+        if (device == VK_NULL_HANDLE) {
+            return;
+        }
+        vkDeviceWaitIdle(device);
+        std::string error;
+        if (!recreate_swapchain(error)) {
+            log::error("VSync change failed: {}", error);
         }
     }
 
@@ -2831,6 +2857,7 @@ struct Renderer::Impl {
             io.IniFilename = nullptr;
             io.LogFilename = nullptr;
             ImGui::StyleColorsDark();
+            add_default_ui_font(io);
             imgui_context_created = true;
         }
 
@@ -2897,7 +2924,7 @@ struct Renderer::Impl {
         }
 
         const VkSurfaceFormatKHR format = choose_surface_format(support.formats);
-        const VkPresentModeKHR present_mode = choose_present_mode(support.present_modes);
+        const VkPresentModeKHR present_mode = choose_present_mode(support.present_modes, vsync);
         const VkExtent2D extent = choose_extent(support.capabilities, width, height);
 
         uint32_t image_count = support.capabilities.minImageCount + 1;
@@ -3665,6 +3692,11 @@ void Renderer::set_shadow_quality(int quality) {
 void Renderer::set_msaa_samples(int samples) {
     if (impl_) {
         impl_->set_msaa_samples(samples);
+    }
+}
+void Renderer::set_vsync(bool enabled) {
+    if (impl_) {
+        impl_->set_vsync(enabled);
     }
 }
 

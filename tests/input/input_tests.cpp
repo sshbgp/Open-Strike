@@ -87,3 +87,26 @@ TEST(MouseLook, SensitivityIsALinearCS2Multiplier) {
     EXPECT_NEAR(b.yaw_degrees, a.yaw_degrees * 2.0f, 1e-5f);
     EXPECT_NEAR(b.pitch_degrees, a.pitch_degrees * 2.0f, 1e-5f);
 }
+
+TEST(InputBindings, SourceStyleActionNamesRoundTrip) {
+    for (int i = 0; i < static_cast<int>(InputAction::count); ++i) {
+        const auto action = static_cast<InputAction>(i);
+        const char* config_name = input_action_config_name(action);
+        ASSERT_NE(config_name, nullptr);
+        ASSERT_NE(std::string_view{config_name}.size(), 0u);
+        const std::optional<InputAction> parsed = input_action_from_config_name(config_name);
+        ASSERT_TRUE(parsed.has_value());
+        EXPECT_EQ(*parsed, action);
+    }
+}
+
+TEST(InputBindings, AcceptsCanonicalAndAliasNames) {
+    EXPECT_EQ(input_action_from_config_name("+forward"), InputAction::forward);
+    EXPECT_EQ(input_action_from_config_name("moveleft"), InputAction::left);
+    EXPECT_EQ(input_action_from_config_name("+moveright"), InputAction::right);
+    EXPECT_EQ(input_action_from_config_name("+duck"), InputAction::crouch);
+    EXPECT_EQ(input_action_from_config_name("+speed"), InputAction::walk);
+    EXPECT_EQ(input_action_from_config_name("+attack"), InputAction::fire);
+    EXPECT_EQ(input_action_from_config_name("toggleconsole"), InputAction::console);
+    EXPECT_FALSE(input_action_from_config_name("+noclip").has_value());
+}

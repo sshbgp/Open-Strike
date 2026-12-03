@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -96,6 +97,17 @@ void apply_default_bindings(std::array<int, SDL_SCANCODE_COUNT>& bindings) {
 #endif
 }
 
+[[nodiscard]] std::string normalized_key_name(std::string_view name) {
+    std::string result;
+    for (unsigned char c : name) {
+        if (c == ' ' || c == '_' || c == '-') {
+            continue;
+        }
+        result.push_back(static_cast<char>(std::tolower(c)));
+    }
+    return result;
+}
+
 } // namespace
 
 struct Platform::Impl {
@@ -103,6 +115,7 @@ struct Platform::Impl {
     bool initialized = false;
     bool vulkan_loaded = false;
     bool relative_mouse = false;
+    bool text_input = false;
     bool quit = false;
     DisplayMode display_mode = DisplayMode::windowed;
     std::string keyboard_layout = "unknown";
@@ -172,7 +185,7 @@ bool Platform::create(const PlatformConfig& config, std::string& error) {
         return false;
     }
 
-    if (!set_display_mode(config.display_mode, config.width, config.height, error)) {
+    if (!set_display_mode(config.display_mode, config.width, config.height, 0, error)) {
         destroy();
         return false;
     }
@@ -375,7 +388,8 @@ void Platform::get_window_size(int& width, int& height) const {
     }
 }
 
-bool Platform::set_display_mode(DisplayMode mode, int width, int height, std::string& error) {
+bool Platform::set_display_mode(DisplayMode mode, int width, int height, int refresh_hz,
+                                std::string& error) {
     if (!impl_ || impl_->window == nullptr) {
         error = "cannot change display mode without a window";
         return false;
@@ -402,7 +416,8 @@ bool Platform::set_display_mode(DisplayMode mode, int width, int height, std::st
     } else {
         const SDL_DisplayID display = SDL_GetDisplayForWindow(impl_->window);
         SDL_DisplayMode closest{};
-        if (SDL_GetClosestFullscreenDisplayMode(display, width, height, 0.0f, false, &closest)) {
+        const float refresh = static_cast<float>(std::max(refresh_hz, 0));
+        if (SDL_GetClosestFullscreenDisplayMode(display, width, height, refresh, false, &closest)) {
             SDL_SetWindowFullscreenMode(impl_->window, &closest);
         } else {
             SDL_SetWindowFullscreenMode(impl_->window, nullptr);
@@ -510,6 +525,115 @@ std::string Platform::scancode_name(int scancode) const {
     return name != nullptr && name[0] != '\0' ? std::string{name} : "Unknown";
 }
 
+std::string Platform::scancode_display_name(int scancode) const {
+    if (scancode < 0 || scancode >= SDL_SCANCODE_COUNT) {
+        return "Unbound";
+    }
+    const SDL_Keycode key =
+        SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(scancode), SDL_KMOD_NONE, false);
+    const char* name = SDL_GetKeyName(key);
+    if (name == nullptr || name[0] == '\0') {
+        return scancode_name(scancode);
+    }
+    std::string result{name};
+    if (result.size() == 1) {
+        result[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(result[0])));
+    }
+    return result;
+}
+
+int Platform::scancode_from_name(std::string_view name) const {
+    if (name.empty()) {
+        return -1;
+    }
+    const std::string text{name};
+    const SDL_Scancode direct = SDL_GetScancodeFromName(text.c_str());
+    if (direct != SDL_SCANCODE_UNKNOWN) {
+        return static_cast<int>(direct);
+    }
+
+    const std::string key = normalized_key_name(name);
+    const auto alias = [&](std::string_view value, SDL_Scancode scancode) {
+        return key == value ? static_cast<int>(scancode) : -1;
+    };
+    if (const int scancode =
+            std::max({alias("grave", SDL_SCANCODE_GRAVE), alias("backtick", SDL_SCANCODE_GRAVE),
+                      alias("tilde", SDL_SCANCODE_GRAVE)});
+        scancode >= 0) {
+        return scancode;
+    }
+    if (const int scancode =
+            std::max({alias("escape", SDL_SCANCODE_ESCAPE), alias("esc", SDL_SCANCODE_ESCAPE)});
+        scancode >= 0) {
+        return scancode;
+    }
+    if (const int scancode = alias("space", SDL_SCANCODE_SPACE); scancode >= 0) {
+        return scancode;
+    }
+    if (const int scancode = alias("tab", SDL_SCANCODE_TAB); scancode >= 0) {
+        return scancode;
+    }
+    if (const int scancode =
+            std::max({alias("leftshift", SDL_SCANCODE_LSHIFT), alias("lshift", SDL_SCANCODE_LSHIFT),
+                      alias("shift", SDL_SCANCODE_LSHIFT)});
+        scancode >= 0) {
+        return scancode;
+    }
+    if (const int scancode = std::max(
+            {alias("rightshift", SDL_SCANCODE_RSHIFT), alias("rshift", SDL_SCANCODE_RSHIFT)});
+        scancode >= 0) {
+        return scancode;
+    }
+    if (const int scancode =
+            std::max({alias("leftctrl", SDL_SCANCODE_LCTRL), alias("lctrl", SDL_SCANCODE_LCTRL),
+                      alias("leftcontrol", SDL_SCANCODE_LCTRL), alias("ctrl", SDL_SCANCODE_LCTRL),
+                      alias("control", SDL_SCANCODE_LCTRL)});
+        scancode >= 0) {
+        return scancode;
+    }
+    if (const int scancode =
+            std::max({alias("rightctrl", SDL_SCANCODE_RCTRL), alias("rctrl", SDL_SCANCODE_RCTRL)});
+        scancode >= 0) {
+        return scancode;
+    }
+    if (const int scancode =
+            std::max({alias("leftalt", SDL_SCANCODE_LALT), alias("lalt", SDL_SCANCODE_LALT),
+                      alias("alt", SDL_SCANCODE_LALT)});
+        scancode >= 0) {
+        return scancode;
+    }
+    if (const int scancode =
+            std::max({alias("rightalt", SDL_SCANCODE_RALT), alias("ralt", SDL_SCANCODE_RALT)});
+        scancode >= 0) {
+        return scancode;
+    }
+    if (const int scancode =
+            std::max({alias("enter", SDL_SCANCODE_RETURN), alias("return", SDL_SCANCODE_RETURN)});
+        scancode >= 0) {
+        return scancode;
+    }
+    if (const int scancode = alias("backspace", SDL_SCANCODE_BACKSPACE); scancode >= 0) {
+        return scancode;
+    }
+    if (const int scancode = alias("delete", SDL_SCANCODE_DELETE); scancode >= 0) {
+        return scancode;
+    }
+    return -1;
+}
+
+void Platform::unbind(int scancode) {
+    if (!impl_ || scancode < 0 || scancode >= SDL_SCANCODE_COUNT) {
+        return;
+    }
+    impl_->bindings[static_cast<std::size_t>(scancode)] = -1;
+}
+
+void Platform::clear_bindings() {
+    if (impl_) {
+        impl_->bindings.fill(-1);
+    }
+}
+
 void Platform::reset_bindings() {
     if (impl_) {
         apply_default_bindings(impl_->bindings);
@@ -517,7 +641,7 @@ void Platform::reset_bindings() {
 }
 
 void Platform::set_text_input(bool enabled) {
-    if (!impl_ || impl_->window == nullptr) {
+    if (!impl_ || impl_->window == nullptr || impl_->text_input == enabled) {
         return;
     }
     if (enabled) {
@@ -525,15 +649,27 @@ void Platform::set_text_input(bool enabled) {
     } else {
         SDL_StopTextInput(impl_->window);
     }
+    impl_->text_input = enabled;
 }
 
 void Platform::set_relative_mouse(bool enabled) {
     if (!impl_ || impl_->window == nullptr) {
         return;
     }
+    if (impl_->relative_mouse == enabled) {
+        if (!enabled) {
+            SDL_ShowCursor();
+        }
+        return;
+    }
     if (!SDL_SetWindowRelativeMouseMode(impl_->window, enabled)) {
         log::warn("SDL_SetWindowRelativeMouseMode failed: {}", SDL_GetError());
         return;
+    }
+    if (enabled) {
+        SDL_HideCursor();
+    } else {
+        SDL_ShowCursor();
     }
     impl_->relative_mouse = enabled;
 }

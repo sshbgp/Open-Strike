@@ -2,6 +2,9 @@
 
 #include "engine/core/math.h"
 
+#include <optional>
+#include <string_view>
+
 namespace ose {
 
 // Source 2/CS2 defaults: sensitivity is a multiplier over these factors.
@@ -29,6 +32,8 @@ enum class InputAction : int {
 };
 
 [[nodiscard]] const char* input_action_name(InputAction action);
+[[nodiscard]] const char* input_action_config_name(InputAction action);
+[[nodiscard]] std::optional<InputAction> input_action_from_config_name(std::string_view name);
 
 struct ButtonState {
     bool down = false;

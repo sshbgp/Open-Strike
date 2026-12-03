@@ -29,14 +29,16 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
-#include <fstream>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 
 namespace {
@@ -48,7 +50,18 @@ constexpr double kMaxFrameTime = 0.1;                            // seconds; cla
 constexpr double kTitleInterval = 0.25;                          // seconds
 
 ose::Platform* g_binding_platform = nullptr;
+ose::Console* g_binding_console = nullptr;
 int g_binding_action = -1;
+
+void save_bindings_now() {
+    if (g_binding_console == nullptr) {
+        return;
+    }
+    std::string error;
+    if (!g_binding_console->save_config(error)) {
+        ose::log::warn("Could not save key bindings: {}", error);
+    }
+}
 
 void forward_sdl_event(const void* event) {
     ImGui_ImplSDL3_ProcessEvent(static_cast<const SDL_Event*>(event));
@@ -58,6 +71,7 @@ void forward_sdl_event(const void* event) {
         if (sdl_event->key.scancode != SDL_SCANCODE_ESCAPE) {
             g_binding_platform->set_binding(static_cast<ose::InputAction>(g_binding_action),
                                             static_cast<int>(sdl_event->key.scancode));
+            save_bindings_now();
         }
         g_binding_action = -1;
     }
@@ -75,6 +89,17 @@ void forward_sdl_event(const void* event) {
     return endpoint;
 }
 
+[[nodiscard]] std::filesystem::path user_config_directory() {
+    if (char* preference = SDL_GetPrefPath("open-strike", "Open-Strike"); preference != nullptr) {
+        const std::filesystem::path directory{preference};
+        SDL_free(preference);
+        std::error_code error;
+        std::filesystem::create_directories(directory, error);
+        return directory;
+    }
+    return std::filesystem::current_path();
+}
+
 struct Tracer {
     Vec3 start{};
     Vec3 end{};
@@ -89,6 +114,16 @@ struct Particle {
     float life = 0.0f;
     float max_life = 0.35f;
     float size = 2.0f;
+};
+
+struct PracticeBot {
+    Vec3 position{};
+    Vec3 spawn{};
+    float yaw = 0.0f;
+    float health = 100.0f;
+    bool alive = true;
+    double respawn_at = 0.0;
+    float phase = 0.0f;
 };
 
 void append_effect_quad(RenderMesh& mesh, const Vec3& center, const Vec3& right, const Vec3& up,
@@ -181,6 +216,271 @@ struct ViewmodelBob {
     float vertical = 0.0f;
     float lateral = 0.0f;
 };
+
+[[nodiscard]] ImVec4 console_color(ConsoleColor color) {
+    switch (color) {
+    case ConsoleColor::info:
+        return {0.64f, 0.78f, 0.94f, 1.0f};
+    case ConsoleColor::success:
+        return {0.52f, 0.90f, 0.58f, 1.0f};
+    case ConsoleColor::warning:
+        return {0.98f, 0.78f, 0.30f, 1.0f};
+    case ConsoleColor::error:
+        return {0.98f, 0.38f, 0.35f, 1.0f};
+    case ConsoleColor::command:
+        return {0.55f, 0.78f, 1.0f, 1.0f};
+    case ConsoleColor::normal:
+        break;
+    }
+    return {0.92f, 0.94f, 0.96f, 1.0f};
+}
+
+void push_console_style() {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4{0.055f, 0.058f, 0.06f, 0.97f});
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.075f, 0.078f, 0.08f, 0.98f});
+    ImGui::PushStyleColor(ImGuiCol_TitleBg, ImVec4{0.16f, 0.165f, 0.17f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4{0.21f, 0.215f, 0.22f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.18f, 0.185f, 0.19f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{0.27f, 0.275f, 0.28f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.33f, 0.335f, 0.34f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4{0.24f, 0.245f, 0.25f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4{0.32f, 0.325f, 0.33f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4{0.38f, 0.385f, 0.39f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4{0.0f, 0.0f, 0.0f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4{0.10f, 0.105f, 0.11f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4{0.14f, 0.145f, 0.15f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{0.20f, 0.20f, 0.20f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4{0.08f, 0.085f, 0.09f, 0.80f});
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4{0.32f, 0.325f, 0.33f, 0.80f});
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4{0.42f, 0.425f, 0.43f, 0.90f});
+    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4{0.50f, 0.505f, 0.51f, 0.90f});
+    ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, ImVec4{0.35f, 0.355f, 0.36f, 0.80f});
+}
+
+void pop_console_style() {
+    ImGui::PopStyleColor(19);
+    ImGui::PopStyleVar(3);
+}
+
+const ImVec4 kCs2SelectedNavColor{0.51f, 0.847f, 1.0f, 1.0f};
+const ImVec4 kCs2MutedTextColor{0.62f, 0.66f, 0.70f, 1.0f};
+
+void draw_home_background(const ImVec2& size) {
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    draw->AddRectFilledMultiColor({0.0f, 0.0f}, size, IM_COL32(15, 18, 23, 255),
+                                  IM_COL32(11, 14, 19, 255), IM_COL32(4, 6, 9, 255),
+                                  IM_COL32(7, 9, 13, 255));
+    draw->AddCircleFilled({size.x * 0.52f, size.y * 0.58f}, size.y * 0.6f,
+                          IM_COL32(25, 70, 110, 16), 64);
+
+    constexpr float dot_spacing = 44.0f;
+    for (float y = 20.0f; y < size.y; y += dot_spacing) {
+        for (float x = 20.0f; x < size.x; x += dot_spacing) {
+            draw->AddCircleFilled({x, y}, 1.0f, IM_COL32(130, 190, 255, 14));
+        }
+    }
+
+    for (float x = -size.y; x < size.x; x += 128.0f) {
+        draw->AddLine({x, size.y}, {x + size.y, 0.0f}, IM_COL32(120, 170, 255, 9));
+    }
+
+    draw->AddRectFilled({0.0f, 0.0f}, {size.x, 64.0f}, IM_COL32(8, 11, 15, 238));
+    draw->AddLine({0.0f, 64.0f}, {size.x, 64.0f}, IM_COL32(255, 255, 255, 22));
+}
+bool home_mode_card(const char* title, const char* subtitle, bool selected, int index) {
+    static std::array<float, 8> hover_animation{};
+    const float width = ImGui::GetContentRegionAvail().x;
+    const ImVec2 position = ImGui::GetCursorScreenPos();
+    const bool clicked = ImGui::InvisibleButton(title, ImVec2{width, 56.0f});
+    const bool hovered = ImGui::IsItemHovered();
+    const float delta_time = std::min(ImGui::GetIO().DeltaTime, 0.05f);
+    float& hover = hover_animation[static_cast<std::size_t>(index) % hover_animation.size()];
+    hover += ((hovered ? 1.0f : 0.0f) - hover) * std::min(1.0f, delta_time * 14.0f);
+
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImU32 background =
+        selected ? IM_COL32(130, 216, 255, 28)
+                 : IM_COL32(255, 255, 255, static_cast<int>(std::round(hover * 10.0f)));
+    draw->AddRectFilled(position, {position.x + width, position.y + 56.0f}, background, 7.0f);
+    if (selected) {
+        draw->AddRectFilled({position.x, position.y + 10.0f},
+                            {position.x + 3.0f, position.y + 46.0f}, IM_COL32(130, 216, 255, 255),
+                            1.5f);
+    }
+    if (selected || hover > 0.01f) {
+        const int chevron_alpha = selected ? 255 : static_cast<int>(std::round(hover * 190.0f));
+        draw->AddText(ImGui::GetFont(), 18.0f, {position.x + width - 24.0f, position.y + 17.0f},
+                      IM_COL32(130, 216, 255, chevron_alpha), ">");
+    }
+
+    draw->AddText(ImGui::GetFont(), 17.0f, {position.x + 16.0f, position.y + 9.0f},
+                  selected ? IM_COL32(130, 216, 255, 255) : IM_COL32(235, 240, 245, 255), title);
+    draw->AddText(ImGui::GetFont(), 12.0f, {position.x + 16.0f, position.y + 32.0f},
+                  IM_COL32(145, 155, 165, 255), subtitle);
+    return clicked;
+}
+
+bool primary_button(const char* label, const ImVec2& size) {
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.51f, 0.847f, 1.0f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{0.63f, 0.90f, 1.0f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.40f, 0.75f, 0.92f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.02f, 0.05f, 0.08f, 1.0f});
+    const bool pressed = ImGui::Button(label, size);
+    ImGui::PopStyleColor(4);
+    return pressed;
+}
+
+void settings_icon(int kind, const ImVec2& center, float size, ImU32 color) {
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    switch (kind) {
+    case 0:
+        draw->AddRect({center.x - size * 0.48f, center.y - size * 0.34f},
+                      {center.x + size * 0.48f, center.y + size * 0.22f}, color, 2.0f, 0, 1.5f);
+        draw->AddLine({center.x, center.y + size * 0.22f}, {center.x, center.y + size * 0.40f},
+                      color, 1.5f);
+        draw->AddLine({center.x - size * 0.24f, center.y + size * 0.42f},
+                      {center.x + size * 0.24f, center.y + size * 0.42f}, color, 1.5f);
+        break;
+    case 1:
+        for (int i = 0; i < 3; ++i) {
+            const float y = center.y + (static_cast<float>(i) - 1.0f) * size * 0.28f;
+            draw->AddLine({center.x - size * 0.46f, y}, {center.x + size * 0.46f, y}, color, 1.2f);
+            const float x = center.x + (i == 0   ? -size * 0.18f
+                                        : i == 1 ? size * 0.22f
+                                                 : -size * 0.04f);
+            draw->AddCircleFilled({x, y}, size * 0.10f, color, 12);
+        }
+        break;
+    case 2:
+        draw->AddRectFilled({center.x - size * 0.46f, center.y - size * 0.12f},
+                            {center.x - size * 0.22f, center.y + size * 0.12f}, color, 1.0f);
+        draw->AddTriangleFilled({center.x - size * 0.22f, center.y - size * 0.12f},
+                                {center.x - size * 0.22f, center.y + size * 0.12f},
+                                {center.x + size * 0.08f, center.y + size * 0.34f}, color);
+        draw->AddTriangleFilled({center.x - size * 0.22f, center.y - size * 0.12f},
+                                {center.x - size * 0.22f, center.y + size * 0.12f},
+                                {center.x + size * 0.08f, center.y - size * 0.34f}, color);
+        draw->AddCircle({center.x + size * 0.18f, center.y}, size * 0.24f, color, 16, 1.4f);
+        break;
+    case 3:
+        draw->AddCircle({center.x, center.y}, size * 0.27f, color, 20, 1.4f);
+        draw->AddLine({center.x - size * 0.48f, center.y}, {center.x - size * 0.10f, center.y},
+                      color, 1.4f);
+        draw->AddLine({center.x + size * 0.10f, center.y}, {center.x + size * 0.48f, center.y},
+                      color, 1.4f);
+        draw->AddLine({center.x, center.y - size * 0.48f}, {center.x, center.y - size * 0.10f},
+                      color, 1.4f);
+        draw->AddLine({center.x, center.y + size * 0.10f}, {center.x, center.y + size * 0.48f},
+                      color, 1.4f);
+        break;
+    default:
+        draw->AddRect({center.x - size * 0.50f, center.y - size * 0.28f},
+                      {center.x + size * 0.50f, center.y + size * 0.28f}, color, 2.0f, 0, 1.4f);
+        for (int i = 0; i < 3; ++i) {
+            const float x = center.x - size * 0.30f + static_cast<float>(i) * size * 0.30f;
+            draw->AddLine({x, center.y - size * 0.06f}, {x + size * 0.12f, center.y - size * 0.06f},
+                          color, 1.2f);
+        }
+        draw->AddLine({center.x - size * 0.20f, center.y + size * 0.14f},
+                      {center.x + size * 0.20f, center.y + size * 0.14f}, color, 1.2f);
+        break;
+    }
+}
+
+bool settings_toggle(const char* id, bool value) {
+    const float width = 44.0f;
+    const float height = 24.0f;
+    const ImVec2 position = ImGui::GetCursorScreenPos();
+    const bool clicked = ImGui::InvisibleButton(id, ImVec2{width, height});
+    const bool hovered = ImGui::IsItemHovered();
+    const bool next = clicked ? !value : value;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImU32 background =
+        next ? IM_COL32(130, 216, 255, 255) : IM_COL32(255, 255, 255, hovered ? 58 : 38);
+    draw->AddRectFilled(position, {position.x + width, position.y + height}, background,
+                        height * 0.5f);
+    const float knob_x = position.x + (next ? width - height * 0.5f : height * 0.5f);
+    draw->AddCircleFilled({knob_x, position.y + height * 0.5f}, height * 0.5f - 3.0f,
+                          IM_COL32(255, 255, 255, 255), 20);
+    return next;
+}
+
+bool settings_category_button(int category, const char* label, bool selected) {
+    const float width = ImGui::GetContentRegionAvail().x;
+    const ImVec2 position = ImGui::GetCursorScreenPos();
+    const bool clicked = ImGui::InvisibleButton(label, ImVec2{width, 44.0f});
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    if (selected || hovered) {
+        draw->AddRectFilled(position, {position.x + width, position.y + 44.0f},
+                            selected ? IM_COL32(130, 216, 255, 24) : IM_COL32(255, 255, 255, 9),
+                            7.0f);
+    }
+    if (selected) {
+        draw->AddRectFilled({position.x, position.y + 8.0f},
+                            {position.x + 3.0f, position.y + 36.0f}, IM_COL32(130, 216, 255, 255),
+                            1.5f);
+    }
+    const ImU32 color = selected ? IM_COL32(130, 216, 255, 255) : IM_COL32(220, 226, 232, 255);
+    settings_icon(category, {position.x + 22.0f, position.y + 22.0f}, 18.0f, color);
+    draw->AddText(ImGui::GetFont(), 15.0f, {position.x + 44.0f, position.y + 13.0f}, color, label);
+    return clicked;
+}
+
+void draw_crosshair_preview(ImDrawList* draw, const ImVec2& center, float scale, int style,
+                            float length, float gap, float thickness, bool t_style, bool dot,
+                            bool outline, ImU32 color, ImU32 outline_color) {
+    const float size = std::clamp(length, 0.0f, 20.0f) * scale;
+    const float gap_px = std::max(0.0f, std::clamp(gap, -10.0f, 20.0f) * scale);
+    const float thickness_px = std::max(1.0f, std::clamp(thickness, 0.0f, 8.0f) * scale);
+    const auto line = [&](ImVec2 a, ImVec2 b, ImU32 line_color, float width) {
+        draw->AddLine(a, b, line_color, width);
+    };
+    const auto bar = [&](ImVec2 a, ImVec2 b) {
+        if (outline) {
+            line(a, b, outline_color, thickness_px + 2.0f * scale);
+        }
+        line(a, b, color, thickness_px);
+    };
+
+    if (style == 6) {
+        draw->AddCircleFilled(center, thickness_px * 1.1f, color);
+        return;
+    }
+    if (style == 8) {
+        const float half = gap_px + size;
+        if (outline) {
+            draw->AddRect({center.x - half, center.y - half}, {center.x + half, center.y + half},
+                          outline_color, 0.0f, 0, thickness_px + 2.0f * scale);
+        }
+        draw->AddRect({center.x - half, center.y - half}, {center.x + half, center.y + half}, color,
+                      0.0f, 0, thickness_px);
+        return;
+    }
+    if (style == 1 || style == 3) {
+        if (outline) {
+            draw->AddCircle(center, gap_px + size, outline_color, 64, thickness_px + 2.0f * scale);
+        }
+        draw->AddCircle(center, gap_px + size, color, 64, thickness_px);
+        if (dot) {
+            draw->AddCircleFilled(center, thickness_px * 1.1f, color);
+        }
+        return;
+    }
+
+    bar({center.x - gap_px - size, center.y}, {center.x - gap_px, center.y});
+    bar({center.x + gap_px, center.y}, {center.x + gap_px + size, center.y});
+    bar({center.x, center.y + gap_px}, {center.x, center.y + gap_px + size});
+    if (!t_style) {
+        bar({center.x, center.y - gap_px - size}, {center.x, center.y - gap_px});
+    }
+    if (dot) {
+        draw->AddCircleFilled(center, thickness_px * 1.1f, color);
+    }
+}
 
 [[nodiscard]] std::string lower_copy(std::string_view text) {
     std::string value{text};
@@ -344,6 +644,20 @@ to_render_skinned_model(const ose::maps::SkinnedModel& model) {
 int main(int argc, char** argv) {
     using namespace ose;
 
+    Console console;
+    g_binding_console = &console;
+    log::set_sink([&console](log::Level level, std::string_view message) {
+        ConsoleColor color = ConsoleColor::normal;
+        if (level == log::Level::warn) {
+            color = ConsoleColor::warning;
+        } else if (level == log::Level::error) {
+            color = ConsoleColor::error;
+        } else if (level == log::Level::trace || level == log::Level::debug) {
+            color = ConsoleColor::info;
+        }
+        console.print(std::string{message}, color);
+    });
+
     // Smoke-test mode: --frames N runs N render frames then exits. Used by the
     // automated build to verify window/input bring-up without manual interaction.
     int max_frames = 0;
@@ -359,6 +673,7 @@ int main(int argc, char** argv) {
     std::string map_path = "assets/maps/de_foundry.bsp";
     bool force_buy_menu = false;
     bool start_console = false;
+    bool explicit_map = false;
     MovementProfile movement_profile = MovementProfile::csgo_inspired;
     std::vector<std::string> startup_commands;
     for (int i = 1; i < argc; ++i) {
@@ -379,6 +694,7 @@ int main(int argc, char** argv) {
             initial_display_mode = DisplayMode::fullscreen_windowed;
         } else if (arg == "--map" && i + 1 < argc) {
             map_path = argv[++i];
+            explicit_map = true;
         } else if (arg == "--connect" && i + 1 < argc) {
             connect_address = argv[++i];
         } else if (arg == "--name" && i + 1 < argc) {
@@ -407,6 +723,17 @@ int main(int argc, char** argv) {
         }
     }
 
+    const bool quick_start = !connect_address.empty() || explicit_map || max_frames > 0;
+    bool main_menu_open = !quick_start;
+    int menu_page = 0;
+    int menu_page_last = 0;
+    float menu_page_alpha = 1.0f;
+    float menu_page_slide = 0.0f;
+    int settings_category = 0;
+    std::string settings_feedback;
+    char menu_address[128]{"127.0.0.1:27015"};
+    std::string menu_status;
+
     PlatformConfig config;
     config.title = "Open-Strike | Move WASD/ZQSD, Space jump, Ctrl crouch, "
                    "Mouse fire, R reload, E plant/defuse, B buy menu, 1/2 items, Esc settings";
@@ -424,6 +751,22 @@ int main(int argc, char** argv) {
     platform.set_event_callback(forward_sdl_event);
     g_binding_platform = &platform;
 
+    const std::filesystem::path config_directory = user_config_directory();
+    const std::filesystem::path config_path = config_directory / "openstrike.cfg";
+    const std::filesystem::path autoexec_path = config_directory / "autoexec.cfg";
+    std::filesystem::path load_config_path = config_path;
+    {
+        std::error_code config_error;
+        const std::filesystem::path legacy_path =
+            std::filesystem::current_path() / "openstrike.cfg";
+        if (!std::filesystem::exists(config_path, config_error) &&
+            std::filesystem::exists(legacy_path, config_error) && legacy_path != config_path) {
+            load_config_path = legacy_path;
+            log::info("Migrating config from {}", legacy_path.string());
+        }
+    }
+    log::info("User config: {} (autoexec: {})", config_path.string(), autoexec_path.string());
+
     Renderer renderer;
     std::string renderer_error;
     if (!renderer.init(platform, renderer_error)) {
@@ -431,6 +774,22 @@ int main(int argc, char** argv) {
         platform.destroy();
         return 1;
     }
+    ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;
+    ImGuiStyle& ui_style = ImGui::GetStyle();
+    ui_style.WindowPadding = {18.0f, 18.0f};
+    ui_style.FramePadding = {12.0f, 8.0f};
+    ui_style.CellPadding = {10.0f, 8.0f};
+    ui_style.ItemSpacing = {12.0f, 10.0f};
+    ui_style.ItemInnerSpacing = {8.0f, 6.0f};
+    ui_style.ScrollbarSize = 13.0f;
+    ui_style.GrabMinSize = 12.0f;
+    ui_style.WindowRounding = 10.0f;
+    ui_style.ChildRounding = 10.0f;
+    ui_style.FrameRounding = 8.0f;
+    ui_style.PopupRounding = 10.0f;
+    ui_style.ScrollbarRounding = 8.0f;
+    ui_style.GrabRounding = 6.0f;
+    ui_style.TabRounding = 6.0f;
     platform.set_relative_mouse(true);
     log::info("Mouse: sensitivity {:.2f}, m_yaw {:.3f}, m_pitch {:.3f}, raw relative input",
               mouse_sensitivity, mouse_yaw, mouse_pitch);
@@ -514,14 +873,16 @@ int main(int argc, char** argv) {
     uint32_t last_client_tick = 0;
     bool logged_welcome = false;
     bool buy_menu_open = force_buy_menu;
-    Console console;
     bool settings_open = false;
     bool console_open = start_console;
     bool console_focus = start_console;
     bool console_scroll_to_bottom = start_console;
+    bool console_window_placed = false;
     char console_input[512]{};
     std::vector<std::string> console_history;
     int console_history_index = -1;
+    std::string console_last_input;
+    int console_suggestion_index = -1;
     std::vector<Tracer> tracers;
     std::vector<Particle> particles;
     struct KillFeedDisplay {
@@ -536,6 +897,7 @@ int main(int argc, char** argv) {
     std::vector<DisplayResolution> resolutions = platform.available_resolutions();
     int settings_width = window_width;
     int settings_height = window_height;
+    int settings_refresh_hz = 0;
 
     Weapon weapon{make_default_rifle()};
     WeaponState weapon_state;
@@ -593,12 +955,90 @@ int main(int argc, char** argv) {
     CombatWorld combat_world;
     combat_world.targets.push_back(make_local_target());
     std::string last_shot_status = "ready";
+    bool practice_mode = false;
+    std::vector<PracticeBot> practice_bots;
+    int practice_bot_kills = 0;
+
+    const auto reset_local_player = [&]() {
+        state = MovementState{};
+        state.grounded = true;
+        if (has_map) {
+            const maps::MapSpawn* spawn = nullptr;
+            if (!runtime_map.terrorist_spawns.empty()) {
+                spawn = &runtime_map.terrorist_spawns.front();
+            } else if (!runtime_map.counter_terrorist_spawns.empty()) {
+                spawn = &runtime_map.counter_terrorist_spawns.front();
+            }
+            if (spawn != nullptr) {
+                state.position = spawn->position;
+                yaw_degrees = spawn->angle;
+            }
+        }
+        weapon.reset(weapon_state);
+    };
+    const auto spawn_practice_bots = [&]() {
+        practice_bots.clear();
+        practice_bot_kills = 0;
+        const float yaw_rad = yaw_degrees * (kPi / 180.0f);
+        const Vec3 forward{std::cos(yaw_rad), std::sin(yaw_rad), 0.0f};
+        const Vec3 right{forward.y, -forward.x, 0.0f};
+        for (int i = 0; i < 5; ++i) {
+            PracticeBot bot;
+            const float row = static_cast<float>(i / 5);
+            const float spread = (static_cast<float>(i % 5) - 2.0f) * 36.0f;
+            bot.position = state.position + forward * (110.0f + row * 45.0f) + right * spread;
+            bot.spawn = bot.position;
+            bot.phase = static_cast<float>(i) * 1.37f;
+            bot.yaw = yaw_degrees + 180.0f;
+            practice_bots.push_back(bot);
+        }
+    };
+    const auto start_local = [&](bool bots) {
+        if (network) {
+            network->close();
+            network.reset();
+        }
+        practice_mode = bots;
+        main_menu_open = false;
+        settings_open = false;
+        console_open = false;
+        buy_menu_open = false;
+        reset_local_player();
+        if (bots) {
+            spawn_practice_bots();
+        } else {
+            practice_bots.clear();
+        }
+    };
+    const auto start_network = [&](const std::string& address, std::string& error_out) {
+        if (network) {
+            network->close();
+            network.reset();
+        }
+        network = std::make_unique<net::NetworkClient>(rules, world, parse_endpoint(address),
+                                                       rules.fixed_dt);
+        network->set_player_name(player_name);
+        if (!network->open(error_out)) {
+            network.reset();
+            return false;
+        }
+        logged_welcome = false;
+        previous_alive.clear();
+        previous_names.clear();
+        kill_feed.clear();
+        practice_mode = false;
+        practice_bots.clear();
+        buy_menu_open = false;
+        main_menu_open = false;
+        return true;
+    };
 
     double accumulator = 0.0;
     double last_time = now_seconds();
     double title_timer = 0.0;
     int frames_since_title = 0;
     int title_ticks = 0;
+    float smoothed_fps = 0.0f;
     uint64_t sim_tick = 0;
     bool jump_pending = false;
     MovementStep debug_step;
@@ -607,9 +1047,10 @@ int main(int argc, char** argv) {
     log::info("Client started. Simulation rate: {:.0f} Hz.", 1.0 / rules.fixed_dt);
 
     bool running = true;
+    console.set_config_path(config_path.string());
     console.register_default_commands();
-    console.print("Open-Strike console. Type help, cvarlist or find <text>.");
-    console.print("Development mode: sv_cheats defaults to 1.");
+    console.print("Open-Strike console. Type help, cvarlist or find <text>.", ConsoleColor::info);
+    console.print("Development mode: sv_cheats defaults to 1.", ConsoleColor::info);
 
     console.register_cvar(
         "sensitivity", std::format("{:.2f}", mouse_sensitivity), "CS2 sensitivity multiplier",
@@ -669,8 +1110,12 @@ int main(int argc, char** argv) {
                           CvarFlags::archive);
     console.register_cvar("viewmodel_presetpos", "1", "Viewmodel preset (1 Desktop, 2 Classic)",
                           CvarFlags::archive);
-    console.register_cvar("fps_max", "0", "Frame limit (0 = uncapped)", CvarFlags::archive);
-    console.register_cvar("vsync", "0", "Vertical sync (stored setting)", CvarFlags::archive);
+    console.register_cvar("fps_max", "400", "Frame limit (0 = uncapped, max 1000)",
+                          CvarFlags::archive | CvarFlags::not_connected, {},
+                          CvarRange{true, 0.0f, true, 1000.0f});
+    console.register_cvar("fps_max_ui", "200", "Menu/UI frame limit (0 = uncapped, max 1000)",
+                          CvarFlags::archive, {}, CvarRange{true, 0.0f, true, 1000.0f});
+    console.register_cvar("vsync", "0", "Vertical sync", CvarFlags::archive);
     console.register_cvar("r_anti_aliasing", "1",
                           "0 none, 1 CMAA2, 2 2x MSAA, 3 4x MSAA, 4 8x MSAA", CvarFlags::archive);
     console.register_cvar("r_shadow_quality", "3", "0 low, 1 medium, 2 high, 3 ultra",
@@ -702,12 +1147,42 @@ int main(int argc, char** argv) {
     console.register_cvar("snd_musicvolume", "1.0", "Music volume", CvarFlags::archive);
     console.register_cvar("voice_modenable", "1", "Voice chat enabled", CvarFlags::archive);
     console.register_cvar("net_graph", "0", "Network graph (stored setting)", CvarFlags::archive);
-    console.register_cvar("cl_crosshairsize", "5", "Crosshair size", CvarFlags::archive);
-    console.register_cvar("cl_crosshaircolor", "1", "Crosshair colour", CvarFlags::archive);
-    console.register_cvar("cl_crosshairgap", "0", "Crosshair gap", CvarFlags::archive);
-    console.register_cvar("cl_crosshairthickness", "0.5", "Crosshair thickness",
+    console.register_cvar("cl_crosshairsize", "5", "Legacy CS:GO crosshair size",
+                          CvarFlags::hidden);
+    console.register_cvar("cl_crosshaircolor", "1", "Legacy CS:GO crosshair colour",
+                          CvarFlags::hidden);
+    console.register_cvar("cl_crosshairgap", "0", "Legacy CS:GO crosshair gap", CvarFlags::hidden);
+    console.register_cvar("cl_crosshairthickness", "0.5", "Legacy CS:GO crosshair thickness",
+                          CvarFlags::hidden);
+    console.register_cvar("cl_crosshair_length", "5", "CS2 crosshair length", CvarFlags::archive);
+    console.register_cvar("cl_crosshair_gap", "0", "CS2 crosshair gap", CvarFlags::archive);
+    console.register_cvar("cl_crosshair_thickness", "0.5", "CS2 crosshair thickness",
                           CvarFlags::archive);
-    console.register_cvar("cl_crosshairstyle", "2", "Crosshair style", CvarFlags::archive);
+    console.register_cvar("hud_scaling", "1.0", "HUD scale", CvarFlags::archive, {},
+                          CvarRange{true, 0.5f, true, 1.5f});
+    console.register_cvar("r_drawtracers_firstperson", "1", "Draw first-person tracers",
+                          CvarFlags::archive);
+    console.register_cvar("cl_crosshairstyle", "4", "Crosshair style", CvarFlags::archive);
+    console.register_cvar("cl_crosshair_t", "0", "T-style crosshair (hide top bar)",
+                          CvarFlags::archive);
+    console.register_cvar("cl_crosshairdot", "0", "Crosshair centre dot", CvarFlags::archive);
+    console.register_cvar("cl_crosshair_drawoutline", "1", "Crosshair outline", CvarFlags::archive);
+    console.register_cvar("cl_crosshaircolor_r", "80", "Crosshair red", CvarFlags::archive);
+    console.register_cvar("cl_crosshaircolor_g", "255", "Crosshair green", CvarFlags::archive);
+    console.register_cvar("cl_crosshaircolor_b", "120", "Crosshair blue", CvarFlags::archive);
+    console.register_cvar("cl_crosshaircolor_a", "230", "Crosshair alpha", CvarFlags::archive);
+    console.register_cvar("cl_crosshairoutline_r", "0", "Crosshair outline red",
+                          CvarFlags::archive);
+    console.register_cvar("cl_crosshairoutline_g", "0", "Crosshair outline green",
+                          CvarFlags::archive);
+    console.register_cvar("cl_crosshairoutline_b", "0", "Crosshair outline blue",
+                          CvarFlags::archive);
+    console.register_cvar("cl_crosshairoutline_a", "180", "Crosshair outline alpha",
+                          CvarFlags::archive);
+    console.register_cvar("safezonex", "1.0", "HUD horizontal safe zone", CvarFlags::archive, {},
+                          CvarRange{true, 0.5f, true, 1.0f});
+    console.register_cvar("safezoney", "1.0", "HUD vertical safe zone", CvarFlags::archive, {},
+                          CvarRange{true, 0.5f, true, 1.0f});
     console.register_cvar("cl_radar_scale", "1.0", "Radar scale", CvarFlags::archive);
     console.register_cvar("cl_radar_always_centered", "1", "Centre radar on player",
                           CvarFlags::archive);
@@ -741,6 +1216,32 @@ int main(int argc, char** argv) {
     add_cvar("mp_overtime_startmoney", "10000", "Overtime starting money");
     add_cvar("mp_winlimit", "0", "Win limit (0 = disabled)");
     add_cvar("mp_timelimit", "0", "Time limit in minutes (0 = disabled)");
+
+    const auto open_console = [&]() {
+        console_open = true;
+        console_focus = true;
+        console_scroll_to_bottom = true;
+        settings_open = false;
+        buy_menu_open = false;
+        platform.set_relative_mouse(false);
+    };
+    const auto close_console = [&]() {
+        console_open = false;
+        console_focus = false;
+        platform.set_relative_mouse(true);
+    };
+    console.register_command("showconsole", "Open the developer console",
+                             [&](Console&, const std::vector<std::string>&) { open_console(); });
+    console.register_command("hideconsole", "Close the developer console",
+                             [&](Console&, const std::vector<std::string>&) { close_console(); });
+    console.register_command("toggleconsole", "Toggle the developer console",
+                             [&](Console&, const std::vector<std::string>&) {
+                                 if (console_open) {
+                                     close_console();
+                                 } else {
+                                     open_console();
+                                 }
+                             });
 
     console.register_command("quit", "Exit the game",
                              [&](Console& c, const std::vector<std::string>&) {
@@ -825,45 +1326,117 @@ int main(int argc, char** argv) {
             settings_width = width;
             settings_height = height;
             std::string display_error;
-            if (!platform.set_display_mode(current_display_mode, width, height, display_error)) {
+            if (!platform.set_display_mode(current_display_mode, width, height, settings_refresh_hz,
+                                           display_error)) {
                 c.print("Display change failed: " + display_error);
             } else {
                 c.print(std::format("Display {}x{} mode {}", width, height, mode));
             }
         });
-    console.register_command("exec", "Execute commands from a file: exec <path>",
-                             [&](Console& c, const std::vector<std::string>& args) {
-                                 if (args.size() < 2) {
-                                     c.print("usage: exec <path>");
-                                     return;
-                                 }
-                                 std::ifstream file{args[1]};
-                                 if (!file) {
-                                     c.print("Cannot open " + args[1]);
-                                     return;
-                                 }
-                                 std::string line;
-                                 while (std::getline(file, line)) {
-                                     (void)c.execute(line);
-                                 }
-                             });
+    const auto list_bindings = [&platform](Console& c) {
+        for (int i = 0; i < static_cast<int>(InputAction::count); ++i) {
+            const auto action = static_cast<InputAction>(i);
+            const int scancode = platform.binding(action);
+            if (action == InputAction::fire && scancode < 0) {
+                c.print("+attack = Mouse1 (fixed)");
+                continue;
+            }
+            c.print(std::format("{} = {}", input_action_config_name(action),
+                                platform.scancode_display_name(scancode)));
+        }
+    };
     console.register_command(
         "key_listboundkeys", "List the active key bindings",
-        [&](Console& c, const std::vector<std::string>&) {
-            for (int i = 0; i < static_cast<int>(InputAction::count); ++i) {
-                const auto action = static_cast<InputAction>(i);
-                if (action == InputAction::fire) {
-                    c.print("Fire = Mouse1 (fixed)");
-                    continue;
-                }
-                c.print(std::format("{} = {}", input_action_name(action),
-                                    platform.scancode_name(platform.binding(action))));
+        [&](Console& c, const std::vector<std::string>&) { list_bindings(c); });
+    console.register_command(
+        "bind", "Bind a key to a Source-style action: bind <key> <action>",
+        [&](Console& c, const std::vector<std::string>& args) {
+            if (args.size() == 1) {
+                list_bindings(c);
+                return;
             }
+            if (args.size() == 2) {
+                const int scancode = platform.scancode_from_name(args[1]);
+                if (scancode < 0) {
+                    c.print("Unknown key: " + args[1]);
+                    return;
+                }
+                for (int i = 0; i < static_cast<int>(InputAction::count); ++i) {
+                    const auto action = static_cast<InputAction>(i);
+                    if (platform.binding(action) == scancode) {
+                        c.print(std::format("{} = {}", args[1], input_action_config_name(action)));
+                        return;
+                    }
+                }
+                c.print(args[1] + " = Unbound");
+                return;
+            }
+            const int scancode = platform.scancode_from_name(args[1]);
+            if (scancode < 0) {
+                c.print("Unknown key: " + args[1]);
+                return;
+            }
+            std::string command = args[2];
+            for (std::size_t i = 3; i < args.size(); ++i) {
+                command.push_back(' ');
+                command += args[i];
+            }
+            const std::optional<InputAction> action = input_action_from_config_name(command);
+            if (!action.has_value()) {
+                c.print("Unsupported bind action: " + command);
+                c.print("Try +forward, +back, +moveleft, +moveright, +jump, +duck, +speed, "
+                        "+attack, +reload, +use, +buy, +scoreboard or toggleconsole.");
+                return;
+            }
+            platform.set_binding(*action, scancode);
         });
-    console.register_command("bind", "Key rebinding lives in Settings > Mouse / Keyboard",
-                             [](Console& c, const std::vector<std::string>&) {
-                                 c.print("Use Esc > Mouse / Keyboard to rebind keys.");
+    console.register_command("unbind", "Unbind a key: unbind <key>",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 if (args.size() < 2) {
+                                     c.print("usage: unbind <key>");
+                                     return;
+                                 }
+                                 const int scancode = platform.scancode_from_name(args[1]);
+                                 if (scancode < 0) {
+                                     c.print("Unknown key: " + args[1]);
+                                     return;
+                                 }
+                                 platform.unbind(scancode);
                              });
+    console.register_command(
+        "unbindall", "Unbind every key",
+        [&](Console&, const std::vector<std::string>&) { platform.clear_bindings(); });
+    console.register_command(
+        "binddefaults", "Bind all keys to their default values",
+        [&](Console&, const std::vector<std::string>&) { platform.reset_bindings(); });
+    console.register_command(
+        "key_findbinding", "Find the key bound to an action",
+        [&](Console& c, const std::vector<std::string>& args) {
+            if (args.size() < 2) {
+                c.print("usage: key_findbinding <action>");
+                return;
+            }
+            const std::optional<InputAction> action = input_action_from_config_name(args[1]);
+            if (!action.has_value()) {
+                c.print("Unknown action: " + args[1]);
+                return;
+            }
+            c.print(std::format("{} = {}", input_action_config_name(*action),
+                                platform.scancode_display_name(platform.binding(*action))));
+        });
+    console.set_config_writer([&platform]() {
+        std::string text = "unbindall\n";
+        for (int i = 0; i < static_cast<int>(InputAction::count); ++i) {
+            const auto action = static_cast<InputAction>(i);
+            const int scancode = platform.binding(action);
+            if (scancode < 0) {
+                continue;
+            }
+            text += std::format("bind \"{}\" \"{}\"\n", platform.scancode_name(scancode),
+                                input_action_config_name(action));
+        }
+        return text;
+    });
 
     console.register_command("switchhands", "Toggle left/right viewmodel hand",
                              [&](Console& c, const std::vector<std::string>&) {
@@ -883,16 +1456,59 @@ int main(int argc, char** argv) {
                                  c.print("Right-handed viewmodel.");
                              });
 
+    std::string config_error;
+    if (!console.exec_file(load_config_path.string(), config_error, true) &&
+        !config_error.empty()) {
+        log::warn("Config load failed: {}", config_error);
+    }
+    std::string autoexec_error;
+    if (!console.exec_file(autoexec_path.string(), autoexec_error, true) &&
+        !autoexec_error.empty()) {
+        log::warn("Autoexec load failed: {}", autoexec_error);
+    }
+    const auto migrate_crosshair = [&](std::string_view legacy, std::string_view current,
+                                       std::string_view default_value) {
+        if (console.get_cvar(current) == default_value) {
+            const std::string legacy_value = console.get_cvar(legacy);
+            if (!legacy_value.empty() && legacy_value != default_value) {
+                (void)console.set_cvar(current, legacy_value, true);
+            }
+        }
+    };
+    migrate_crosshair("cl_crosshairsize", "cl_crosshair_length", "5");
+    migrate_crosshair("cl_crosshairgap", "cl_crosshair_gap", "0");
+    migrate_crosshair("cl_crosshairthickness", "cl_crosshair_thickness", "0.5");
     for (const std::string& command : startup_commands) {
-        console.print("] " + command);
+        console.print("] " + command, ConsoleColor::command);
         (void)console.execute(command);
     }
 
-    std::string config_error;
-    (void)console.exec_file("openstrike.cfg", config_error);
-
     int frame_count = 0;
+    double next_frame_time = now_seconds();
     while (running) {
+        const bool ui_frame = settings_open || console_open || main_menu_open;
+        const float fps_limit = ui_frame ? console.get_float("fps_max_ui", 200.0f)
+                                         : console.get_float("fps_max", 400.0f);
+        const double frame_start = now_seconds();
+        if (fps_limit > 0.0f) {
+            const double target = 1.0 / std::clamp(fps_limit, 1.0f, 1000.0f);
+            constexpr double kSpinSeconds = 0.00015;
+            const double sleep_until = next_frame_time - kSpinSeconds;
+            if (sleep_until > frame_start) {
+                SDL_DelayPrecise(
+                    static_cast<Uint64>((sleep_until - frame_start) * 1'000'000'000.0));
+            }
+            while (now_seconds() < next_frame_time) {
+                std::this_thread::yield();
+            }
+            next_frame_time += target;
+            const double after_sleep = now_seconds();
+            if (next_frame_time < after_sleep) {
+                next_frame_time = after_sleep;
+            }
+        } else {
+            next_frame_time = frame_start;
+        }
         InputFrame frame;
         if (!platform.poll(frame)) {
             break;
@@ -918,9 +1534,9 @@ int main(int argc, char** argv) {
             }
             console_focus = console_open;
         }
-        platform.set_relative_mouse(!(settings_open || console_open));
-        platform.set_text_input(console_open);
-        if (settings_open || console_open) {
+        platform.set_relative_mouse(!(settings_open || console_open || main_menu_open));
+        platform.set_text_input(console_open || main_menu_open);
+        if (settings_open || console_open || main_menu_open) {
             frame = InputFrame{};
         }
         const float yaw_start = yaw_degrees;
@@ -981,6 +1597,7 @@ int main(int argc, char** argv) {
 
         if (network) {
             network->receive(now);
+            console.set_connected(network->welcome_received());
             state = network->predicted_state();
             const auto players = network->latest_players();
             std::unordered_map<uint32_t, std::string> current_names;
@@ -1042,6 +1659,41 @@ int main(int argc, char** argv) {
             }
         }
 
+        if (!network && practice_mode && !main_menu_open) {
+            for (PracticeBot& bot : practice_bots) {
+                if (!bot.alive) {
+                    if (now >= bot.respawn_at) {
+                        bot.alive = true;
+                        bot.health = 100.0f;
+                        bot.position = bot.spawn;
+                    }
+                    continue;
+                }
+                bot.phase += static_cast<float>(frame_time) * 1.4f;
+                bot.position = bot.spawn + Vec3{std::sin(bot.phase) * 28.0f,
+                                                std::cos(bot.phase * 0.73f) * 18.0f, 0.0f};
+                bot.yaw = 180.0f + std::sin(bot.phase * 0.41f) * 25.0f;
+            }
+        }
+        combat_world.targets.clear();
+        if (!network && practice_mode) {
+            for (std::size_t i = 0; i < practice_bots.size(); ++i) {
+                const PracticeBot& bot = practice_bots[i];
+                if (!bot.alive) {
+                    continue;
+                }
+                CombatTarget target;
+                target.id = 1000u + static_cast<uint32_t>(i);
+                target.health = bot.health;
+                target.armor = 0.0f;
+                target.alive = true;
+                target.hitboxes = make_player_hitboxes(bot.position, 0.0f);
+                combat_world.targets.push_back(std::move(target));
+            }
+        } else {
+            combat_world.targets.push_back(make_local_target());
+        }
+
         // Weapon state, reload and hitscan firing.
         weapon.tick(weapon_state, now);
         if (frame.reload.pressed) {
@@ -1078,6 +1730,19 @@ int main(int argc, char** argv) {
                             std::format("{} {:.0f}", hit_group_name(hit.group), hit.damage);
                         log::debug("Hit {} with {} for {:.1f} (walls {})", hit.target_id,
                                    hit_group_name(hit.group), hit.damage, hit.walls_penetrated);
+                        if (hit.target_id >= 1000) {
+                            const std::size_t bot_index =
+                                static_cast<std::size_t>(hit.target_id - 1000);
+                            if (bot_index < practice_bots.size()) {
+                                PracticeBot& bot = practice_bots[bot_index];
+                                bot.health -= hit.damage;
+                                if (bot.health <= 0.0f) {
+                                    bot.alive = false;
+                                    bot.respawn_at = now + 2.5;
+                                    ++practice_bot_kills;
+                                }
+                            }
+                        }
                     } else {
                         last_shot_status = "miss";
                     }
@@ -1095,7 +1760,10 @@ int main(int argc, char** argv) {
                     }
                 }
                 effect_end = fire.origin + fire.direction * nearest;
-                tracers.push_back({fire.origin + fire.direction * 24.0f, effect_end, 0.10f, 0.10f});
+                if (console.get_bool("r_drawtracers_firstperson", true)) {
+                    tracers.push_back(
+                        {fire.origin + fire.direction * 24.0f, effect_end, 0.10f, 0.10f});
+                }
                 std::uint32_t spark_seed = static_cast<std::uint32_t>(sim_tick * 747796405u) ^
                                            static_cast<std::uint32_t>(tracers.size() * 2891336453u);
                 for (int i = 0; i < 8; ++i) {
@@ -1135,10 +1803,12 @@ int main(int argc, char** argv) {
         sun.shadow_strength = std::clamp(console.get_float("r_shadow_strength", 0.72f), 0.0f, 1.0f);
         sun.shadows_enabled =
             console.get_bool("r_shadows", true) && console.get_int("r_dynamic_shadows", 2) > 0;
+        renderer.set_scene_visible(!main_menu_open);
         renderer.set_sun(sun);
         renderer.set_shadow_quality(console.get_int("r_shadow_quality", 3));
         const int aa_mode = console.get_int("r_anti_aliasing", 2);
         renderer.set_msaa_samples(aa_mode == 0 ? 1 : (aa_mode == 1 ? 2 : (aa_mode == 2 ? 4 : 8)));
+        renderer.set_vsync(console.get_bool("vsync"));
         RenderViewmodel viewmodel_render;
         const bool left_handed =
             console.get_bool("cl_prefer_lefthanded") || !console.get_bool("cl_righthand", true);
@@ -1201,7 +1871,8 @@ int main(int argc, char** argv) {
         }
 
         renderer.set_viewmodel(viewmodel_render);
-        renderer.set_viewmodel_visible(console.get_bool("r_drawviewmodel", true));
+        renderer.set_viewmodel_visible(console.get_bool("r_drawviewmodel", true) &&
+                                       !main_menu_open);
         for (Tracer& tracer : tracers) {
             tracer.life -= static_cast<float>(frame_time);
         }
@@ -1315,6 +1986,20 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        if (!network && practice_mode && !main_menu_open) {
+            for (const PracticeBot& bot : practice_bots) {
+                if (!bot.alive) {
+                    continue;
+                }
+                RenderSkinnedPlayer render_player;
+                render_player.position = bot.position;
+                render_player.yaw_degrees = bot.yaw;
+                render_player.tint = {0.95f, 0.38f, 0.25f};
+                render_player.joints = maps::sample_skin_palette(
+                    remote_player_asset, remote_idle_clip, static_cast<float>(now));
+                remote_players.push_back(std::move(render_player));
+            }
+        }
         renderer.set_skinned_players(remote_players);
         renderer.set_effect_mesh(effect_mesh);
 
@@ -1378,507 +2063,1117 @@ int main(int argc, char** argv) {
                 hud.reloading = weapon_state.reloading;
             }
             hud.buy_menu_open = buy_menu_open;
-            if (!settings_open && !console_open) {
+            hud.safezone_x = console.get_float("safezonex", 1.0f);
+            hud.safezone_y = console.get_float("safezoney", 1.0f);
+            hud.hud_scale = console.get_float("hud_scaling", 1.0f);
+            hud.crosshair.style = console.get_int("cl_crosshairstyle", 2);
+            hud.crosshair.size = console.get_float("cl_crosshair_length", 5.0f);
+            hud.crosshair.gap = console.get_float("cl_crosshair_gap", 0.0f);
+            hud.crosshair.thickness = console.get_float("cl_crosshair_thickness", 0.5f);
+            hud.crosshair.t_style = console.get_bool("cl_crosshair_t");
+            hud.crosshair.dot = console.get_bool("cl_crosshairdot");
+            hud.crosshair.outline = console.get_bool("cl_crosshair_drawoutline", true);
+            hud.crosshair.red = static_cast<uint8_t>(
+                std::clamp(console.get_int("cl_crosshaircolor_r", 80), 0, 255));
+            hud.crosshair.green = static_cast<uint8_t>(
+                std::clamp(console.get_int("cl_crosshaircolor_g", 255), 0, 255));
+            hud.crosshair.blue = static_cast<uint8_t>(
+                std::clamp(console.get_int("cl_crosshaircolor_b", 120), 0, 255));
+            hud.crosshair.alpha = static_cast<uint8_t>(
+                std::clamp(console.get_int("cl_crosshaircolor_a", 230), 0, 255));
+            hud.crosshair.outline_red = static_cast<uint8_t>(
+                std::clamp(console.get_int("cl_crosshairoutline_r", 0), 0, 255));
+            hud.crosshair.outline_green = static_cast<uint8_t>(
+                std::clamp(console.get_int("cl_crosshairoutline_g", 0), 0, 255));
+            hud.crosshair.outline_blue = static_cast<uint8_t>(
+                std::clamp(console.get_int("cl_crosshairoutline_b", 0), 0, 255));
+            hud.crosshair.outline_alpha = static_cast<uint8_t>(
+                std::clamp(console.get_int("cl_crosshairoutline_a", 180), 0, 255));
+            hud.crosshair.dynamic_spread =
+                weapon_state.current_spread * 4.0f +
+                (state.grounded ? 0.0f : std::min(length_2d(state.velocity) * 0.03f, 12.0f));
+            if (!settings_open && !console_open && !main_menu_open) {
                 ui::draw_hud(hud);
-                const int style = console.get_int("cl_crosshairstyle", 2);
-                if (style != 0) {
-                    const ImVec2 display_size = ImGui::GetIO().DisplaySize;
-                    const ImVec2 center{display_size.x * 0.5f, display_size.y * 0.5f};
-                    const float ui_scale = display_size.y / 1080.0f;
-                    const float size =
-                        std::clamp(console.get_float("cl_crosshairsize", 5.0f), 1.0f, 20.0f) *
-                        ui_scale;
-                    const float gap =
-                        std::clamp(console.get_float("cl_crosshairgap", 0.0f), -10.0f, 20.0f) *
-                        ui_scale;
-                    const float thickness =
-                        std::max(1.0f, console.get_float("cl_crosshairthickness", 0.5f) * ui_scale);
-                    ImU32 color = IM_COL32(80, 255, 120, 230);
-                    switch (console.get_int("cl_crosshaircolor", 1)) {
-                    case 0:
-                        color = IM_COL32(255, 70, 70, 230);
-                        break;
-                    case 2:
-                        color = IM_COL32(255, 220, 60, 230);
-                        break;
-                    case 3:
-                        color = IM_COL32(80, 150, 255, 230);
-                        break;
-                    case 4:
-                        color = IM_COL32(80, 230, 230, 230);
-                        break;
-                    case 5:
-                        color = IM_COL32(255, 90, 220, 230);
-                        break;
-                    default:
-                        break;
-                    }
-                    ImDrawList* crosshair = ImGui::GetForegroundDrawList();
-                    crosshair->AddLine({center.x - gap - size, center.y},
-                                       {center.x - gap, center.y}, color, thickness);
-                    crosshair->AddLine({center.x + gap, center.y},
-                                       {center.x + gap + size, center.y}, color, thickness);
-                    crosshair->AddLine({center.x, center.y - gap - size},
-                                       {center.x, center.y - gap}, color, thickness);
-                    crosshair->AddLine({center.x, center.y + gap},
-                                       {center.x, center.y + gap + size}, color, thickness);
+            }
+
+            if (main_menu_open) {
+                const ImVec2 display_size = ImGui::GetIO().DisplaySize;
+                constexpr float outer = 16.0f;
+                constexpr float gap = 16.0f;
+                constexpr float body_top = 80.0f;
+                const float left_width = std::clamp(display_size.x * 0.27f, 300.0f, 460.0f);
+                const float right_width = std::clamp(display_size.x * 0.25f, 280.0f, 420.0f);
+                const float left_x = outer;
+                const float center_x = left_x + left_width + gap;
+                const float right_x = display_size.x - outer - right_width;
+                const float center_width = settings_open
+                                               ? std::max(0.0f, display_size.x - outer - center_x)
+                                               : std::max(0.0f, right_x - gap - center_x);
+                const float body_height = std::max(0.0f, display_size.y - body_top - outer);
+                const float delta_time = std::min(ImGui::GetIO().DeltaTime, 0.05f);
+                if (menu_page_last != menu_page) {
+                    menu_page_last = menu_page;
+                    menu_page_alpha = 0.0f;
+                    menu_page_slide = 18.0f;
                 }
+                menu_page_alpha = std::min(1.0f, menu_page_alpha + delta_time * 8.0f);
+                menu_page_slide *= std::exp(-delta_time * 20.0f);
+
+                draw_home_background(display_size);
+                ImGui::SetNextWindowSize(display_size, ImGuiCond_Always);
+                ImGui::SetNextWindowPos({0.0f, 0.0f}, ImGuiCond_Always);
+                push_console_style();
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.035f, 0.043f, 0.055f, 0.82f});
+                ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{1.0f, 1.0f, 1.0f, 0.07f});
+                ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4{0.08f, 0.095f, 0.115f, 0.90f});
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.12f, 0.145f, 0.175f, 1.0f});
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{0.18f, 0.215f, 0.255f, 1.0f});
+                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.24f, 0.29f, 0.34f, 1.0f});
+                ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4{1.0f, 1.0f, 1.0f, 0.08f});
+                ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImVec4{0.55f, 0.60f, 0.66f, 1.0f});
+                ImGui::Begin("##home", nullptr,
+                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                 ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBackground);
+
+                ImGui::SetCursorPos({16.0f, 16.0f});
+                ImGui::SetWindowFontScale(1.55f);
+                ImGui::TextUnformatted("OPEN-STRIKE");
+                ImGui::SameLine(0.0f, 10.0f);
+                ImGui::SetWindowFontScale(0.85f);
+                ImGui::TextDisabled("ALPHA");
+                ImGui::SetWindowFontScale(1.0f);
+                ImGui::SetCursorPos({230.0f, 15.0f});
+                ImGui::SetWindowFontScale(1.35f);
+                const auto nav_button = [&](const char* label, bool selected, int page) {
+                    const float width = ImGui::CalcTextSize(label).x + 12.0f;
+                    ImGui::PushStyleColor(ImGuiCol_Text, selected
+                                                             ? kCs2SelectedNavColor
+                                                             : ImVec4{0.92f, 0.94f, 0.96f, 1.0f});
+                    if (ImGui::Selectable(label, false, 0, ImVec2{width, 34.0f})) {
+                        menu_page = page;
+                        menu_status.clear();
+                        settings_open = false;
+                    }
+                    ImGui::PopStyleColor();
+                    if (selected) {
+                        const ImVec2 item_min = ImGui::GetItemRectMin();
+                        const ImVec2 item_max = ImGui::GetItemRectMax();
+                        ImGui::GetWindowDrawList()->AddRectFilled(
+                            {item_min.x, item_max.y - 2.0f}, {item_max.x, item_max.y},
+                            IM_COL32(130, 216, 255, 255), 1.0f);
+                    }
+                };
+                ImGui::PushStyleColor(ImGuiCol_Header, ImVec4{0.0f, 0.0f, 0.0f, 0.0f});
+                ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4{1.0f, 1.0f, 1.0f, 0.04f});
+                ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4{0.51f, 0.847f, 1.0f, 0.10f});
+                nav_button("PLAY", menu_page != 4, 0);
+                ImGui::SameLine(0.0f, 18.0f);
+                nav_button("PRACTICE", menu_page == 4, 4);
+                ImGui::SameLine(0.0f, 18.0f);
+                const bool settings_selected = settings_open;
+                ImGui::PushStyleColor(ImGuiCol_Text, settings_selected ? kCs2SelectedNavColor
+                                                                       : kCs2MutedTextColor);
+                if (ImGui::Selectable("SETTINGS", false, 0,
+                                      ImVec2{ImGui::CalcTextSize("SETTINGS").x + 12.0f, 34.0f})) {
+                    settings_open = !settings_open;
+                }
+                ImGui::PopStyleColor();
+                if (settings_selected) {
+                    const ImVec2 item_min = ImGui::GetItemRectMin();
+                    const ImVec2 item_max = ImGui::GetItemRectMax();
+                    ImGui::GetWindowDrawList()->AddRectFilled({item_min.x, item_max.y - 2.0f},
+                                                              {item_max.x, item_max.y},
+                                                              IM_COL32(130, 216, 255, 255), 1.0f);
+                }
+                ImGui::SetWindowFontScale(1.0f);
+
+                const float status_x = std::max(560.0f, display_size.x - 90.0f);
+                ImGui::SetCursorPos({status_x, 20.0f});
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.92f, 0.94f, 0.96f, 1.0f});
+                if (ImGui::Selectable("QUIT", false, 0,
+                                      ImVec2{ImGui::CalcTextSize("QUIT").x + 12.0f, 34.0f})) {
+                    running = false;
+                }
+                ImGui::PopStyleColor();
+                ImGui::PopStyleColor(3);
+
+                ImGui::SetCursorPos({left_x, body_top});
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {20.0f, 20.0f});
+                ImGui::BeginChild("##home_modes", {left_width, body_height}, true);
+                ImGui::SetWindowFontScale(1.5f);
+                ImGui::TextColored(kCs2SelectedNavColor, "PLAY");
+                ImGui::SetWindowFontScale(1.0f);
+                ImGui::PushStyleColor(ImGuiCol_Text, kCs2MutedTextColor);
+                ImGui::TextWrapped("Choose a mode to play.");
+                ImGui::PopStyleColor();
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
+                if (home_mode_card("CASUAL", "Warmup with practice bots", menu_page == 0, 0)) {
+                    menu_page = 0;
+                    menu_status.clear();
+                    settings_open = false;
+                }
+                if (home_mode_card("MATCHMAKING", "Direct connect", menu_page == 1, 1)) {
+                    menu_page = 1;
+                    menu_status.clear();
+                    settings_open = false;
+                }
+                if (home_mode_card("SCRIMS", "5v5 server or bot match", menu_page == 2, 2)) {
+                    menu_page = 2;
+                    menu_status.clear();
+                    settings_open = false;
+                }
+                if (home_mode_card("MODES", "Surf, KZ and combat", menu_page == 3, 3)) {
+                    menu_page = 3;
+                    menu_status.clear();
+                    settings_open = false;
+                }
+                ImGui::EndChild();
+                ImGui::PopStyleVar();
+
+                ImGui::SetCursorPos({center_x, body_top});
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {28.0f, 24.0f});
+                ImGui::BeginChild("##home_content", {center_width, body_height}, true);
+                ImGui::PushStyleVar(ImGuiStyleVar_Alpha, menu_page_alpha);
+                ImGui::SetCursorPosX(28.0f + menu_page_slide);
+                const char* page_title = menu_page == 0   ? "CASUAL"
+                                         : menu_page == 1 ? "MATCHMAKING"
+                                         : menu_page == 2 ? "SCRIMS"
+                                         : menu_page == 3 ? "MODES"
+                                                          : "PRACTICE";
+                ImGui::TextDisabled("OPEN-STRIKE / PLAY");
+                ImGui::SetWindowFontScale(2.0f);
+                ImGui::TextColored(kCs2SelectedNavColor, "%s", page_title);
+                ImGui::SetWindowFontScale(1.0f);
+                ImGui::Separator();
+                ImGui::SetWindowFontScale(1.15f);
+                if (menu_page == 0) {
+                    ImGui::TextWrapped("Warm up with practice bots.");
+                    ImGui::Spacing();
+                    if (primary_button("START CASUAL", {-1.0f, 46.0f})) {
+                        start_local(true);
+                    }
+                } else if (menu_page == 1) {
+                    ImGui::TextWrapped("Connect directly to a community server running the "
+                                       "Open-Strike dedicated server.");
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("SERVER ADDRESS");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::InputText("##matchmaking_address", menu_address, sizeof(menu_address));
+                    if (primary_button("CONNECT", {-1.0f, 46.0f})) {
+                        std::string connect_error;
+                        if (start_network(menu_address, connect_error)) {
+                            menu_status.clear();
+                        } else {
+                            menu_status = connect_error;
+                        }
+                    }
+                } else if (menu_page == 2) {
+                    ImGui::TextWrapped("Direct-connect 5v5 scrims, or host a bot scrim "
+                                       "for practice.");
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("SERVER ADDRESS");
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::InputText("##scrim_address", menu_address, sizeof(menu_address));
+                    if (primary_button("CONNECT TO SCRIM", {-1.0f, 46.0f})) {
+                        std::string connect_error;
+                        if (start_network(menu_address, connect_error)) {
+                            menu_status.clear();
+                        } else {
+                            menu_status = connect_error;
+                        }
+                    }
+                    if (ImGui::Button("HOST 5V5 BOT SCRIM", {-1.0f, 42.0f})) {
+                        start_local(true);
+                    }
+                } else if (menu_page == 3) {
+                    ImGui::TextWrapped("Surf and KZ use the same movement core.");
+                    ImGui::BeginDisabled();
+                    ImGui::Button("SURF (NO MAPS INSTALLED)", {-1.0f, 42.0f});
+                    ImGui::Button("KZ (NO MAPS INSTALLED)", {-1.0f, 42.0f});
+                    ImGui::EndDisabled();
+                    if (primary_button("START COMBAT", {-1.0f, 46.0f})) {
+                        start_local(false);
+                    }
+                } else {
+                    ImGui::TextWrapped("Warm up with practice bots. Bots strafe and respawn; "
+                                       "use this range to test weapons, crosshair and telemetry.");
+                    ImGui::Spacing();
+                    if (primary_button("START PRACTICE", {-1.0f, 46.0f})) {
+                        start_local(true);
+                    }
+                }
+                ImGui::SetWindowFontScale(1.0f);
+                if (!menu_status.empty()) {
+                    ImGui::Spacing();
+                    ImGui::TextColored({0.98f, 0.45f, 0.35f, 1.0f}, "%s", menu_status.c_str());
+                }
+                ImGui::PopStyleVar();
+                ImGui::EndChild();
+                ImGui::PopStyleVar();
+
+                if (!settings_open) {
+                    ImGui::SetCursorPos({right_x, body_top});
+                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
+                    ImGui::BeginChild("##home_sidebar", {right_width, body_height}, false);
+                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16.0f, 16.0f});
+                    ImGui::BeginChild("##profile_card", {0.0f, 140.0f}, true);
+                    ImGui::TextDisabled("PROFILE");
+                    ImGui::SameLine(ImGui::GetWindowWidth() - 84.0f);
+                    ImGui::TextColored(kCs2SelectedNavColor, "READY");
+                    ImGui::Separator();
+                    ImGui::SetWindowFontScale(1.6f);
+                    ImGui::TextUnformatted(player_name.empty() ? "PLAYER" : player_name.c_str());
+                    ImGui::SetWindowFontScale(1.0f);
+                    ImGui::TextDisabled("Level 1  |  0 XP");
+                    ImGui::EndChild();
+
+                    ImGui::Dummy({0.0f, 10.0f});
+                    ImGui::BeginChild("##party_card", {0.0f, 142.0f}, true);
+                    ImGui::TextDisabled("PARTY");
+                    ImGui::SameLine(ImGui::GetWindowWidth() - 72.0f);
+                    ImGui::TextColored(kCs2SelectedNavColor, "1 / 5");
+                    ImGui::Separator();
+                    ImGui::TextUnformatted("YOU");
+                    ImGui::Spacing();
+                    ImGui::PushStyleColor(ImGuiCol_Text, kCs2MutedTextColor);
+                    ImGui::TextWrapped("Invite friends from the Open-Strike client.");
+                    ImGui::PopStyleColor();
+                    ImGui::EndChild();
+
+                    ImGui::Dummy({0.0f, 10.0f});
+                    ImGui::BeginChild("##session_card", {0.0f, 0.0f}, true);
+                    ImGui::TextDisabled("SESSION");
+                    ImGui::Separator();
+                    if (ImGui::BeginTable("##session_stats", 2,
+                                          ImGuiTableFlags_SizingStretchProp)) {
+                        ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthStretch,
+                                                0.6f);
+                        ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch,
+                                                0.4f);
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        ImGui::TextDisabled("MODE");
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(page_title);
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        ImGui::TextDisabled("MAP");
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted("de_foundry");
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        ImGui::TextDisabled("BOTS");
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted(menu_page == 1 ? "0" : "5");
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        ImGui::TextDisabled("BUILD");
+                        ImGui::TableNextColumn();
+                        ImGui::TextUnformatted("ALPHA");
+                        ImGui::EndTable();
+                    }
+                    ImGui::Spacing();
+                    ImGui::Separator();
+                    ImGui::PushStyleColor(ImGuiCol_Text, kCs2MutedTextColor);
+                    ImGui::TextWrapped("Official matchmaking, server browser and match summary are "
+                                       "not implemented yet.");
+                    ImGui::PopStyleColor();
+                    ImGui::EndChild();
+                    ImGui::PopStyleVar();
+                    ImGui::EndChild();
+                    ImGui::PopStyleVar();
+                }
+                ImGui::End();
+                ImGui::PopStyleVar(4);
+                ImGui::PopStyleColor(8);
+                pop_console_style();
             }
 
             if (settings_open) {
-                ImGui::SetNextWindowSize({620.0f, 620.0f}, ImGuiCond_FirstUseEver);
-                ImGui::SetNextWindowPos(
-                    {ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f},
-                    ImGuiCond_FirstUseEver, ImVec2{0.5f, 0.5f});
-                ImGui::Begin("Settings", &settings_open, ImGuiWindowFlags_NoCollapse);
+                const bool inline_settings = main_menu_open;
+                const ImVec2 display_size = ImGui::GetIO().DisplaySize;
+                constexpr float outer = 16.0f;
+                constexpr float panel_gap = 16.0f;
+                constexpr float body_top = 80.0f;
+                const float left_width = std::clamp(display_size.x * 0.27f, 300.0f, 460.0f);
+                const float right_width = std::clamp(display_size.x * 0.25f, 280.0f, 420.0f);
+                const float center_x = outer + left_width + panel_gap;
+                const float right_x = display_size.x - outer - right_width;
+                const float panel_right = inline_settings ? display_size.x - outer : right_x;
+                const float center_width = std::max(0.0f, panel_right - panel_gap - center_x);
+                const float body_height = std::max(0.0f, display_size.y - body_top - outer);
+                if (inline_settings) {
+                    push_console_style();
+                    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+                    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f);
+                    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
+                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {28.0f, 24.0f});
+                    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4{0.035f, 0.043f, 0.055f, 0.98f});
+                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.035f, 0.043f, 0.055f, 0.98f});
+                    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{1.0f, 1.0f, 1.0f, 0.07f});
+                    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4{0.08f, 0.095f, 0.115f, 0.90f});
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.12f, 0.145f, 0.175f, 1.0f});
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+                                          ImVec4{0.18f, 0.215f, 0.255f, 1.0f});
+                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.24f, 0.29f, 0.34f, 1.0f});
+                    ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4{1.0f, 1.0f, 1.0f, 0.08f});
+                    ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImVec4{0.55f, 0.60f, 0.66f, 1.0f});
+                    ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4{0.51f, 0.847f, 1.0f, 1.0f});
+                    ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4{0.51f, 0.847f, 1.0f, 0.85f});
+                    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive,
+                                          ImVec4{0.63f, 0.90f, 1.0f, 1.0f});
+                    ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4{0.07f, 0.08f, 0.10f, 1.0f});
+                    ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4{0.51f, 0.847f, 1.0f, 0.18f});
+                    ImGui::PushStyleColor(ImGuiCol_TabSelected, ImVec4{0.51f, 0.847f, 1.0f, 0.16f});
+                    ImGui::PushStyleColor(ImGuiCol_TabSelectedOverline,
+                                          ImVec4{0.51f, 0.847f, 1.0f, 1.0f});
+                    ImGui::PushStyleColor(ImGuiCol_TabDimmed, ImVec4{0.04f, 0.05f, 0.06f, 1.0f});
+                    ImGui::PushStyleColor(ImGuiCol_TabDimmedSelected,
+                                          ImVec4{0.51f, 0.847f, 1.0f, 0.10f});
+                    ImGui::PushStyleColor(ImGuiCol_TabDimmedSelectedOverline,
+                                          ImVec4{0.51f, 0.847f, 1.0f, 0.80f});
+                    ImGui::SetNextWindowPos({center_x, body_top}, ImGuiCond_Always);
+                    ImGui::SetNextWindowSize({center_width, body_height}, ImGuiCond_Always);
+                    ImGui::Begin("##inline_settings", nullptr,
+                                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
+                } else {
+                    ImGui::SetNextWindowSize({620.0f, 620.0f}, ImGuiCond_FirstUseEver);
+                    ImGui::SetNextWindowPos({display_size.x * 0.5f, display_size.y * 0.5f},
+                                            ImGuiCond_FirstUseEver, ImVec2{0.5f, 0.5f});
+                    ImGui::Begin("Settings", &settings_open, ImGuiWindowFlags_NoCollapse);
+                }
 
-                if (ImGui::BeginTabBar("settings_tabs")) {
-                    if (ImGui::BeginTabItem("Video")) {
-                        int mode = static_cast<int>(current_display_mode);
-                        if (ImGui::RadioButton("Windowed", &mode,
-                                               static_cast<int>(DisplayMode::windowed))) {
-                            current_display_mode = DisplayMode::windowed;
-                        }
-                        if (ImGui::RadioButton("Fullscreen", &mode,
-                                               static_cast<int>(DisplayMode::fullscreen))) {
-                            current_display_mode = DisplayMode::fullscreen;
-                        }
-                        if (ImGui::RadioButton(
-                                "Fullscreen Windowed (borderless)", &mode,
-                                static_cast<int>(DisplayMode::fullscreen_windowed))) {
-                            current_display_mode = DisplayMode::fullscreen_windowed;
-                        }
-                        settings_width = std::clamp(settings_width, 320, 7680);
-                        settings_height = std::clamp(settings_height, 240, 4320);
-                        const std::string current_resolution =
-                            std::format("{} x {}", settings_width, settings_height);
-                        if (ImGui::BeginCombo("Resolution", current_resolution.c_str())) {
-                            for (const DisplayResolution& resolution : resolutions) {
-                                std::string label =
-                                    std::format("{} x {}", resolution.width, resolution.height);
-                                if (resolution.refresh_hz > 0) {
-                                    label += std::format(" @ {} Hz", resolution.refresh_hz);
-                                }
-                                const bool selected = settings_width == resolution.width &&
-                                                      settings_height == resolution.height;
-                                if (ImGui::Selectable(label.c_str(), selected)) {
-                                    settings_width = resolution.width;
-                                    settings_height = resolution.height;
-                                }
-                                if (selected) {
-                                    ImGui::SetItemDefaultFocus();
-                                }
-                            }
-                            ImGui::EndCombo();
-                        }
-                        if (ImGui::Button("Refresh resolution list")) {
-                            resolutions = platform.available_resolutions();
-                        }
-                        if (current_display_mode == DisplayMode::fullscreen_windowed) {
-                            ImGui::TextWrapped(
-                                "Borderless uses the desktop resolution; width/height "
-                                "are used by windowed and exclusive fullscreen.");
-                        }
-                        if (ImGui::Button("Apply Display")) {
-                            std::string display_error;
-                            if (!platform.set_display_mode(current_display_mode, settings_width,
-                                                           settings_height, display_error)) {
-                                log::warn("Display change failed: {}", display_error);
-                            }
-                        }
-                        ImGui::Spacing();
-                        bool vsync = console.get_bool("vsync");
-                        if (ImGui::Checkbox("VSync (not implemented in backend)", &vsync)) {
-                            (void)console.set_cvar("vsync", vsync ? "1" : "0");
-                        }
-                        float fov = console.get_float("fov", 90.0f);
-                        if (ImGui::SliderFloat("World FOV", &fov, 60.0f, 120.0f, "%.0f")) {
-                            (void)console.set_cvar("fov", std::format("{:.1f}", fov));
-                        }
-                        float fps_max = static_cast<float>(console.get_float("fps_max", 0.0f));
-                        if (ImGui::DragFloat("FPS limit (0 = unlimited)", &fps_max, 1.0f, 0.0f,
-                                             1000.0f, "%.0f")) {
-                            (void)console.set_cvar("fps_max", std::format("{:.0f}", fps_max));
-                        }
+                const float settings_window_width = ImGui::GetContentRegionAvail().x;
+                const float rail_width = std::clamp(settings_window_width * 0.24f, 160.0f, 220.0f);
+                constexpr float footer_height = 54.0f;
 
-                        ImGui::Spacing();
-                        ImGui::SeparatorText("Advanced Video");
-                        int anti_aliasing = console.get_int("r_anti_aliasing", 1);
+                ImGui::SetWindowFontScale(1.7f);
+                ImGui::TextColored(kCs2SelectedNavColor, "SETTINGS");
+                ImGui::SetWindowFontScale(1.0f);
+                ImGui::TextDisabled("Display, audio, gameplay and input");
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                const float settings_body_height =
+                    std::max(120.0f, ImGui::GetContentRegionAvail().y - footer_height);
+
+                const auto section = [](const char* title) {
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("%s", title);
+                    ImGui::Separator();
+                };
+                const auto start_table = [](const char* id) {
+                    if (!ImGui::BeginTable(id, 2,
+                                           ImGuiTableFlags_RowBg |
+                                               ImGuiTableFlags_SizingStretchProp |
+                                               ImGuiTableFlags_NoBordersInBody)) {
+                        return false;
+                    }
+                    ImGui::TableSetupColumn("##setting", ImGuiTableColumnFlags_WidthStretch, 0.62f);
+                    ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch, 0.38f);
+                    return true;
+                };
+                const auto row = [](const char* label, const char* description, auto&& control) {
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::TextUnformatted(label);
+                    if (description != nullptr && ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip("%s", description);
+                    }
+                    ImGui::TableNextColumn();
+                    control();
+                    if (description != nullptr && ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip("%s", description);
+                    }
+                };
+                const auto bool_row = [&](const char* label, const char* description,
+                                          const char* cvar) {
+                    row(label, description, [&] {
+                        const bool value = console.get_bool(cvar);
+                        ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
+                                             ImGui::GetContentRegionAvail().x - 44.0f);
+                        const bool next = settings_toggle(label, value);
+                        if (next != value) {
+                            (void)console.set_cvar(cvar, next ? "1" : "0");
+                        }
+                    });
+                };
+                const auto combo_row = [&](const char* label, const char* description,
+                                           const char* cvar, int value, const char* const* items,
+                                           int count) {
+                    row(label, description, [&, value] {
+                        int selected = value;
+                        const std::string id = std::string{"##"} + label;
+                        ImGui::SetNextItemWidth(-1.0f);
+                        if (ImGui::Combo(id.c_str(), &selected, items, count)) {
+                            (void)console.set_cvar(cvar, std::to_string(selected));
+                        }
+                    });
+                };
+                const auto float_row = [&](const char* label, const char* description,
+                                           const char* cvar, float value, float minimum,
+                                           float maximum, int precision, ImGuiSliderFlags flags) {
+                    row(label, description, [&, value, precision, flags] {
+                        float current = value;
+                        const std::string id = std::string{"##"} + label;
+                        const std::string display_format = std::format("%.{}f", precision);
+                        ImGui::SetNextItemWidth(-1.0f);
+                        if (ImGui::SliderFloat(id.c_str(), &current, minimum, maximum,
+                                               display_format.c_str(), flags)) {
+                            (void)console.set_cvar(cvar,
+                                                   std::format("{:.{}f}", current, precision));
+                        }
+                    });
+                };
+                const auto int_row = [&](const char* label, const char* description,
+                                         const char* cvar, int value, int minimum, int maximum,
+                                         int step) {
+                    row(label, description, [&, value] {
+                        int current = value;
+                        const std::string id = std::string{"##"} + label;
+                        ImGui::SetNextItemWidth(-1.0f);
+                        if (ImGui::InputInt(id.c_str(), &current, step, step * 4)) {
+                            current = std::clamp(current, minimum, maximum);
+                            (void)console.set_cvar(cvar, std::to_string(current));
+                        }
+                    });
+                };
+
+                std::vector<DisplayResolution> unique_resolutions;
+                for (const DisplayResolution& resolution : resolutions) {
+                    const bool exists =
+                        std::any_of(unique_resolutions.begin(), unique_resolutions.end(),
+                                    [&](const DisplayResolution& existing) {
+                                        return existing.width == resolution.width &&
+                                               existing.height == resolution.height;
+                                    });
+                    if (!exists) {
+                        unique_resolutions.push_back(resolution);
+                    }
+                }
+                std::vector<int> refresh_rates;
+                for (const DisplayResolution& resolution : resolutions) {
+                    if (resolution.width != settings_width ||
+                        resolution.height != settings_height || resolution.refresh_hz <= 0) {
+                        continue;
+                    }
+                    if (std::find(refresh_rates.begin(), refresh_rates.end(),
+                                  resolution.refresh_hz) == refresh_rates.end()) {
+                        refresh_rates.push_back(resolution.refresh_hz);
+                    }
+                }
+                std::sort(refresh_rates.begin(), refresh_rates.end(),
+                          [](int a, int b) { return a > b; });
+
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
+                ImGui::BeginChild("##settings_rail", {rail_width, settings_body_height}, false);
+                ImGui::TextDisabled("CATEGORIES");
+                ImGui::Spacing();
+                if (settings_category_button(0, "Video", settings_category == 0)) {
+                    settings_category = 0;
+                    settings_feedback.clear();
+                }
+                if (settings_category_button(1, "Advanced", settings_category == 1)) {
+                    settings_category = 1;
+                    settings_feedback.clear();
+                }
+                if (settings_category_button(2, "Audio", settings_category == 2)) {
+                    settings_category = 2;
+                    settings_feedback.clear();
+                }
+                if (settings_category_button(3, "Crosshair", settings_category == 3)) {
+                    settings_category = 3;
+                    settings_feedback.clear();
+                }
+                if (settings_category_button(4, "Input", settings_category == 4)) {
+                    settings_category = 4;
+                    settings_feedback.clear();
+                }
+                ImGui::EndChild();
+
+                ImGui::SameLine(0.0f, 18.0f);
+                ImGui::BeginChild("##settings_body", {0.0f, settings_body_height}, false);
+                const char* category_title = settings_category == 0   ? "VIDEO"
+                                             : settings_category == 1 ? "ADVANCED"
+                                             : settings_category == 2 ? "AUDIO"
+                                             : settings_category == 3 ? "CROSSHAIR"
+                                                                      : "INPUT";
+                const char* category_description =
+                    settings_category == 0   ? "Display mode, resolution and frame pacing."
+                    : settings_category == 1 ? "Quality, lighting and graphics features."
+                    : settings_category == 2 ? "Output and voice settings."
+                    : settings_category == 3 ? "Crosshair style, colour and outline."
+                                             : "Mouse, sensitivity and key bindings.";
+                ImGui::SetWindowFontScale(1.45f);
+                ImGui::TextColored(kCs2SelectedNavColor, "%s", category_title);
+                ImGui::SetWindowFontScale(1.0f);
+                ImGui::TextDisabled("%s", category_description);
+                ImGui::Spacing();
+                ImGui::Separator();
+
+                if (settings_category == 0) {
+                    section("DISPLAY");
+                    if (start_table("##display_table")) {
+                        row("Window Mode", "Choose how the game fills the display.", [&] {
+                            int mode = static_cast<int>(current_display_mode);
+                            static constexpr const char* modes[] = {"Windowed", "Fullscreen",
+                                                                    "Borderless"};
+                            ImGui::SetNextItemWidth(-1.0f);
+                            if (ImGui::Combo("##window_mode", &mode, modes,
+                                             static_cast<int>(std::size(modes)))) {
+                                current_display_mode = static_cast<DisplayMode>(mode);
+                                settings_feedback.clear();
+                            }
+                        });
+                        row("Resolution", "Rendering resolution. Apply Display to activate.", [&] {
+                            const std::string current_label =
+                                std::format("{} x {}", settings_width, settings_height);
+                            ImGui::SetNextItemWidth(-1.0f);
+                            if (ImGui::BeginCombo("##resolution", current_label.c_str())) {
+                                for (const DisplayResolution& resolution : unique_resolutions) {
+                                    const bool selected = settings_width == resolution.width &&
+                                                          settings_height == resolution.height;
+                                    const std::string label =
+                                        std::format("{} x {}", resolution.width, resolution.height);
+                                    if (ImGui::Selectable(label.c_str(), selected)) {
+                                        settings_width = resolution.width;
+                                        settings_height = resolution.height;
+                                    }
+                                    if (selected) {
+                                        ImGui::SetItemDefaultFocus();
+                                    }
+                                }
+                                ImGui::EndCombo();
+                            }
+                        });
+                        row("Refresh Rate", "Preferred refresh rate for the resolution.", [&] {
+                            const std::string current_label =
+                                settings_refresh_hz == 0
+                                    ? "Desktop"
+                                    : std::format("{} Hz", settings_refresh_hz);
+                            ImGui::SetNextItemWidth(-1.0f);
+                            if (ImGui::BeginCombo("##refresh_rate", current_label.c_str())) {
+                                if (ImGui::Selectable("Desktop", settings_refresh_hz == 0)) {
+                                    settings_refresh_hz = 0;
+                                }
+                                for (int refresh_hz : refresh_rates) {
+                                    const std::string label = std::format("{} Hz", refresh_hz);
+                                    if (ImGui::Selectable(label.c_str(),
+                                                          settings_refresh_hz == refresh_hz)) {
+                                        settings_refresh_hz = refresh_hz;
+                                    }
+                                }
+                                ImGui::EndCombo();
+                            }
+                        });
+                        row("Apply Display",
+                            "Apply the selected mode, resolution and refresh rate.", [&] {
+                                if (ImGui::Button("Apply Display", {-1.0f, 32.0f})) {
+                                    std::string display_error;
+                                    if (!platform.set_display_mode(
+                                            current_display_mode, settings_width, settings_height,
+                                            settings_refresh_hz, display_error)) {
+                                        log::warn("Display change failed: {}", display_error);
+                                        settings_feedback = "Display change failed.";
+                                    } else {
+                                        settings_feedback = "Display applied.";
+                                    }
+                                }
+                            });
+                        ImGui::EndTable();
+                    }
+
+                    section("PERFORMANCE");
+                    if (start_table("##performance_table")) {
+                        bool_row("VSync", "Synchronize presentation with the display refresh.",
+                                 "vsync");
+                        const bool fps_locked = network && network->welcome_received();
+                        row("FPS Limit", "Maximum rendered frames per second.", [&] {
+                            ImGui::BeginDisabled(fps_locked);
+                            float current = console.get_float("fps_max", 400.0f);
+                            ImGui::SetNextItemWidth(-1.0f);
+                            if (ImGui::SliderFloat("##fps_max", &current, 0.0f, 1000.0f, "%.0f")) {
+                                (void)console.set_cvar("fps_max", std::format("{:.0f}", current));
+                            }
+                            ImGui::EndDisabled();
+                        });
+                        float_row("UI FPS Limit", "Menu and interface frame limit.", "fps_max_ui",
+                                  console.get_float("fps_max_ui", 200.0f), 0.0f, 1000.0f, 0, 0);
+                        ImGui::EndTable();
+                    }
+
+                    section("HUD");
+                    if (start_table("##hud_table")) {
+                        bool_row("FPS Counter", "Show the current frame rate.", "cl_showfps");
+                        float_row("Radar Scale", "Size of the radar.", "cl_radar_scale",
+                                  console.get_float("cl_radar_scale", 1.0f), 0.5f, 2.0f, 2, 0);
+                        float_row("HUD Safe Zone X", "Horizontal HUD inset.", "safezonex",
+                                  console.get_float("safezonex", 1.0f), 0.5f, 1.0f, 2, 0);
+                        float_row("HUD Safe Zone Y", "Vertical HUD inset.", "safezoney",
+                                  console.get_float("safezoney", 1.0f), 0.5f, 1.0f, 2, 0);
+                        ImGui::EndTable();
+                    }
+                } else if (settings_category == 1) {
+                    section("PRESET");
+                    {
+                        static constexpr const char* preset_names[] = {"Very Low", "Low", "Medium",
+                                                                       "High", "Very High"};
+                        static constexpr std::array<std::array<int, 13>, 5> preset_values = {{
+                            {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+                            {0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0},
+                            {1, 2, 2, 1, 2, 1, 1, 0, 0, 0, 1, 1, 1},
+                            {2, 3, 2, 2, 4, 2, 2, 1, 1, 0, 1, 1, 1},
+                            {4, 3, 2, 2, 5, 2, 2, 3, 1, 0, 2, 1, 1},
+                        }};
+                        const auto preset_matches = [&](const std::array<int, 13>& values) {
+                            return console.get_int("r_anti_aliasing", 1) == values[0] &&
+                                   console.get_int("r_shadow_quality", 3) == values[1] &&
+                                   console.get_int("r_dynamic_shadows", 2) == values[2] &&
+                                   console.get_int("r_model_texture_detail", 2) == values[3] &&
+                                   console.get_int("r_texture_filtering", 4) == values[4] &&
+                                   console.get_int("r_shader_detail", 2) == values[5] &&
+                                   console.get_int("r_particle_detail", 2) == values[6] &&
+                                   console.get_int("r_ambient_occlusion", 0) == values[7] &&
+                                   console.get_int("r_hdr", 1) == values[8] &&
+                                   console.get_int("r_fsr", 0) == values[9] &&
+                                   console.get_int("r_reflex", 1) == values[10] &&
+                                   console.get_bool("r_boost_player_contrast") ==
+                                       (values[11] != 0) &&
+                                   console.get_bool("r_shadows") == (values[12] != 0);
+                        };
+                        const auto apply_preset = [&](const std::array<int, 13>& values) {
+                            (void)console.set_cvar("r_anti_aliasing", std::to_string(values[0]));
+                            (void)console.set_cvar("r_shadow_quality", std::to_string(values[1]));
+                            (void)console.set_cvar("r_dynamic_shadows", std::to_string(values[2]));
+                            (void)console.set_cvar("r_model_texture_detail",
+                                                   std::to_string(values[3]));
+                            (void)console.set_cvar("r_texture_filtering",
+                                                   std::to_string(values[4]));
+                            (void)console.set_cvar("r_shader_detail", std::to_string(values[5]));
+                            (void)console.set_cvar("r_particle_detail", std::to_string(values[6]));
+                            (void)console.set_cvar("r_ambient_occlusion",
+                                                   std::to_string(values[7]));
+                            (void)console.set_cvar("r_hdr", std::to_string(values[8]));
+                            (void)console.set_cvar("r_fsr", std::to_string(values[9]));
+                            (void)console.set_cvar("r_reflex", std::to_string(values[10]));
+                            (void)console.set_cvar("r_boost_player_contrast",
+                                                   std::to_string(values[11]));
+                            (void)console.set_cvar("r_shadows", std::to_string(values[12]));
+                            settings_feedback = "Graphics preset applied.";
+                        };
+                        const float button_spacing = ImGui::GetStyle().ItemSpacing.x;
+                        const float button_width =
+                            (ImGui::GetContentRegionAvail().x - button_spacing * 4.0f) / 5.0f;
+                        for (int i = 0; i < 5; ++i) {
+                            if (i > 0) {
+                                ImGui::SameLine();
+                            }
+                            const bool selected = preset_matches(preset_values[i]);
+                            if (selected) {
+                                ImGui::PushStyleColor(ImGuiCol_Button, kCs2SelectedNavColor);
+                                ImGui::PushStyleColor(ImGuiCol_Text,
+                                                      ImVec4{0.02f, 0.05f, 0.08f, 1.0f});
+                            }
+                            if (ImGui::Button(preset_names[i], {button_width, 32.0f})) {
+                                apply_preset(preset_values[i]);
+                            }
+                            if (selected) {
+                                ImGui::PopStyleColor(2);
+                            }
+                        }
+                    }
+
+                    section("QUALITY");
+                    if (start_table("##advanced_quality_table")) {
                         static constexpr const char* aa_modes[] = {"None", "CMAA2", "2x MSAA",
                                                                    "4x MSAA", "8x MSAA"};
-                        if (ImGui::Combo("Anti-Aliasing", &anti_aliasing, aa_modes,
-                                         static_cast<int>(std::size(aa_modes)))) {
-                            (void)console.set_cvar("r_anti_aliasing",
-                                                   std::to_string(anti_aliasing));
-                        }
-                        if (ImGui::IsItemHovered()) {
-                            ImGui::SetTooltip("MSAA is applied by the Vulkan renderer; "
-                                              "unsupported sample counts fall back safely.");
-                        }
-                        int shadow_quality = console.get_int("r_shadow_quality", 3);
+                        combo_row("Anti-Aliasing", "Smooths geometric edges.", "r_anti_aliasing",
+                                  console.get_int("r_anti_aliasing", 1), aa_modes,
+                                  static_cast<int>(std::size(aa_modes)));
                         static constexpr const char* shadow_quality_modes[] = {"Low", "Medium",
                                                                                "High", "Ultra"};
-                        if (ImGui::Combo("Global Shadow Quality", &shadow_quality,
-                                         shadow_quality_modes,
-                                         static_cast<int>(std::size(shadow_quality_modes)))) {
-                            (void)console.set_cvar("r_shadow_quality",
-                                                   std::to_string(shadow_quality));
-                        }
-                        int dynamic_shadows = console.get_int("r_dynamic_shadows", 2);
+                        combo_row("Global Shadow Quality", "Shadow resolution and filtering.",
+                                  "r_shadow_quality", console.get_int("r_shadow_quality", 3),
+                                  shadow_quality_modes,
+                                  static_cast<int>(std::size(shadow_quality_modes)));
                         static constexpr const char* dynamic_shadow_modes[] = {"Off", "Sun Only",
                                                                                "All"};
-                        if (ImGui::Combo("Dynamic Shadows", &dynamic_shadows, dynamic_shadow_modes,
-                                         static_cast<int>(std::size(dynamic_shadow_modes)))) {
-                            (void)console.set_cvar("r_dynamic_shadows",
-                                                   std::to_string(dynamic_shadows));
-                        }
-                        int model_detail = console.get_int("r_model_texture_detail", 2);
+                        combo_row("Dynamic Shadows", "Which objects cast moving shadows.",
+                                  "r_dynamic_shadows", console.get_int("r_dynamic_shadows", 2),
+                                  dynamic_shadow_modes,
+                                  static_cast<int>(std::size(dynamic_shadow_modes)));
                         static constexpr const char* detail_modes[] = {"Low", "Medium", "High"};
-                        if (ImGui::Combo("Model / Texture Detail", &model_detail, detail_modes,
-                                         static_cast<int>(std::size(detail_modes)))) {
-                            (void)console.set_cvar("r_model_texture_detail",
-                                                   std::to_string(model_detail));
-                        }
-                        int filtering = console.get_int("r_texture_filtering", 4);
+                        combo_row("Model / Texture Detail", "Model and texture quality.",
+                                  "r_model_texture_detail",
+                                  console.get_int("r_model_texture_detail", 2), detail_modes,
+                                  static_cast<int>(std::size(detail_modes)));
                         static constexpr const char* filtering_modes[] = {
                             "Bilinear",       "Trilinear",      "Anisotropic 2x",
                             "Anisotropic 4x", "Anisotropic 8x", "Anisotropic 16x"};
-                        if (ImGui::Combo("Texture Filtering Mode", &filtering, filtering_modes,
-                                         static_cast<int>(std::size(filtering_modes)))) {
-                            (void)console.set_cvar("r_texture_filtering",
-                                                   std::to_string(filtering));
-                        }
-                        int shader_detail = console.get_int("r_shader_detail", 2);
-                        if (ImGui::Combo("Shader Detail", &shader_detail, detail_modes,
-                                         static_cast<int>(std::size(detail_modes)))) {
-                            (void)console.set_cvar("r_shader_detail",
-                                                   std::to_string(shader_detail));
-                        }
-                        int particle_detail = console.get_int("r_particle_detail", 2);
-                        if (ImGui::Combo("Particle Detail", &particle_detail, detail_modes,
-                                         static_cast<int>(std::size(detail_modes)))) {
-                            (void)console.set_cvar("r_particle_detail",
-                                                   std::to_string(particle_detail));
-                        }
-                        int ambient_occlusion = console.get_int("r_ambient_occlusion", 0);
+                        combo_row("Texture Filtering", "Texture sampling quality.",
+                                  "r_texture_filtering", console.get_int("r_texture_filtering", 4),
+                                  filtering_modes, static_cast<int>(std::size(filtering_modes)));
+                        combo_row("Shader Detail", "Shader complexity and effects.",
+                                  "r_shader_detail", console.get_int("r_shader_detail", 2),
+                                  detail_modes, static_cast<int>(std::size(detail_modes)));
+                        combo_row("Particle Detail", "Particle count and quality.",
+                                  "r_particle_detail", console.get_int("r_particle_detail", 2),
+                                  detail_modes, static_cast<int>(std::size(detail_modes)));
                         static constexpr const char* ao_modes[] = {"Off", "Low", "Medium", "High"};
-                        if (ImGui::Combo("Ambient Occlusion", &ambient_occlusion, ao_modes,
-                                         static_cast<int>(std::size(ao_modes)))) {
-                            (void)console.set_cvar("r_ambient_occlusion",
-                                                   std::to_string(ambient_occlusion));
-                        }
-                        int hdr = console.get_int("r_hdr", 1);
+                        combo_row("Ambient Occlusion", "Contact shadows in creases.",
+                                  "r_ambient_occlusion", console.get_int("r_ambient_occlusion", 0),
+                                  ao_modes, static_cast<int>(std::size(ao_modes)));
                         static constexpr const char* hdr_modes[] = {"Performance", "Quality"};
-                        if (ImGui::Combo("High Dynamic Range", &hdr, hdr_modes,
-                                         static_cast<int>(std::size(hdr_modes)))) {
-                            (void)console.set_cvar("r_hdr", std::to_string(hdr));
-                        }
-                        int fsr = console.get_int("r_fsr", 0);
+                        combo_row("High Dynamic Range", "HDR rendering quality.", "r_hdr",
+                                  console.get_int("r_hdr", 1), hdr_modes,
+                                  static_cast<int>(std::size(hdr_modes)));
                         static constexpr const char* fsr_modes[] = {"Disabled", "Quality",
                                                                     "Balanced", "Performance"};
-                        if (ImGui::Combo("FidelityFX Super Resolution", &fsr, fsr_modes,
-                                         static_cast<int>(std::size(fsr_modes)))) {
-                            (void)console.set_cvar("r_fsr", std::to_string(fsr));
-                        }
-                        int reflex = console.get_int("r_reflex", 1);
+                        combo_row("FidelityFX Super Resolution", "AMD upscaling mode.", "r_fsr",
+                                  console.get_int("r_fsr", 0), fsr_modes,
+                                  static_cast<int>(std::size(fsr_modes)));
                         static constexpr const char* reflex_modes[] = {"Off", "Enabled",
                                                                        "Enabled + Boost"};
-                        if (ImGui::Combo("NVIDIA Reflex Low Latency", &reflex, reflex_modes,
-                                         static_cast<int>(std::size(reflex_modes)))) {
-                            (void)console.set_cvar("r_reflex", std::to_string(reflex));
-                        }
-                        bool boost_contrast = console.get_bool("r_boost_player_contrast", true);
-                        if (ImGui::Checkbox("Boost Player Contrast", &boost_contrast)) {
-                            (void)console.set_cvar("r_boost_player_contrast",
-                                                   boost_contrast ? "1" : "0");
-                        }
-                        bool shadows = console.get_bool("r_shadows", true);
-                        if (ImGui::Checkbox("Render Shadows", &shadows)) {
-                            (void)console.set_cvar("r_shadows", shadows ? "1" : "0");
-                        }
-
-                        if (ImGui::CollapsingHeader("Sun & Shadows")) {
-                            float sun_intensity = console.get_float("r_sun_intensity", 1.15f);
-                            if (ImGui::SliderFloat("Sun Intensity", &sun_intensity, 0.0f, 4.0f,
-                                                   "%.2f")) {
-                                (void)console.set_cvar("r_sun_intensity",
-                                                       std::format("{:.3f}", sun_intensity));
-                            }
-                            float sun_azimuth = console.get_float("r_sun_azimuth", -128.0f);
-                            if (ImGui::SliderFloat("Sun Azimuth", &sun_azimuth, -180.0f, 180.0f,
-                                                   "%.1f deg")) {
-                                (void)console.set_cvar("r_sun_azimuth",
-                                                       std::format("{:.1f}", sun_azimuth));
-                            }
-                            float sun_elevation = console.get_float("r_sun_elevation", 55.0f);
-                            if (ImGui::SliderFloat("Sun Elevation", &sun_elevation, 5.0f, 89.0f,
-                                                   "%.1f deg")) {
-                                (void)console.set_cvar("r_sun_elevation",
-                                                       std::format("{:.1f}", sun_elevation));
-                            }
-                            float shadow_softness = console.get_float("r_shadow_softness", 1.25f);
-                            if (ImGui::SliderFloat("Shadow Softness", &shadow_softness, 0.25f, 6.0f,
-                                                   "%.2f")) {
-                                (void)console.set_cvar("r_shadow_softness",
-                                                       std::format("{:.2f}", shadow_softness));
-                            }
-                            float shadow_strength = console.get_float("r_shadow_strength", 0.72f);
-                            if (ImGui::SliderFloat("Shadow Strength", &shadow_strength, 0.0f, 1.0f,
-                                                   "%.2f")) {
-                                (void)console.set_cvar("r_shadow_strength",
-                                                       std::format("{:.2f}", shadow_strength));
-                            }
-                        }
-
-                        if (ImGui::Button("Competitive preset")) {
-                            (void)console.set_cvar("r_anti_aliasing", "1");
-                            (void)console.set_cvar("r_shadow_quality", "2");
-                            (void)console.set_cvar("r_dynamic_shadows", "2");
-                            (void)console.set_cvar("r_model_texture_detail", "0");
-                            (void)console.set_cvar("r_shader_detail", "0");
-                            (void)console.set_cvar("r_particle_detail", "0");
-                            (void)console.set_cvar("r_ambient_occlusion", "0");
-                            (void)console.set_cvar("r_hdr", "0");
-                            (void)console.set_cvar("r_fsr", "0");
-                            (void)console.set_cvar("r_reflex", "1");
-                            (void)console.set_cvar("r_boost_player_contrast", "1");
-                        }
-                        ImGui::SameLine();
-                        if (ImGui::Button("Cinematic preset")) {
-                            (void)console.set_cvar("r_anti_aliasing", "3");
-                            (void)console.set_cvar("r_shadow_quality", "3");
-                            (void)console.set_cvar("r_dynamic_shadows", "2");
-                            (void)console.set_cvar("r_model_texture_detail", "2");
-                            (void)console.set_cvar("r_shader_detail", "2");
-                            (void)console.set_cvar("r_particle_detail", "2");
-                            (void)console.set_cvar("r_ambient_occlusion", "2");
-                            (void)console.set_cvar("r_hdr", "1");
-                            (void)console.set_cvar("r_fsr", "0");
-                            (void)console.set_cvar("r_reflex", "0");
-                            (void)console.set_cvar("r_boost_player_contrast", "0");
-                        }
-
-                        ImGui::Spacing();
-                        ImGui::TextUnformatted("Viewmodel");
-                        ImGui::Separator();
-                        float vm_fov = console.get_float("viewmodel_fov", 60.0f);
-                        if (ImGui::SliderFloat("Viewmodel FOV", &vm_fov, 60.0f, 68.0f, "%.0f")) {
-                            (void)console.set_cvar("viewmodel_fov", std::format("{:.1f}", vm_fov));
-                        }
-                        float vm_x = console.get_float("viewmodel_offset_x", 1.0f);
-                        if (ImGui::DragFloat("Offset X (right)", &vm_x, 0.01f, -2.0f, 2.5f,
-                                             "%.2f")) {
-                            (void)console.set_cvar("viewmodel_offset_x",
-                                                   std::format("{:.2f}", vm_x));
-                        }
-                        float vm_y = console.get_float("viewmodel_offset_y", 1.0f);
-                        if (ImGui::DragFloat("Offset Y (forward)", &vm_y, 0.01f, -2.0f, 2.0f,
-                                             "%.2f")) {
-                            (void)console.set_cvar("viewmodel_offset_y",
-                                                   std::format("{:.2f}", vm_y));
-                        }
-                        float vm_z = console.get_float("viewmodel_offset_z", -1.0f);
-                        if (ImGui::DragFloat("Offset Z (up)", &vm_z, 0.01f, -2.0f, 2.0f, "%.2f")) {
-                            (void)console.set_cvar("viewmodel_offset_z",
-                                                   std::format("{:.2f}", vm_z));
-                        }
-                        bool left_hand = console.get_bool("cl_prefer_lefthanded");
-                        if (ImGui::Checkbox("Left-handed viewmodel", &left_hand)) {
-                            (void)console.set_cvar("cl_prefer_lefthanded", left_hand ? "1" : "0");
-                        }
-                        bool draw_vm = console.get_bool("r_drawviewmodel", true);
-                        if (ImGui::Checkbox("Draw viewmodel", &draw_vm)) {
-                            (void)console.set_cvar("r_drawviewmodel", draw_vm ? "1" : "0");
-                        }
-                        bool bob = console.get_bool("cl_bob", true);
-                        if (ImGui::Checkbox("Viewmodel bob", &bob)) {
-                            (void)console.set_cvar("cl_bob", bob ? "1" : "0");
-                        }
-                        float bob_cycle = console.get_float("cl_bobcycle", 0.98f);
-                        if (ImGui::DragFloat("Bob cycle", &bob_cycle, 0.01f, 0.1f, 2.0f, "%.2f")) {
-                            (void)console.set_cvar("cl_bobcycle", std::format("{:.2f}", bob_cycle));
-                        }
-                        float bob_vert = console.get_float("cl_bobamt_vert", 0.25f);
-                        if (ImGui::DragFloat("Bob vertical", &bob_vert, 0.01f, 0.0f, 2.0f,
-                                             "%.2f")) {
-                            (void)console.set_cvar("cl_bobamt_vert",
-                                                   std::format("{:.2f}", bob_vert));
-                        }
-                        float bob_lat = console.get_float("cl_bobamt_lat", 0.4f);
-                        if (ImGui::DragFloat("Bob lateral", &bob_lat, 0.01f, 0.0f, 2.0f, "%.2f")) {
-                            (void)console.set_cvar("cl_bobamt_lat", std::format("{:.2f}", bob_lat));
-                        }
-                        float bob_lower = console.get_float("cl_bob_lower_amt", 21.0f);
-                        if (ImGui::DragFloat("Bob lowering", &bob_lower, 1.0f, 0.0f, 30.0f,
-                                             "%.0f")) {
-                            (void)console.set_cvar("cl_bob_lower_amt",
-                                                   std::format("{:.0f}", bob_lower));
-                        }
-                        if (ImGui::Button("Desktop preset")) {
-                            (void)console.set_cvar("viewmodel_fov", "60");
-                            (void)console.set_cvar("viewmodel_offset_x", "1");
-                            (void)console.set_cvar("viewmodel_offset_y", "1");
-                            (void)console.set_cvar("viewmodel_offset_z", "-1");
-                        }
-                        ImGui::SameLine();
-                        if (ImGui::Button("Classic preset")) {
-                            (void)console.set_cvar("viewmodel_fov", "68");
-                            (void)console.set_cvar("viewmodel_offset_x", "2.5");
-                            (void)console.set_cvar("viewmodel_offset_y", "0");
-                            (void)console.set_cvar("viewmodel_offset_z", "-1.5");
-                        }
-                        ImGui::EndTabItem();
+                        combo_row("NVIDIA Reflex Low Latency", "Reduce input latency.", "r_reflex",
+                                  console.get_int("r_reflex", 1), reflex_modes,
+                                  static_cast<int>(std::size(reflex_modes)));
+                        bool_row("Boost Player Contrast",
+                                 "Improve player visibility against the environment.",
+                                 "r_boost_player_contrast");
+                        bool_row("Render Shadows", "Enable dynamic shadow rendering.", "r_shadows");
+                        ImGui::EndTable();
                     }
-                    if (ImGui::BeginTabItem("Audio")) {
-                        ImGui::TextUnformatted(
-                            "No audio assets are installed. Placeholder sounds were removed.");
-                        float volume = console.get_float("volume", 1.0f);
-                        if (ImGui::SliderFloat("Master volume", &volume, 0.0f, 1.0f, "%.2f")) {
-                            (void)console.set_cvar("volume", std::format("{:.2f}", volume));
-                        }
-                        float music = console.get_float("snd_musicvolume", 1.0f);
-                        if (ImGui::SliderFloat("Music volume", &music, 0.0f, 1.0f, "%.2f")) {
-                            (void)console.set_cvar("snd_musicvolume", std::format("{:.2f}", music));
-                        }
-                        bool mute = console.get_bool("snd_mute");
-                        if (ImGui::Checkbox("Mute all audio", &mute)) {
-                            (void)console.set_cvar("snd_mute", mute ? "1" : "0");
-                        }
-                        bool voice = console.get_bool("voice_modenable");
-                        if (ImGui::Checkbox("Voice chat enabled", &voice)) {
-                            (void)console.set_cvar("voice_modenable", voice ? "1" : "0");
-                        }
-                        ImGui::EndTabItem();
+
+                } else if (settings_category == 2) {
+                    section("OUTPUT");
+                    if (start_table("##audio_output_table")) {
+                        float_row("Master Volume", "Overall game volume.", "volume",
+                                  console.get_float("volume", 1.0f), 0.0f, 1.0f, 2, 0);
+                        float_row("Music Volume", "Menu and match music.", "snd_musicvolume",
+                                  console.get_float("snd_musicvolume", 1.0f), 0.0f, 1.0f, 2, 0);
+                        bool_row("Mute All Audio", "Silence all game output.", "snd_mute");
+                        ImGui::EndTable();
                     }
-                    if (ImGui::BeginTabItem("Game")) {
-                        bool showfps = console.get_bool("cl_showfps");
-                        if (ImGui::Checkbox("Show FPS (cl_showfps 1)", &showfps)) {
-                            (void)console.set_cvar("cl_showfps", showfps ? "1" : "0");
-                        }
-                        bool netgraph = console.get_bool("net_graph");
-                        if (ImGui::Checkbox("Network graph (stored)", &netgraph)) {
-                            (void)console.set_cvar("net_graph", netgraph ? "1" : "0");
-                        }
-                        bool showmovement = console.get_bool("cl_showmovement");
-                        if (ImGui::Checkbox("Show movement diagnostics", &showmovement)) {
-                            (void)console.set_cvar("cl_showmovement", showmovement ? "1" : "0");
-                        }
-                        bool cheats = console.get_bool("sv_cheats", true);
-                        if (ImGui::Checkbox("sv_cheats (development)", &cheats)) {
-                            (void)console.set_cvar("sv_cheats", cheats ? "1" : "0");
-                        }
-                        float radar = console.get_float("cl_radar_scale", 1.0f);
-                        if (ImGui::SliderFloat("Radar scale", &radar, 0.5f, 2.0f, "%.2f")) {
-                            (void)console.set_cvar("cl_radar_scale", std::format("{:.2f}", radar));
-                        }
-                        ImGui::Spacing();
-                        ImGui::TextUnformatted("Crosshair");
-                        float size = console.get_float("cl_crosshairsize", 5.0f);
-                        if (ImGui::SliderFloat("Size", &size, 0.0f, 20.0f, "%.1f")) {
-                            (void)console.set_cvar("cl_crosshairsize", std::format("{:.1f}", size));
-                        }
-                        float gap = console.get_float("cl_crosshairgap", 0.0f);
-                        if (ImGui::SliderFloat("Gap", &gap, -10.0f, 20.0f, "%.1f")) {
-                            (void)console.set_cvar("cl_crosshairgap", std::format("{:.1f}", gap));
-                        }
-                        ImGui::EndTabItem();
+                    section("VOICE");
+                    if (start_table("##audio_voice_table")) {
+                        bool_row("Voice Chat", "Enable incoming and outgoing voice.",
+                                 "voice_modenable");
+                        ImGui::EndTable();
                     }
-                    if (ImGui::BeginTabItem("Mouse / Keyboard")) {
-                        ImGui::TextUnformatted("CS2 mouse law");
-                        ImGui::Separator();
-                        float sensitivity = console.get_float("sensitivity", 2.5f);
-                        if (ImGui::SliderFloat("Sensitivity (CS2 scale)", &sensitivity, 0.0001f,
-                                               8.0f, "%.2f", ImGuiSliderFlags_Logarithmic)) {
-                            (void)console.set_cvar("sensitivity",
-                                                   std::format("{:.4f}", sensitivity));
-                        }
-                        float yaw = console.get_float("m_yaw", 0.022f);
-                        if (ImGui::DragFloat("m_yaw", &yaw, 0.001f, 0.001f, 1.0f, "%.3f")) {
-                            (void)console.set_cvar("m_yaw", std::format("{:.3f}", yaw));
-                        }
-                        float pitch = console.get_float("m_pitch", 0.022f);
-                        if (ImGui::DragFloat("m_pitch", &pitch, 0.001f, 0.001f, 1.0f, "%.3f")) {
-                            (void)console.set_cvar("m_pitch", std::format("{:.3f}", pitch));
-                        }
-                        bool invert = console.get_bool("mouse_inverty");
-                        if (ImGui::Checkbox("Invert vertical look", &invert)) {
-                            (void)console.set_cvar("mouse_inverty", invert ? "1" : "0");
-                        }
-                        float yscale = console.get_float("sensitivity_y_scale", 1.0f);
-                        if (ImGui::SliderFloat("Vertical sensitivity scale", &yscale, 0.1f, 2.0f,
-                                               "%.2f")) {
-                            (void)console.set_cvar("sensitivity_y_scale",
-                                                   std::format("{:.2f}", yscale));
-                        }
-                        int dpi = console.get_int("dpi", mouse_dpi);
-                        if (ImGui::InputInt("Mouse DPI (info only)", &dpi, 100, 400)) {
-                            dpi = std::clamp(dpi, 100, 32000);
-                            (void)console.set_cvar("dpi", std::to_string(dpi));
-                        }
-                        const float cm360 =
-                            914.4f / (static_cast<float>(std::max(dpi, 100)) *
-                                      std::max(sensitivity, 0.0001f) * std::max(yaw, 0.001f));
-                        ImGui::Text("Approx. 360 distance: %.2f cm", cm360);
-                        ImGui::TextDisabled("Raw relative input. DPI and polling rate are set by "
-                                            "your mouse/OS.");
-                        ImGui::Spacing();
-                        ImGui::Spacing();
-                        ImGui::TextUnformatted("Key bindings");
-                        ImGui::Separator();
-                        if (ImGui::BeginTable("bindings", 2,
-                                              ImGuiTableFlags_RowBg |
-                                                  ImGuiTableFlags_BordersInnerH)) {
-                            ImGui::TableSetupColumn("Action");
-                            ImGui::TableSetupColumn("Bound key");
-                            ImGui::TableHeadersRow();
-                            for (int i = 0; i < static_cast<int>(InputAction::count); ++i) {
-                                const auto action = static_cast<InputAction>(i);
-                                ImGui::TableNextRow();
-                                ImGui::TableSetColumnIndex(0);
-                                ImGui::TextUnformatted(input_action_name(action));
-                                ImGui::TableSetColumnIndex(1);
-                                if (action == InputAction::fire) {
-                                    ImGui::TextUnformatted("Mouse1 (fixed)");
-                                    continue;
-                                }
-                                const std::string key =
-                                    platform.scancode_name(platform.binding(action));
-                                if (ImGui::Button((key + "##bind" + std::to_string(i)).c_str())) {
-                                    g_binding_action = i;
-                                }
-                                if (g_binding_action == i) {
-                                    ImGui::SameLine();
-                                    ImGui::TextColored({1.0f, 0.8f, 0.3f, 1.0f},
-                                                       "Press a key (Esc cancels)");
+                } else if (settings_category == 3) {
+                    const int crosshair_style = console.get_int("cl_crosshairstyle", 4);
+                    const ImU32 crosshair_color =
+                        IM_COL32(std::clamp(console.get_int("cl_crosshaircolor_r", 80), 0, 255),
+                                 std::clamp(console.get_int("cl_crosshaircolor_g", 255), 0, 255),
+                                 std::clamp(console.get_int("cl_crosshaircolor_b", 120), 0, 255),
+                                 std::clamp(console.get_int("cl_crosshaircolor_a", 230), 0, 255));
+                    const ImU32 crosshair_outline_color =
+                        IM_COL32(std::clamp(console.get_int("cl_crosshairoutline_r", 0), 0, 255),
+                                 std::clamp(console.get_int("cl_crosshairoutline_g", 0), 0, 255),
+                                 std::clamp(console.get_int("cl_crosshairoutline_b", 0), 0, 255),
+                                 std::clamp(console.get_int("cl_crosshairoutline_a", 180), 0, 255));
+
+                    section("PREVIEW");
+                    {
+                        constexpr float preview_size = 220.0f;
+                        ImGui::Dummy({preview_size, preview_size});
+                        const ImVec2 preview_min = ImGui::GetItemRectMin();
+                        const ImVec2 preview_max = ImGui::GetItemRectMax();
+                        const ImVec2 preview_center{(preview_min.x + preview_max.x) * 0.5f,
+                                                    (preview_min.y + preview_max.y) * 0.5f};
+                        ImDrawList* draw = ImGui::GetWindowDrawList();
+                        draw->AddRectFilled(preview_min, preview_max, IM_COL32(14, 17, 21, 255),
+                                            8.0f);
+                        draw->AddRect(preview_min, preview_max, IM_COL32(255, 255, 255, 26), 8.0f,
+                                      0, 1.0f);
+                        draw->AddLine({preview_min.x, preview_center.y},
+                                      {preview_max.x, preview_center.y},
+                                      IM_COL32(255, 255, 255, 12), 1.0f);
+                        draw->AddLine({preview_center.x, preview_min.y},
+                                      {preview_center.x, preview_max.y},
+                                      IM_COL32(255, 255, 255, 12), 1.0f);
+                        draw_crosshair_preview(draw, preview_center, 4.0f, crosshair_style,
+                                               console.get_float("cl_crosshair_length", 5.0f),
+                                               console.get_float("cl_crosshair_gap", 0.0f),
+                                               console.get_float("cl_crosshair_thickness", 0.5f),
+                                               console.get_bool("cl_crosshair_t"),
+                                               console.get_bool("cl_crosshairdot"),
+                                               console.get_bool("cl_crosshair_drawoutline", true),
+                                               crosshair_color, crosshair_outline_color);
+                    }
+                    section("CROSSHAIR");
+                    if (start_table("##gameplay_crosshair_table")) {
+                        static constexpr const char* styles[] = {"Cross", "Dynamic Cross", "Dot",
+                                                                 "Circle", "Square"};
+                        static constexpr int style_values[] = {4, 2, 6, 3, 8};
+                        row("Style", "Crosshair shape.", [&] {
+                            int style_index = 0;
+                            for (int i = 0; i < 5; ++i) {
+                                if (style_values[i] == crosshair_style) {
+                                    style_index = i;
+                                    break;
                                 }
                             }
-                            ImGui::EndTable();
-                        }
-                        if (g_binding_action >= 0) {
-                            ImGui::TextColored({1.0f, 0.8f, 0.3f, 1.0f},
-                                               "Waiting for key... Esc cancels the bind.");
-                        }
-                        if (ImGui::Button("Reset all key bindings")) {
-                            platform.reset_bindings();
-                            g_binding_action = -1;
-                        }
-                        ImGui::TextDisabled("Esc settings, grave/backtick console are separate.");
-                        ImGui::EndTabItem();
+                            ImGui::SetNextItemWidth(-1.0f);
+                            if (ImGui::Combo("##crosshair_style", &style_index, styles, 5)) {
+                                (void)console.set_cvar("cl_crosshairstyle",
+                                                       std::to_string(style_values[style_index]));
+                            }
+                        });
+                        float_row("Length", "Crosshair line length.", "cl_crosshair_length",
+                                  console.get_float("cl_crosshair_length", 5.0f), 0.0f, 20.0f, 1,
+                                  0);
+                        float_row("Gap", "Space between lines.", "cl_crosshair_gap",
+                                  console.get_float("cl_crosshair_gap", 0.0f), -10.0f, 20.0f, 1, 0);
+                        float_row(
+                            "Thickness", "Crosshair line thickness.", "cl_crosshair_thickness",
+                            console.get_float("cl_crosshair_thickness", 0.5f), 0.0f, 8.0f, 1, 0);
+                        bool_row("T-Style", "Hide the top crosshair line.", "cl_crosshair_t");
+                        bool_row("Center Dot", "Draw a centre dot.", "cl_crosshairdot");
+                        bool_row("Outline", "Draw a dark outline.", "cl_crosshair_drawoutline");
+                        row("Colour", "Crosshair colour and opacity.", [&] {
+                            float color[4] = {
+                                static_cast<float>(console.get_int("cl_crosshaircolor_r", 80)) /
+                                    255.0f,
+                                static_cast<float>(console.get_int("cl_crosshaircolor_g", 255)) /
+                                    255.0f,
+                                static_cast<float>(console.get_int("cl_crosshaircolor_b", 120)) /
+                                    255.0f,
+                                static_cast<float>(console.get_int("cl_crosshaircolor_a", 230)) /
+                                    255.0f};
+                            ImGui::SetNextItemWidth(-1.0f);
+                            if (ImGui::ColorEdit4("##crosshair_colour", color,
+                                                  ImGuiColorEditFlags_NoInputs)) {
+                                (void)console.set_cvar(
+                                    "cl_crosshaircolor_r",
+                                    std::to_string(static_cast<int>(color[0] * 255.0f)));
+                                (void)console.set_cvar(
+                                    "cl_crosshaircolor_g",
+                                    std::to_string(static_cast<int>(color[1] * 255.0f)));
+                                (void)console.set_cvar(
+                                    "cl_crosshaircolor_b",
+                                    std::to_string(static_cast<int>(color[2] * 255.0f)));
+                                (void)console.set_cvar(
+                                    "cl_crosshaircolor_a",
+                                    std::to_string(static_cast<int>(color[3] * 255.0f)));
+                            }
+                        });
+                        row("Outline Colour", "Outline colour and opacity.", [&] {
+                            float color[4] = {
+                                static_cast<float>(console.get_int("cl_crosshairoutline_r", 0)) /
+                                    255.0f,
+                                static_cast<float>(console.get_int("cl_crosshairoutline_g", 0)) /
+                                    255.0f,
+                                static_cast<float>(console.get_int("cl_crosshairoutline_b", 0)) /
+                                    255.0f,
+                                static_cast<float>(console.get_int("cl_crosshairoutline_a", 180)) /
+                                    255.0f};
+                            ImGui::SetNextItemWidth(-1.0f);
+                            if (ImGui::ColorEdit4("##crosshair_outline_colour", color,
+                                                  ImGuiColorEditFlags_NoInputs)) {
+                                (void)console.set_cvar(
+                                    "cl_crosshairoutline_r",
+                                    std::to_string(static_cast<int>(color[0] * 255.0f)));
+                                (void)console.set_cvar(
+                                    "cl_crosshairoutline_g",
+                                    std::to_string(static_cast<int>(color[1] * 255.0f)));
+                                (void)console.set_cvar(
+                                    "cl_crosshairoutline_b",
+                                    std::to_string(static_cast<int>(color[2] * 255.0f)));
+                                (void)console.set_cvar(
+                                    "cl_crosshairoutline_a",
+                                    std::to_string(static_cast<int>(color[3] * 255.0f)));
+                            }
+                        });
+                        ImGui::EndTable();
                     }
-                    ImGui::EndTabBar();
+                } else {
+                    section("MOUSE");
+                    if (start_table("##input_mouse_table")) {
+                        row("Keyboard Layout", "Displayed key names follow this layout.", [&] {
+                            ImGui::TextUnformatted(platform.keyboard_layout_name().c_str());
+                        });
+                        float_row("Sensitivity", "CS2 mouse sensitivity multiplier.", "sensitivity",
+                                  console.get_float("sensitivity", 2.5f), 0.0001f, 8.0f, 2,
+                                  ImGuiSliderFlags_Logarithmic);
+                        float_row("Horizontal Sensitivity", "Degrees per mouse count.", "m_yaw",
+                                  console.get_float("m_yaw", 0.022f), 0.001f, 1.0f, 3, 0);
+                        float_row("Vertical Sensitivity", "Vertical degrees per mouse count.",
+                                  "m_pitch", console.get_float("m_pitch", 0.022f), 0.001f, 1.0f, 3,
+                                  0);
+                        bool_row("Invert Vertical Look", "Reverse vertical mouse movement.",
+                                 "mouse_inverty");
+                        float_row("Vertical Scale", "Scale vertical sensitivity.",
+                                  "sensitivity_y_scale",
+                                  console.get_float("sensitivity_y_scale", 1.0f), 0.1f, 2.0f, 2, 0);
+                        int_row("Mouse DPI", "Mouse DPI used for the distance readout.", "dpi",
+                                console.get_int("dpi", mouse_dpi), 100, 32000, 100);
+                        row("360 Distance", "Approximate distance for a full turn.", [&] {
+                            const int dpi = std::max(console.get_int("dpi", mouse_dpi), 100);
+                            const float sensitivity =
+                                std::max(console.get_float("sensitivity", 2.5f), 0.0001f);
+                            const float yaw = std::max(console.get_float("m_yaw", 0.022f), 0.001f);
+                            const float cm360 =
+                                914.4f / (static_cast<float>(dpi) * sensitivity * yaw);
+                            ImGui::Text("%.2f cm", cm360);
+                        });
+                        ImGui::EndTable();
+                    }
+                    section("KEY BINDINGS");
+                    ImGui::TextDisabled("Keyboard layout: %s",
+                                        platform.keyboard_layout_name().c_str());
+                    ImGui::TextDisabled("Bindings use physical key positions.");
+                    ImGui::Spacing();
+                    if (ImGui::BeginTable("bindings", 2,
+                                          ImGuiTableFlags_RowBg |
+                                              ImGuiTableFlags_SizingStretchProp |
+                                              ImGuiTableFlags_BordersInnerH)) {
+                        ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch,
+                                                0.55f);
+                        ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthStretch, 0.45f);
+                        ImGui::TableHeadersRow();
+                        for (int i = 0; i < static_cast<int>(InputAction::count); ++i) {
+                            const auto action = static_cast<InputAction>(i);
+                            ImGui::TableNextRow();
+                            ImGui::TableSetColumnIndex(0);
+                            ImGui::AlignTextToFramePadding();
+                            ImGui::TextUnformatted(input_action_name(action));
+                            ImGui::TableSetColumnIndex(1);
+                            if (action == InputAction::fire) {
+                                ImGui::TextUnformatted("Mouse 1");
+                                continue;
+                            }
+                            const std::string key =
+                                platform.scancode_display_name(platform.binding(action));
+                            if (ImGui::Button((key + "##bind" + std::to_string(i)).c_str(),
+                                              {-1.0f, 26.0f})) {
+                                g_binding_action = i;
+                            }
+                            if (g_binding_action == i) {
+                                ImGui::SameLine();
+                                ImGui::TextColored({1.0f, 0.8f, 0.3f, 1.0f}, "Press a key");
+                            }
+                        }
+                        ImGui::EndTable();
+                    }
+                    if (g_binding_action >= 0) {
+                        ImGui::TextColored({1.0f, 0.8f, 0.3f, 1.0f},
+                                           "Waiting for key... Esc cancels the bind.");
+                    }
+                    if (ImGui::Button("Reset Key Bindings", {-1.0f, 32.0f})) {
+                        platform.reset_bindings();
+                        save_bindings_now();
+                        g_binding_action = -1;
+                        settings_feedback = "Key bindings reset.";
+                    }
                 }
 
-                ImGui::Spacing();
+                ImGui::EndChild();
+                ImGui::PopStyleVar();
+
+                ImGui::SetCursorPosY(ImGui::GetWindowHeight() - 46.0f);
                 ImGui::Separator();
-                if (ImGui::Button("Resume")) {
-                    settings_open = false;
+                if (ImGui::Button("Reset Section", {132.0f, 32.0f})) {
+                    const auto set_default = [&](const char* cvar, const char* value) {
+                        (void)console.set_cvar(cvar, value);
+                    };
+                    if (settings_category == 0) {
+                        set_default("vsync", "0");
+                        set_default("fps_max", "400");
+                        set_default("fps_max_ui", "200");
+                        set_default("cl_showfps", "0");
+                        set_default("cl_radar_scale", "1.0");
+                        set_default("safezonex", "1.0");
+                        set_default("safezoney", "1.0");
+                        current_display_mode = DisplayMode::windowed;
+                        settings_width = 1280;
+                        settings_height = 720;
+                        settings_refresh_hz = 0;
+                    } else if (settings_category == 1) {
+                        set_default("r_anti_aliasing", "1");
+                        set_default("r_shadow_quality", "3");
+                        set_default("r_dynamic_shadows", "2");
+                        set_default("r_model_texture_detail", "2");
+                        set_default("r_texture_filtering", "4");
+                        set_default("r_shader_detail", "2");
+                        set_default("r_particle_detail", "2");
+                        set_default("r_ambient_occlusion", "0");
+                        set_default("r_hdr", "1");
+                        set_default("r_fsr", "0");
+                        set_default("r_reflex", "1");
+                        set_default("r_boost_player_contrast", "1");
+                        set_default("r_shadows", "1");
+                    } else if (settings_category == 2) {
+                        set_default("volume", "1.0");
+                        set_default("snd_musicvolume", "1.0");
+                        set_default("snd_mute", "0");
+                        set_default("voice_modenable", "1");
+                    } else if (settings_category == 3) {
+                        set_default("cl_crosshairstyle", "4");
+                        set_default("cl_crosshair_length", "5");
+                        set_default("cl_crosshair_gap", "0");
+                        set_default("cl_crosshair_thickness", "0.5");
+                        set_default("cl_crosshair_t", "0");
+                        set_default("cl_crosshairdot", "0");
+                        set_default("cl_crosshair_drawoutline", "1");
+                        set_default("cl_crosshaircolor_r", "80");
+                        set_default("cl_crosshaircolor_g", "255");
+                        set_default("cl_crosshaircolor_b", "120");
+                        set_default("cl_crosshaircolor_a", "230");
+                        set_default("cl_crosshairoutline_r", "0");
+                        set_default("cl_crosshairoutline_g", "0");
+                        set_default("cl_crosshairoutline_b", "0");
+                        set_default("cl_crosshairoutline_a", "180");
+                    } else {
+                        set_default("sensitivity", "2.50");
+                        set_default("m_yaw", "0.022");
+                        set_default("m_pitch", "0.022");
+                        set_default("mouse_inverty", "0");
+                        set_default("sensitivity_y_scale", "1.0");
+                        set_default("dpi", "800");
+                    }
+                    settings_feedback = "Section reset.";
+                }
+                if (!settings_feedback.empty()) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("%s", settings_feedback.c_str());
+                }
+                ImGui::SameLine(ImGui::GetWindowWidth() - 206.0f);
+                if (primary_button("Apply", {88.0f, 32.0f})) {
+                    std::string settings_error;
+                    if (!platform.set_display_mode(current_display_mode, settings_width,
+                                                   settings_height, settings_refresh_hz,
+                                                   settings_error)) {
+                        log::warn("Display change failed: {}", settings_error);
+                        settings_feedback = "Display change failed.";
+                    } else if (!console.save_config(settings_error)) {
+                        log::warn("Could not save settings: {}", settings_error);
+                        settings_feedback = "Could not save settings.";
+                    } else {
+                        settings_feedback = "Applied.";
+                    }
                 }
                 ImGui::SameLine();
-                if (ImGui::Button("Quit to desktop")) {
-                    running = false;
+                if (ImGui::Button(inline_settings ? "Close" : "Resume", {100.0f, 32.0f})) {
+                    settings_open = false;
                 }
-                ImGui::TextDisabled("Esc toggles this menu. Use grave/backtick for console.");
+
                 ImGui::End();
+                if (inline_settings) {
+                    ImGui::PopStyleColor(19);
+                    ImGui::PopStyleVar(4);
+                    pop_console_style();
+                }
                 if (!settings_open) {
                     g_binding_action = -1;
                     platform.set_relative_mouse(true);
@@ -1886,15 +3181,40 @@ int main(int argc, char** argv) {
             }
 
             if (console_open) {
-                ImGui::SetNextWindowSize({820.0f, 560.0f}, ImGuiCond_FirstUseEver);
-                ImGui::SetNextWindowPos(
-                    {ImGui::GetIO().DisplaySize.x * 0.08f, ImGui::GetIO().DisplaySize.y * 0.08f},
-                    ImGuiCond_FirstUseEver);
-                ImGui::Begin("Console", &console_open, ImGuiWindowFlags_NoCollapse);
-                ImGui::BeginChild("##console_output", {0.0f, -148.0f}, true,
+                if (!console_window_placed) {
+                    ImGui::SetNextWindowSize({820.0f, 560.0f});
+                    ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x * 0.08f,
+                                             ImGui::GetIO().DisplaySize.y * 0.08f});
+                    console_window_placed = true;
+                }
+                const auto make_suggestions = [&]() {
+                    const std::string input_text{console_input};
+                    const std::size_t token_start = input_text.find_last_of(' ');
+                    const std::string prefix = token_start == std::string::npos
+                                                   ? input_text
+                                                   : input_text.substr(token_start + 1);
+                    std::vector<std::string> result =
+                        prefix.empty() ? std::vector<std::string>{} : console.complete(prefix);
+                    if (result.size() > 8) {
+                        result.resize(8);
+                    }
+                    return result;
+                };
+                std::vector<std::string> suggestions = make_suggestions();
+                const float suggestions_height =
+                    suggestions.empty()
+                        ? 0.0f
+                        : std::min<float>(8.0f, static_cast<float>(suggestions.size())) * 20.0f +
+                              6.0f;
+                push_console_style();
+                ImGui::Begin("CONSOLE", &console_open, ImGuiWindowFlags_NoCollapse);
+                ImGui::BeginChild("##console_output", {0.0f, -(48.0f + suggestions_height)}, true,
                                   ImGuiWindowFlags_HorizontalScrollbar);
-                for (const std::string& line : console.output()) {
-                    ImGui::TextUnformatted(line.c_str());
+                const auto& output = console.output();
+                const auto& colors = console.output_colors();
+                for (std::size_t i = 0; i < output.size(); ++i) {
+                    const ConsoleColor color = i < colors.size() ? colors[i] : ConsoleColor::normal;
+                    ImGui::TextColored(console_color(color), "%s", output[i].c_str());
                 }
                 if (console_scroll_to_bottom) {
                     ImGui::SetScrollHereY(1.0f);
@@ -1902,16 +3222,16 @@ int main(int argc, char** argv) {
                 }
                 ImGui::EndChild();
 
-                ImGui::TextDisabled("Drag the title bar to move. Esc or the X closes the console.");
                 if (console_focus) {
                     ImGui::SetKeyboardFocusHere();
+                    console_focus = false;
                 }
                 ImGui::SetNextItemWidth(-1.0f);
                 if (ImGui::InputText("##console_input", console_input, sizeof(console_input),
                                      ImGuiInputTextFlags_EnterReturnsTrue)) {
                     const std::string command = console_input;
                     if (!command.empty()) {
-                        console.print("] " + command);
+                        console.print("] " + command, ConsoleColor::command);
                         (void)console.execute(command);
                         console_history.push_back(command);
                         console_history_index = -1;
@@ -1920,14 +3240,86 @@ int main(int argc, char** argv) {
                     console_scroll_to_bottom = true;
                     console_focus = true;
                 }
-                if (ImGui::IsKeyPressed(ImGuiKey_UpArrow) && !console_history.empty()) {
+
+                const auto apply_suggestion = [&](const std::string& suggestion) {
+                    const std::string input_text{console_input};
+                    const std::size_t token_start = input_text.find_last_of(' ');
+                    const std::string replacement =
+                        (token_start == std::string::npos ? std::string{}
+                                                          : input_text.substr(0, token_start + 1)) +
+                        suggestion + " ";
+                    std::snprintf(console_input, sizeof(console_input), "%s", replacement.c_str());
+                    console_scroll_to_bottom = true;
+                    console_focus = true;
+                };
+
+                const std::string input_after_edit{console_input};
+                if (input_after_edit != console_last_input) {
+                    console_last_input = input_after_edit;
+                    console_suggestion_index = -1;
+                }
+                suggestions = make_suggestions();
+                if (suggestions.empty()) {
+                    console_suggestion_index = -1;
+                } else {
+                    const int count = static_cast<int>(suggestions.size());
+                    if (console_suggestion_index >= count) {
+                        console_suggestion_index = count - 1;
+                    }
+                    if (ImGui::IsWindowFocused()) {
+                        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
+                            console_suggestion_index = console_suggestion_index < 0
+                                                           ? 0
+                                                           : (console_suggestion_index + 1) % count;
+                        }
+                        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
+                            console_suggestion_index = console_suggestion_index <= 0
+                                                           ? count - 1
+                                                           : console_suggestion_index - 1;
+                        }
+                    }
+                }
+
+                if (!suggestions.empty() && ImGui::IsWindowFocused() &&
+                    ImGui::IsKeyPressed(ImGuiKey_Tab)) {
+                    const int chosen = console_suggestion_index >= 0 ? console_suggestion_index : 0;
+                    apply_suggestion(suggestions[static_cast<std::size_t>(chosen)]);
+                }
+                if (!suggestions.empty()) {
+                    const float height =
+                        std::min<float>(8.0f, static_cast<float>(suggestions.size())) * 20.0f +
+                        6.0f;
+                    const float width = std::min(600.0f, ImGui::GetContentRegionAvail().x);
+                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.239f, 0.267f, 0.282f, 1.0f});
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{1.0f, 1.0f, 1.0f, 0.60f});
+                    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4{0.345f, 0.369f, 0.384f, 1.0f});
+                    ImGui::PushStyleColor(ImGuiCol_HeaderHovered,
+                                          ImVec4{0.345f, 0.369f, 0.384f, 1.0f});
+                    ImGui::PushStyleColor(ImGuiCol_HeaderActive,
+                                          ImVec4{0.345f, 0.369f, 0.384f, 1.0f});
+                    ImGui::BeginChild("##console_suggestions", {width, height}, true,
+                                      ImGuiWindowFlags_NoScrollbar);
+                    for (std::size_t i = 0; i < suggestions.size(); ++i) {
+                        const std::string label = console.suggestion_label(suggestions[i]);
+                        if (ImGui::Selectable(label.c_str(),
+                                              console_suggestion_index == static_cast<int>(i))) {
+                            apply_suggestion(suggestions[i]);
+                        }
+                    }
+                    ImGui::EndChild();
+                    ImGui::PopStyleColor(5);
+                }
+                if (suggestions.empty() && ImGui::IsKeyPressed(ImGuiKey_UpArrow) &&
+                    !console_history.empty()) {
                     console_history_index = std::min(console_history_index + 1,
                                                      static_cast<int>(console_history.size()) - 1);
                     const std::string& previous = console_history[static_cast<std::size_t>(
                         console_history.size() - 1 - console_history_index)];
                     std::snprintf(console_input, sizeof(console_input), "%s", previous.c_str());
+                    console_last_input = console_input;
                 }
-                if (ImGui::IsKeyPressed(ImGuiKey_DownArrow) && console_history_index >= 0) {
+                if (suggestions.empty() && ImGui::IsKeyPressed(ImGuiKey_DownArrow) &&
+                    console_history_index >= 0) {
                     --console_history_index;
                     if (console_history_index < 0) {
                         console_input[0] = '\0';
@@ -1936,54 +3328,16 @@ int main(int argc, char** argv) {
                             console_history.size() - 1 - console_history_index)];
                         std::snprintf(console_input, sizeof(console_input), "%s", next.c_str());
                     }
+                    console_last_input = console_input;
                 }
-
-                const std::string input_text{console_input};
-                const std::size_t token_start = input_text.find_last_of(' ');
-                const std::string prefix = token_start == std::string::npos
-                                               ? input_text
-                                               : input_text.substr(token_start + 1);
-                std::vector<std::string> suggestions =
-                    prefix.empty() ? std::vector<std::string>{} : console.complete(prefix);
-                if (suggestions.size() > 8) {
-                    suggestions.resize(8);
-                }
-                if (console_focus && ImGui::IsKeyPressed(ImGuiKey_Tab) && !suggestions.empty()) {
-                    const std::string replacement =
-                        (token_start == std::string::npos ? std::string{}
-                                                          : input_text.substr(0, token_start + 1)) +
-                        suggestions.front() + " ";
-                    std::snprintf(console_input, sizeof(console_input), "%s", replacement.c_str());
-                    console_scroll_to_bottom = true;
-                }
-                ImGui::BeginChild("##console_suggestions", {0.0f, 62.0f}, true);
-                if (suggestions.empty()) {
-                    ImGui::TextDisabled("Tab autocomplete  |  Up/Down history  |  "
-                                        "drag title bar to move");
-                } else {
-                    for (const std::string& suggestion : suggestions) {
-                        if (ImGui::Selectable(suggestion.c_str())) {
-                            const std::string replacement =
-                                (token_start == std::string::npos
-                                     ? std::string{}
-                                     : input_text.substr(0, token_start + 1)) +
-                                suggestion + " ";
-                            std::snprintf(console_input, sizeof(console_input), "%s",
-                                          replacement.c_str());
-                            console_focus = true;
-                        }
-                        ImGui::SameLine();
-                    }
-                    ImGui::NewLine();
-                }
-                ImGui::EndChild();
                 ImGui::End();
+                pop_console_style();
                 if (!console_open) {
                     platform.set_relative_mouse(true);
                 }
             }
 
-            if (console.get_bool("cl_showmovement")) {
+            if (console.get_bool("cl_showmovement") && !main_menu_open) {
                 ImGui::SetNextWindowPos({12.0f, 12.0f}, ImGuiCond_Always);
                 ImGui::SetNextWindowBgAlpha(0.45f);
                 ImGui::Begin("##movement_debug", nullptr,
@@ -1999,7 +3353,12 @@ int main(int argc, char** argv) {
                 ImGui::End();
             }
 
-            if (console.get_bool("cl_showfps")) {
+            const int showfps = console.get_int("cl_showfps", 0);
+            if (showfps > 0 && !main_menu_open) {
+                const float raw_fps = ImGui::GetIO().Framerate;
+                smoothed_fps =
+                    smoothed_fps <= 0.0f ? raw_fps : smoothed_fps * 0.92f + raw_fps * 0.08f;
+                const float shown_fps = showfps >= 2 ? smoothed_fps : raw_fps;
                 ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x - 12.0f, 12.0f},
                                         ImGuiCond_Always, ImVec2{1.0f, 0.0f});
                 ImGui::SetNextWindowBgAlpha(0.35f);
@@ -2007,8 +3366,37 @@ int main(int argc, char** argv) {
                              ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                                  ImGuiWindowFlags_NoSavedSettings |
                                  ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
-                ImGui::Text("%.0f FPS  %.2f ms", ImGui::GetIO().Framerate,
+                ImGui::Text("%.0f FPS  %.2f ms", shown_fps, 1000.0f / std::max(shown_fps, 1.0f));
+                if (showfps >= 3 && network) {
+                    ImGui::Text("ping %.0f ms  loss %.1f%%", network->rtt_seconds() * 1000.0,
+                                network->last_prediction_error() * 100.0f);
+                }
+                ImGui::End();
+            }
+
+            const int net_graph = console.get_int("net_graph", 0);
+            if (net_graph > 0 && !main_menu_open) {
+                const float y = console.get_int("cl_showfps", 0) > 0 ? 54.0f : 12.0f;
+                ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x - 12.0f, y}, ImGuiCond_Always,
+                                        ImVec2{1.0f, 0.0f});
+                ImGui::SetNextWindowBgAlpha(0.35f);
+                ImGui::Begin("##net_graph", nullptr,
+                             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                 ImGuiWindowFlags_NoSavedSettings |
+                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+                ImGui::Text("FPS %.0f  frame %.2f ms", ImGui::GetIO().Framerate,
                             1000.0f / std::max(ImGui::GetIO().Framerate, 1.0f));
+                ImGui::Text("tick %llu  sim %.0f Hz", static_cast<unsigned long long>(sim_tick),
+                            1.0 / rules.fixed_dt);
+                if (network) {
+                    ImGui::Text("ping %.0f ms  snapshots %llu", network->rtt_seconds() * 1000.0,
+                                static_cast<unsigned long long>(network->snapshots_received()));
+                    ImGui::Text("pred err %.2f  ack %u", network->last_prediction_error(),
+                                network->last_acknowledged());
+                } else {
+                    ImGui::Text("local  bots %zu  kills %d", practice_bots.size(),
+                                practice_bot_kills);
+                }
                 ImGui::End();
             }
         }
@@ -2072,18 +3460,22 @@ int main(int argc, char** argv) {
                                 network->reloading() ? " R" : "", bomb, buy_hint);
             }
 
-            platform.set_title(std::format(
-                "Open-Strike | {} | kbd {} | player {} hp {:.0f} | {} | FPS {:.0f} | "
-                "avg {:.2f}ms | p99 {:.2f}ms | 1% low {:.0f} | sim {:.0f}Hz | tick {} | "
-                "pos ({:.1f}, {:.1f}, {:.1f}) | speed {:.1f} | grounded {} | "
-                "duck {:.2f} | ammo {}/{} | {}",
-                renderer.device_name(), platform.keyboard_layout_name(),
-                network ? network->player_id() : 0, network ? network->health() : 100.0f,
-                match_status, fps, frame_stats.average_ms(), frame_stats.percentile_ms(0.99),
-                frame_stats.one_percent_low_fps(), tps, sim_tick, state.position.x,
-                state.position.y, state.position.z, speed, state.grounded ? "yes" : "no",
-                state.ducking, weapon_state.ammo_in_mag, weapon_state.reserve_ammo,
-                last_shot_status));
+            if (main_menu_open) {
+                platform.set_title("Open-Strike");
+            } else {
+                platform.set_title(std::format(
+                    "Open-Strike | {} | kbd {} | player {} hp {:.0f} | {} | FPS {:.0f} | "
+                    "avg {:.2f}ms | p99 {:.2f}ms | 1% low {:.0f} | sim {:.0f}Hz | tick {} | "
+                    "pos ({:.1f}, {:.1f}, {:.1f}) | speed {:.1f} | grounded {} | "
+                    "duck {:.2f} | ammo {}/{} | {}",
+                    renderer.device_name(), platform.keyboard_layout_name(),
+                    network ? network->player_id() : 0, network ? network->health() : 100.0f,
+                    match_status, fps, frame_stats.average_ms(), frame_stats.percentile_ms(0.99),
+                    frame_stats.one_percent_low_fps(), tps, sim_tick, state.position.x,
+                    state.position.y, state.position.z, speed, state.grounded ? "yes" : "no",
+                    state.ducking, weapon_state.ammo_in_mag, weapon_state.reserve_ammo,
+                    last_shot_status));
+            }
             title_timer = 0.0;
             frames_since_title = 0;
             title_ticks = 0;
@@ -2099,7 +3491,7 @@ int main(int argc, char** argv) {
     }
 
     std::string config_save_error;
-    if (!console.save_config("openstrike.cfg", config_save_error)) {
+    if (!console.save_config(config_save_error)) {
         log::warn("Could not save config: {}", config_save_error);
     }
 

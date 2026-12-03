@@ -18,22 +18,23 @@ TEST(HudLayout, AnchorsMatchCS2Containers) {
     EXPECT_NEAR(top.x + top.w * 0.5f, kW * 0.5f, 1.0f);
     EXPECT_LT(top.y, kH * 0.05f);
 
-    const Rect money = money_rect(kW, kH);
-    EXPECT_LT(money.x, kW * 0.05f);
-    EXPECT_GT(money.y, kH * 0.7f);
-
-    const Rect health = health_ammo_rect(kW, kH);
-    EXPECT_NEAR(health.x + health.w * 0.5f, kW * 0.5f, 1.0f);
+    const Rect health = health_rect(kW, kH);
+    EXPECT_LT(health.x, kW * 0.06f);
     EXPECT_GT(health.y, kH * 0.8f);
 
-    const Rect weapon = weapon_rect(kW, kH);
-    EXPECT_GT(weapon.x, kW * 0.7f);
-    EXPECT_GT(weapon.y, kH * 0.8f);
+    const Rect ammo = ammo_rect(kW, kH);
+    EXPECT_GT(ammo.x, kW * 0.7f);
+    EXPECT_GT(ammo.y, kH * 0.8f);
+
+    const Rect feed = kill_feed_rect(kW, kH);
+    EXPECT_GT(feed.x, kW * 0.65f);
+    EXPECT_LT(feed.y, kH * 0.05f);
 }
 
 TEST(HudLayout, ElementsStayOnScreen) {
-    for (const Rect r : {radar_rect(kW, kH), top_center_rect(kW, kH), money_rect(kW, kH),
-                         health_ammo_rect(kW, kH), weapon_rect(kW, kH), buy_menu_rect(kW, kH)}) {
+    for (const Rect r :
+         {radar_rect(kW, kH), top_center_rect(kW, kH), kill_feed_rect(kW, kH), health_rect(kW, kH),
+          armor_rect(kW, kH), ammo_rect(kW, kH), buy_menu_rect(kW, kH)}) {
         EXPECT_GE(r.x, 0.0f);
         EXPECT_GE(r.y, 0.0f);
         EXPECT_LE(r.right(), kW + 0.01f);
@@ -58,11 +59,19 @@ TEST(HudLayout, BuyMenuColumnsAreOrderedAndInsidePanel) {
 }
 
 TEST(HudLayout, BottomHudDoesNotOverlap) {
-    const Rect health = health_ammo_rect(kW, kH);
-    const Rect weapon = weapon_rect(kW, kH);
-    const Rect money = money_rect(kW, kH);
-    EXPECT_LE(health.right(), weapon.x);
-    EXPECT_LE(money.right(), health.x);
+    const Rect health = health_rect(kW, kH);
+    const Rect armor = armor_rect(kW, kH);
+    const Rect ammo = ammo_rect(kW, kH);
+    EXPECT_LE(health.right(), armor.x);
+    EXPECT_LE(armor.right(), ammo.x);
+    EXPECT_LE(health.bottom(), kH);
+    EXPECT_LE(ammo.bottom(), kH);
+}
+
+TEST(HudLayout, TopHudDoesNotOverlapKillFeed) {
+    const Rect top = top_center_rect(kW, kH);
+    const Rect feed = kill_feed_rect(kW, kH);
+    EXPECT_LE(top.right(), feed.x);
 }
 
 } // namespace

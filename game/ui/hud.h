@@ -22,6 +22,25 @@ struct KillFeedEntry {
     std::string victim;
 };
 
+struct CrosshairState {
+    int style = 2; // 0 none (Open-Strike), 2 legacy dynamic, 4 static cross, 6 dot
+    float size = 5.0f;
+    float gap = 0.0f;
+    float thickness = 0.5f;
+    float dynamic_spread = 0.0f;
+    bool t_style = false;
+    bool dot = false;
+    bool outline = false;
+    uint8_t red = 80;
+    uint8_t green = 255;
+    uint8_t blue = 120;
+    uint8_t alpha = 230;
+    uint8_t outline_red = 0;
+    uint8_t outline_green = 0;
+    uint8_t outline_blue = 0;
+    uint8_t outline_alpha = 180;
+};
+
 struct HudState {
     bool networked = false;
     int health = 100;
@@ -47,6 +66,10 @@ struct HudState {
     bool reloading = false;
     bool buy_menu_open = false;
     bool show_scoreboard = false;
+    float safezone_x = 1.0f;
+    float safezone_y = 1.0f;
+    float hud_scale = 1.0f;
+    CrosshairState crosshair;
     std::vector<ScoreboardPlayer> scoreboard;
     std::vector<KillFeedEntry> kill_feed;
 };

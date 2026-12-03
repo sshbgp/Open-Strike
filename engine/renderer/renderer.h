@@ -110,6 +110,7 @@ class Renderer {
     void set_sun(const RenderSun& sun);
     void set_shadow_quality(int quality); // 0 low, 1 medium, 2 high, 3 ultra
     void set_msaa_samples(int samples);   // 1, 2, 4, 8 where supported
+    void set_vsync(bool enabled);
     void set_viewmodel(const RenderViewmodel& viewmodel);
     void set_world_boxes(std::span<const RenderBox> boxes);
     void set_world_mesh(const RenderMesh& mesh);
