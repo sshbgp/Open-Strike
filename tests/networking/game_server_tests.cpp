@@ -876,3 +876,46 @@ TEST(GameServer, DropRequestThrowsHeldGunButNotKnife) {
         << "knife stays";
     EXPECT_EQ(game.dropped_weapons().items().size(), 1u);
 }
+
+// A stall (no inputs arriving) followed by a burst must not leave a standing input delay: the
+// server runs an extra queued input per tick until the backlog is back to its target.
+TEST(GameServer, InputBacklogAfterAStallDrains) {
+    GameServer game{test_config(1), test_rules(), CollisionWorld{}};
+    const Endpoint endpoint{"127.0.0.1", 9000};
+    (void)connect(game, endpoint, 0.0);
+    for (int i = 0; i < 20; ++i) { // 20 ticks with nothing received
+        game.tick(0.0);
+    }
+    for (uint32_t i = 1; i <= 20; ++i) { // then all 20 arrive at once
+        deliver(game, endpoint, serialize_input_command(input_command(i, i)), 0.0);
+    }
+    for (int i = 0; i < 12; ++i) {
+        game.tick(0.0);
+    }
+    // One input per tick would have run 12; draining runs up to two per tick.
+    EXPECT_GT(game.sessions().front().last_processed_command, 12u);
+    EXPECT_LE(game.sessions().front().commands.size(), 2u);
+}
+
+// Speed-hack guard: a client sending two inputs per tick moves no farther than an honest client
+// (one per tick) beyond the fixed catch-up credit of 16 inputs.
+TEST(GameServer, FastInputStreamCannotOutrunTheTickRate) {
+    const auto distance = [](int inputs_per_tick) {
+        GameServer game{test_config(1), test_rules(), CollisionWorld{}};
+        const Endpoint endpoint{"127.0.0.1", 9000};
+        (void)connect(game, endpoint, 0.0);
+        uint32_t sequence = 0;
+        for (int tick = 0; tick < 256; ++tick) {
+            for (int k = 0; k < inputs_per_tick; ++k) {
+                ++sequence;
+                deliver(game, endpoint, serialize_input_command(input_command(sequence, sequence)),
+                        0.0);
+            }
+            game.tick(0.0);
+        }
+        return game.sessions().front().state.position.x;
+    };
+    const float honest = distance(1);
+    ASSERT_GT(honest, 400.0f);
+    EXPECT_LE(distance(2), honest + 16.0f * 250.0f / 128.0f + 0.5f);
+}

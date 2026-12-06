@@ -29,6 +29,17 @@
         "OS_WARNINGS_AS_ERRORS": "OFF",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
+    },
+    {
+      "name": "linux-server-release",
+      "displayName": "Linux dedicated server (Release)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-server-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "OS_BUILD_TESTS": "ON",
+        "OS_WARNINGS_AS_ERRORS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -39,6 +50,10 @@
     {
       "name": "windows-gcc-release",
       "configurePreset": "windows-gcc-release"
+    },
+    {
+      "name": "linux-server-release",
+      "configurePreset": "linux-server-release"
     }
   ],
   "testPresets": [

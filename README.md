@@ -58,6 +58,7 @@ Full instructions and troubleshooting: [docs/building.md](docs/building.md).
 | [docs/building.md](docs/building.md) | Toolchain, build presets, tests, running every executable |
 | [docs/architecture.md](docs/architecture.md) | Modules, data flow, invariants, repository layout |
 | [docs/movement.md](docs/movement.md) | Movement reference measurements and the independent model they are checked against |
+| [docs/linux-server.md](docs/linux-server.md) | Building and running the dedicated server on a Linux VPS (systemd) |
 | [docs/wrench.md](docs/wrench.md) | Editor guide: tools, shortcuts, brushes, faces, playtest |
 | [docs/map-format.md](docs/map-format.md) | `.wmap` source format, OSBSP1 `.bsp` package, map conventions |
 | [docs/content-pipeline.md](docs/content-pipeline.md) | Materials, models, prefabs, Blender scripts, audio |

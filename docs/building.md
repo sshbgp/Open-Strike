@@ -65,6 +65,7 @@ runs the Windows build there.
 |---|---|
 | `windows-gcc-debug` | Default development build |
 | `windows-gcc-release` | Optimised build for playtesting and performance work |
+| `linux-server-release` | Linux only: the dedicated server, `net_client` and the server-side tests (see `docs/linux-server.md`) |
 
 ## CMake options
 

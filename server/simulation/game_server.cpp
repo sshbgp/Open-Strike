@@ -15,6 +15,8 @@ namespace ose::server {
 namespace {
 
 constexpr std::size_t kMaxQueuedCommands = 64;
+constexpr std::size_t kTargetQueuedCommands = 2;
+constexpr int kMaxCommandCredit = 16; // 0.125 s at 128 Hz of catch-up after a stall
 constexpr std::size_t kMaxCommandTicks = 256;
 // The bullet always starts at the server's eye position. The client's reported origin is only a
 // tamper check: honest clients predict the same position (errors are a few units at most).
@@ -1120,71 +1122,80 @@ void GameServer::tick(double now) {
             }
         }
 
-        MovementInput input{};
-        bool processed = false;
-        if (!session.commands.empty()) {
-            const net::InputCommand command = session.commands.front();
-            session.commands.pop_front();
-            if (command.sequence > session.last_processed_command) {
-                session.last_processed_command = command.sequence;
-                input = command.movement;
-                input.max_speed =
-                    weapon_def(session.active_weapon_id()).move_speed; // never the client's
-                session.last_input = input;
-                session.has_last_input = true;
-                session.last_yaw_degrees = command.yaw_degrees;
-                session.last_pitch_degrees = command.pitch_degrees;
-                session.last_processed_client_tick = command.client_tick;
-                apply_zoom_input(session, command);
-                session.scope_history.push_back(
-                    {command.client_tick, session.scoped, session.scope_start_client_tick});
-                while (session.scope_history.size() > kMaxCommandTicks) {
-                    session.scope_history.pop_front();
+        // One input per tick, plus one extra while a backlog stands and credit allows, so a burst
+        // after a late packet drains instead of becoming a permanent input delay.
+        session.command_credit = std::min(session.command_credit + 1, kMaxCommandCredit);
+        const int runs =
+            session.commands.size() > kTargetQueuedCommands && session.command_credit >= 2 ? 2 : 1;
+        for (int run = 0; run < runs; ++run) {
+            MovementInput input{};
+            bool processed = false;
+            if (!session.commands.empty()) {
+                const net::InputCommand command = session.commands.front();
+                session.commands.pop_front();
+                if (command.sequence > session.last_processed_command) {
+                    session.last_processed_command = command.sequence;
+                    input = command.movement;
+                    input.max_speed =
+                        weapon_def(session.active_weapon_id()).move_speed; // never the client's
+                    session.last_input = input;
+                    session.has_last_input = true;
+                    session.last_yaw_degrees = command.yaw_degrees;
+                    session.last_pitch_degrees = command.pitch_degrees;
+                    session.last_processed_client_tick = command.client_tick;
+                    apply_zoom_input(session, command);
+                    session.scope_history.push_back(
+                        {command.client_tick, session.scoped, session.scope_start_client_tick});
+                    while (session.scope_history.size() > kMaxCommandTicks) {
+                        session.scope_history.pop_front();
+                    }
+                    session.command_credit = std::max(session.command_credit - 1, 0);
+                    session.command_ticks.emplace_back(command.client_tick, server_tick_);
+                    while (session.command_ticks.size() > kMaxCommandTicks) {
+                        session.command_ticks.pop_front();
+                    }
+                    processed = true;
                 }
-                session.command_ticks.emplace_back(command.client_tick, server_tick_);
-                while (session.command_ticks.size() > kMaxCommandTicks) {
-                    session.command_ticks.pop_front();
-                }
-                processed = true;
             }
-        }
-        if (!processed && session.has_last_input) {
-            input = session.last_input;
-        }
-
-        const bool can_move =
-            match_.phase() == game::RoundPhase::live && session.alive && session.health > 0.0f;
-        if (!can_move) {
-            input = MovementInput{};
-        }
-
-        if (session.alive) {
-            // Other players are temporary boxes on top of the static world, removed after the
-            // step (no per-player copy of the map).
-            const std::size_t static_boxes = world_.boxes().size();
-            for (const ClientSession& other : sessions_) {
-                if (&other == &session || !other.alive) {
-                    continue;
-                }
-                const Vec3 half = movement_.hull_half_extents(other.state);
-                world_.add_box({{other.state.position.x - half.x, other.state.position.y - half.y,
-                                 other.state.position.z},
-                                {other.state.position.x + half.x, other.state.position.y + half.y,
-                                 other.state.position.z + half.z * 2.0f}});
+            if (!processed && session.has_last_input) {
+                input = session.last_input;
             }
 
-            const MovementState previous = session.state;
-            const MovementStep step = movement_.step(session.state, input, world_);
-            world_.truncate_boxes(static_boxes);
-            session.state = step.state;
+            const bool can_move =
+                match_.phase() == game::RoundPhase::live && session.alive && session.health > 0.0f;
+            if (!can_move) {
+                input = MovementInput{};
+            }
 
-            const MovementValidationResult validation =
-                validate_tick(previous, session.state, movement_.rules());
-            if (!validation.ok) {
-                session.state = previous;
-                ++session.validation_failures;
-                log::warn("Movement rejected for player {}: {}", session.player_id,
-                          validation.reason);
+            if (session.alive) {
+                // Other players are temporary boxes on top of the static world, removed after the
+                // step (no per-player copy of the map).
+                const std::size_t static_boxes = world_.boxes().size();
+                for (const ClientSession& other : sessions_) {
+                    if (&other == &session || !other.alive) {
+                        continue;
+                    }
+                    const Vec3 half = movement_.hull_half_extents(other.state);
+                    world_.add_box(
+                        {{other.state.position.x - half.x, other.state.position.y - half.y,
+                          other.state.position.z},
+                         {other.state.position.x + half.x, other.state.position.y + half.y,
+                          other.state.position.z + half.z * 2.0f}});
+                }
+
+                const MovementState previous = session.state;
+                const MovementStep step = movement_.step(session.state, input, world_);
+                world_.truncate_boxes(static_boxes);
+                session.state = step.state;
+
+                const MovementValidationResult validation =
+                    validate_tick(previous, session.state, movement_.rules());
+                if (!validation.ok) {
+                    session.state = previous;
+                    ++session.validation_failures;
+                    log::warn("Movement rejected for player {}: {}", session.player_id,
+                              validation.reason);
+                }
             }
         }
 

@@ -10,7 +10,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(googletest)
 
-add_executable(os_tests
+set(OS_TEST_SOURCES
     movement/movement_tests.cpp
     movement/movement_measurement_tests.cpp
     movement/movement_advanced_tests.cpp
@@ -40,8 +40,16 @@ add_executable(os_tests
     bots/bot_tests.cpp
     audio/audio_tests.cpp
 )
+set(OS_TEST_LIBS os_mapdoc os_game_rules os_server os_net os_weapons os_sim os_input)
+if(WIN32)
+    list(APPEND OS_TEST_LIBS os_audio os_game_bots os_wrench_core)
+else()
+    # Server-only build: drop the suites for the client, editor and audio.
+    list(FILTER OS_TEST_SOURCES EXCLUDE REGEX "^(ui|editor|bots|audio)/")
+endif()
+add_executable(os_tests ${OS_TEST_SOURCES})
 
-target_link_libraries(os_tests PRIVATE os_audio os_game_bots os_wrench_core os_mapdoc os_game_rules os_server os_net os_weapons os_sim os_input GTest::gtest_main)
+target_link_libraries(os_tests PRIVATE ${OS_TEST_LIBS} GTest::gtest_main)
 target_compile_definitions(os_tests PRIVATE OS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 target_compile_features(os_tests PRIVATE cxx_std_26)
 os_set_warnings(os_tests)

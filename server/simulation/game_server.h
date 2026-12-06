@@ -103,6 +103,7 @@ struct ClientSession {
     }
     std::deque<net::InputCommand> commands;
     std::deque<PendingAction> actions;
+    int command_credit = 0;                  // inputs the server may still run beyond one per tick
     uint32_t last_processed_client_tick = 0; // client tick of the last simulated command
     // Server-owned scope state (only weapons with a zoom FOV).
     bool scoped = false;

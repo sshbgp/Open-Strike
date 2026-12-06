@@ -57,6 +57,7 @@ target_compile_features(os_game_bots PUBLIC cxx_std_26)
 target_link_libraries(os_game_bots PUBLIC os_core os_sim os_weapons)
 os_set_warnings(os_game_bots)
 
+if(WIN32)
 add_library(os_game_ui STATIC
     ui/hud.cpp
     ui/front_end.cpp
@@ -70,3 +71,4 @@ os_set_warnings(os_game_ui)
 add_library(OpenStrike::GameUi ALIAS os_game_ui)
 
 add_subdirectory(client)
+endif()

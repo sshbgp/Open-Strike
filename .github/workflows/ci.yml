@@ -31,6 +31,19 @@ jobs:
         shell: msys2 {0}
         run: ctest --preset windows-gcc-debug
 
+  linux-server:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GCC 14 and Ninja
+        run: sudo apt-get update && sudo apt-get install -y g++-14 ninja-build
+      - name: Configure
+        run: cmake --preset linux-server-release -DCMAKE_CXX_COMPILER=g++-14
+      - name: Build
+        run: cmake --build --preset linux-server-release
+      - name: Test
+        run: build/linux-server-release/tests/os_tests --gtest_brief=1
+
   format:
     runs-on: ubuntu-24.04
     steps:

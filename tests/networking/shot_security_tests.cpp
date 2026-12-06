@@ -9,6 +9,9 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <thread>
+
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -626,13 +629,16 @@ TEST(ShotSecurityLoopback, ClientPredictsAtServerTickRate) {
         now += 1.0 / 64.0;
         (void)client.send_input(client.welcome_received() ? forward : MovementInput{}, 0.0f, 0.0f,
                                 now);
+        // Loopback delivery is not instant everywhere (Linux defers it): give packets a moment.
         for (int spin = 0; spin < 50; ++spin) {
             server.pump(now, false);
             client.receive(now);
+            std::this_thread::sleep_for(std::chrono::microseconds(20));
         }
         server.pump(now, true);
         for (int spin = 0; spin < 50; ++spin) {
             client.receive(now);
+            std::this_thread::sleep_for(std::chrono::microseconds(20));
         }
     }
     ASSERT_TRUE(client.welcome_received());
