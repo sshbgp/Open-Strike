@@ -1,0 +1,148 @@
+# Stage 1: server-authoritative shooting
+
+- **Implemented:** 2026-12-06, on top of `9e085c0`. Not committed.
+- **Protocol:** v9 → **v10**. Old clients and servers can't connect to new ones: version mismatches are rejected by every deserializer.
+- **Related:** audit findings F-1 … F-5, F-9, F-11, F-12 in [MASTER_TECHNICAL_AUDIT.md](../MASTER_TECHNICAL_AUDIT.md). Test evidence: [STAGE_1_TEST_REPORT.md](STAGE_1_TEST_REPORT.md).
+
+## 1. Original vulnerabilities and root causes
+
+| ID | Vulnerability (v9) | Root cause |
+|---|---|---|
+| F-1 | The client chose the spread: `fire_context.rng_seed = shot.sequence` | The only per-shot number the server had was the client's packet counter |
+| F-2 | Scope was trusted: `fire_context.scoped = shot.scoped` | The server had no scope state; scope was a per-shot client claim |
+| F-3 | A bullet started at the client's origin if it was within 128 units of the server eye; NaN passed (`NaN > 128` is false) | The origin came from the packet; the tolerance check was the only guard |
+| F-3b | Shots were resolved on arrival, against the server's *current* position | Inputs are queued and simulated one per tick, so on arrival the server state lagged the tick the client fired on |
+| F-4 | Client predicted at 1/128 s whatever `--tick` the server ran | `ServerWelcome` had no tick rate |
+| F-5 | No check that client and server have the same weapons | Weapon ids are catalog indices built from local `assets/weapons/*.osweapon` |
+| F-9 | Whole collision world copied per player per tick | Other players were added to a copy of the map |
+| F-11 (connect) | Every client joined with a permanent 1–3 tick input delay | Inputs sent before the welcome were re-sent in the first batches, stacking 2–4 commands in a one-per-tick queue that never drains |
+| F-12 (money) | Every client received every enemy's money | One snapshot for everybody |
+
+## 2. How shooting works now
+
+```
+client: input tick T (movement + zoom flag) ──► server queue ──► tick: simulate input T,
+client: shot {sequence, client_tick=T, view direction, predicted eye, weapon id}       record history,
+        ──► arrival: replay / tick-range checks ──► session.actions (FIFO with reload/select/drop)
+                                                     │ waits until input T has been simulated
+                                                     ▼
+                       handle_shot: alive + live round → direction → weapon id → server eye at T
+                       (origin tamper check) → scope state at T → server seed → try_fire
+                       (rate/ammo/reload) → lag-compensated resolve from the server eye
+```
+
+### Origin (`game_server.cpp` `handle_shot`)
+
+- The bullet starts at **the server's eye position for the shot's input tick**: `history_.rewind(shooter, server_tick_for(T))`, plus `eye_height(state)`, so crouching is handled.
+- The eye is inside the server-validated player hull. Map collision keeps that hull out of walls, so the origin can never be behind a wall or around a corner.
+- The client's origin is used only as a tamper check. A finite value is required by the deserializer, and the server rejects anything more than 64 units from its eye.
+- Honest clients predict the same position, so they lose nothing.
+
+Why this is correct rather than "just use the eye":
+- Weapons have no muzzle offset in gameplay; the v9 server also traced from the eye. There is no muzzle-obstruction rule to preserve.
+- The only open question was **which tick's eye**. Resolving the shot after its own input tick has been simulated gives exactly the position the client fired from, including movement in the same tick.
+
+### Ordering (`PendingAction`, `process_actions`)
+
+- Shots are queued and resolved in `tick()`, after all players have moved and been recorded, once `last_processed_client_tick >= shot.client_tick`.
+- Reload, weapon select and drop requests go into the same FIFO queue. "Fire, then reload" and "fire, then switch" therefore happen in the client's order (test `ShotThenSwitchKeepsClientOrder`).
+- Buy, plant and defuse are still handled on arrival. They do not interact with a pending shot.
+
+### Randomness
+
+- Seed = `shot_secret ^ player_id·K1 ^ shots_accepted·K2`, passed to the existing `Weapon::try_fire`, which also mixes in its own shot counter.
+- `shot_secret` is random per server process, or `GameServerConfig::shot_seed_secret` for reproducible tests and debugging. It is never sent.
+- The counter advances only on **accepted** shots. Rejected shots consume nothing: `try_fire` returns before changing any state.
+- Nothing in the packet affects the seed (tests: `ClientSequenceDoesNotChangeSpread`, `ServerSecretDecidesSpreadReproducibly`).
+- Fire modes: the catalog has only RPM-limited fire (no semi/burst fields exist). Every weapon is limited by `next_fire_time` on server time, so two shots on the same tick are refused.
+
+### Scope
+
+- The client sends the scope it wants as `InputCommand::zoom` (input flag bit 3) on every input. `ShotRequest::scoped` no longer exists.
+- When the server simulates an input it sets `session.scoped` (`apply_zoom_input`), but only if the player is alive, holds a weapon with a zoom FOV and is not reloading.
+- The scope ends on release, weapon switch, drop, reload, death and respawn (`reset_scope`).
+- **Scope-in time:** a shot is scoped only after the scope has been held for `kScopeInSeconds` = 0.1 s, counted in client input ticks (`scope_settled`, `engine/weapons/scope.h`).
+- **One scoped shot per scope:** after a scoped shot the zoom must be released and pressed again (`last_scoped_shot_tick`, `scope_needs_release`).
+- The state is recorded per input tick (`scope_history`). A shot is judged by the scope **on its own tick**, not by later inputs that were simulated before it was resolved. An earlier draft did the latter and turned every legitimate scoped AWP shot into a no-scope shot, because the client leaves the scope right after firing. The test caught it.
+- The client applies the same `scope_settled` rule to its local, cosmetic accuracy, so the predicted spread size matches the server's.
+
+### Validation (rejections increment `shots_rejected` and never consume ammo)
+
+| Check | Where |
+|---|---|
+| Wrong protocol version, truncated packet, trailing bytes, non-finite origin or direction | `deserialize_shot_request` (packet never parsed) |
+| Replay: `sequence` not greater than the last one | arrival |
+| `client_tick` more than 16 ticks ahead of the newest input, or more than 256 behind the newest simulated input | arrival |
+| More than 32 queued actions | arrival |
+| Shot whose input never arrives (256 ticks) | `process_actions` |
+| Round not live, shooter dead | `handle_shot` |
+| Direction length outside 0.5–2, or steeper than the 89° pitch clamp | `handle_shot` |
+| `weapon_id` ≠ server active weapon | `handle_shot` |
+| Client origin more than 64 units from the server eye | `handle_shot` |
+| Fire rate, empty magazine, reloading | `Weapon::try_fire` (server time) |
+| Invalid select slot (> 2 at parse; empty slot at run) | parser / `handle_select_weapon` |
+
+## 3. Client prediction and reconciliation
+
+- **Movement:** unchanged (prediction plus replay of unacknowledged inputs). The client now predicts at the server's rate from `ServerWelcome::tick_rate`: `PredictingClient::set_tick_seconds`, and `rules.fixed_dt` in `main.cpp`.
+- **Inputs before the welcome:** predicted but not sent, so no stale inputs queue up on the server.
+- **Shots:**
+  - The client still fires instantly: tracer, sound, recoil, viewmodel, ammo counter.
+  - Its spread is **cosmetic**, from a local seed.
+  - The server's damage result is the only one that counts, and it reaches the client as health, kills and ammo in snapshots.
+  - The client cannot know the server's spread. That is deliberate: if it could, a cheat could pre-compensate aim ("no-spread").
+  - Consequence: a tracer can show a slightly different spread from the server's. The spread *size* matches, because both sides use the same `try_fire` inputs and the same scope rule; only the random offset within it differs.
+- **Weapon state:** the client mirrors the server's inventory, ammo and reload flag from snapshots (unchanged).
+- **Tick rate:** the client predicts at the welcome's rate.
+- **Weapon catalog:** `ServerWelcome::catalog_hash` must equal the client's `weapon_catalog_hash()`. Otherwise the client stops, sets `incompatible()`, and logs "server has different weapon data".
+
+## 4. What clients receive
+
+| Data | Own team | Other team |
+|---|---|---|
+| Position, velocity, aim, health, armour, alive, weapon ids, ammo/reserve, reloading, kills/deaths/ping | sent | sent |
+| Money | sent | **`kMoneyHidden` (-1)**; the scoreboard shows "-" |
+
+The server serializes one snapshot per team (`build_snapshot_for`, `build_snapshot_packets`).
+
+Remaining disclosure, documented rather than fixed:
+- **Enemy positions are still sent always.** Positional audio (footsteps, shots) and third-person rendering use them. Line-of-sight culling needs PVS data from the map compiler (roadmap Stage 7), plus an "audible" radius rule.
+- **Enemy ammo stays.** The client animates remote fire and reload from ammo changes (`main.cpp` `activity.observe`, `game_audio.remote_ammo`).
+
+## 5. Files changed
+
+| File | Change |
+|---|---|
+| `engine/networking/protocol.{h,cpp}` | v10; `InputCommand::zoom` and unknown-flag rejection; `ShotRequest` loses `scoped`, rejects non-finite vectors and trailing bytes; `ServerWelcome::tick_rate` (16–512) and `catalog_hash`; `kMoneyHidden`; `ByteReader::finite_vec3` |
+| `server/simulation/game_server.{h,cpp}` | Shot secret, `PendingAction` queue, `process_actions`, `apply_zoom_input`, `scope_history`, `server_tick_for`, new `handle_shot`, per-team snapshots, welcome fields, no per-tick world copy |
+| `engine/collision/collision.h` | `truncate_boxes` (remove temporary obstacles, keep capacity) |
+| `engine/weapons/scope.h` | `kScopeInSeconds`, `scope_in_ticks`, `scope_settled` (shared by client and server) |
+| `engine/weapons/weapon_catalog.{h,cpp}` | `weapon_catalog_hash()` |
+| `engine/networking/network_client.{h,cpp}`, `predicting_client.{h,cpp}` | Zoom input, weapon id in shots, welcome checks, server tick rate, no inputs before the welcome |
+| `game/client/main.cpp` | Sends zoom and weapon id, scope-in rule for local accuracy, prediction at the server rate, catalog hash, incompatibility log |
+| `game/ui/hud.cpp` | Hidden money shows "-" |
+| `server/dedicated/main.cpp` | Stats line: shots received/accepted/rejected and input queue depth |
+| `tools/net_client/main.cpp` | New `send_shot` signature |
+| `tests/…` | New `shot_security_tests.cpp` (26 tests); updated server and protocol tests |
+
+## 6. Performance
+
+- **Server tick, 10 players, 2,000-box map, release** (`GameServerPerf.TenPlayerTickCost`, 3 runs each):
+  - before: 217 / 219 / 225 µs;
+  - after: 27 / 28 / 31 µs, and 34–38 µs in a later run.
+  - This is about 6–8× faster, from removing the per-player map copy.
+- **Shot path:** no per-shot heap allocation was added. The queue is a deque of small structs. The scope lookup walks at most 256 samples from the newest end, normally 1–2.
+- **Remaining allocation:** `pellet_directions` (pre-existing).
+- **Snapshots:** up to 2 serializations per send instead of 1 (one per team). Not measured; expected to be small next to the per-tick cost.
+
+## 7. Remaining risks and follow-up (recorded in the roadmap)
+
+1. **Input queue after jitter** (remaining part of F-11). A burst of packets can leave 1–2 inputs queued, adding 8–16 ms of input and shot latency until a gap; this was seen as `q1`/`q2` in the runtime log. Fix with bounded catch-up, processing extra inputs only while total processed ≤ ticks elapsed, which keeps it speed-hack safe.
+2. **Prediction ignores other players' bodies** (F-4 remainder). This produces corrections when players touch; seen as an error of up to 9.6 units in the two-client run.
+3. **Server tick pacing** (F-10): no high-resolution timer yet.
+4. **Bullets use brush bounding boxes** (F-8).
+5. **Enemy positions always sent** (see §4). Needs PVS.
+6. **Aim is the client's** (inherent to FPS). Aimbots need statistical detection, not protocol checks.
+7. **Late shots:** if a shot arrives after later inputs, its origin is still correct (history), but the target rewind uses the existing RTT clamp (≤ 200 ms). Sub-tick timestamps remain roadmap M7.3.
+8. **Scope-in time 0.1 s is a new balance rule.** Quick-scopes faster than that are no-scope shots (the client shows the same). Tune `kScopeInSeconds` if it feels wrong.
+9. **Not verified:** a real match with several human players, packet loss and reordering on a real network, and bandwidth.

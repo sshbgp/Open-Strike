@@ -756,7 +756,7 @@ void draw_scoreboard(ImDrawList* draw, const HudState& state, float width, float
             text_right(draw, cols[3], y + 3.0f * scale, 12.0f * scale, kMuted,
                        std::to_string(player.ping_ms).c_str());
             text_right(draw, cols[4], y + 3.0f * scale, 12.0f * scale, kTeamT,
-                       std::to_string(player.money).c_str());
+                       player.money < 0 ? "-" : std::to_string(player.money).c_str());
             y += row_h;
             alt = !alt;
         }

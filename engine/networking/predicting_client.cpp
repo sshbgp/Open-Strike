@@ -19,6 +19,10 @@ PredictingClient::PredictingClient(uint32_t player_id, MovementRules rules, Coll
     : player_id_(player_id), movement_(with_tick_seconds(rules, tick_seconds)),
       world_(std::move(world)) {}
 
+void PredictingClient::set_tick_seconds(double tick_seconds) {
+    movement_ = Movement{with_tick_seconds(movement_.rules(), tick_seconds)};
+}
+
 InputCommand PredictingClient::make_command(const MovementInput& input, float yaw_degrees,
                                             float pitch_degrees) {
     InputCommand command;

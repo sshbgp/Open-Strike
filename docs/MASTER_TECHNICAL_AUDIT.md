@@ -1,0 +1,198 @@
+# Open-Strike master technical audit
+
+- **Repository:** `main` @ `9e085c0386e1aadfd2b954db5872ad8c225b705c`, clean working tree, 2026-12-06.
+- **Scope:** read-only investigation of the engine (Briscard), game, server, Wrench, tools, assets, tests and CI. No source, asset, config or existing doc was changed. Only `docs/audit/*`, this file and `docs/MASTER_DEVELOPMENT_ROADMAP.md` were added.
+
+Detail files:
+- [Engine](audit/ENGINE_AUDIT.md)
+- [Gameplay](audit/GAMEPLAY_AUDIT.md)
+- [Weapons](audit/WEAPON_AUDIT.md)
+- [Characters and animation](audit/CHARACTER_ANIMATION_AUDIT.md)
+- [Asset pipeline](audit/ASSET_PIPELINE_AUDIT.md)
+- [Networking and security](audit/NETWORKING_SECURITY_AUDIT.md)
+- [Maps and Wrench](audit/MAP_EDITOR_AUDIT.md)
+- [UI and audio](audit/UI_AUDIO_AUDIT.md)
+- [Performance](audit/PERFORMANCE_AUDIT.md)
+- [Build and testing](audit/BUILD_TESTING_AUDIT.md)
+
+> **Update 2026-12-06 (Stage 1 implemented, uncommitted):**
+> - **Fixed:** F-1, F-2, F-3, F-4 (tick rate and spread-size consistency), F-5 (weapon catalog; map hash still open), F-9, and part of F-12 (enemy money).
+> - **Root cause found and fixed** for the connect-time part of F-11.
+> - **Still open:** F-4 (player boxes in prediction), F-8, F-10, F-11 (jitter), F-12 (positions).
+>
+> Evidence: [implementation/STAGE_1_TEST_REPORT.md](implementation/STAGE_1_TEST_REPORT.md). The findings below are kept as written at `9e085c0`; the status table in section 3 is updated.
+
+## How evidence is labelled
+
+| Label | Meaning |
+|---|---|
+| [DOC] | Claimed by documentation |
+| [SRC] | Read in source code (path:line given) |
+| [TEST] | Covered by a test that was **executed**: 269/269 locally on 2026-12-06 and in CI run 47618476182 |
+| [RUN] | Observed in a running program: today's 12 s dedicated-server run, the asset validator run, and control-port checks from earlier today |
+| [UNVERIFIED] | Not checked |
+
+What was **not** executed: a multi-client online match, bandwidth and frame-time benchmarks, packet-loss runs, Blender scripts in CI.
+
+## 1. Executive summary
+
+Open-Strike is a real, working, server-authoritative FPS foundation. It is not a prototype shell.
+- **Movement** is complete and well tested (52 tests).
+- **Weapons, rules and the dedicated server** are mostly in place.
+- **Competitive rounds and economy** exist online.
+- **The rendering and asset pipeline** produce textured, animated weapons end to end.
+
+The gap to a competitive game is concentrated in four places:
+
+1. **Shot security:** the server trusts the client's spread seed and scope flag, and allows a 3 m shot-origin offset.
+2. **Missing match mechanics:** grenades are not on the server; plant and defuse are instant; there is no bomb entity, defuse kit, deploy time or spectator.
+3. **Content breadth:** 8 of about 40 roster roles, one map, one character model, no recorded sounds, procedural animations and generic recoil.
+4. **Production infrastructure:** no lighting bake, PVS, prop collision, benchmarks or end-to-end network tests.
+
+## 2. Architecture (actual)
+
+```
+SDL3 platform ─ input ─┐
+                       ├─ client (game/client/main.cpp, 3,904 lines)
+D3D11 renderer ────────┤     • offline: own rules for DM/TDM/duel/practice (no game::Match)
+SDL3 audio (synth) ────┤     • online: PredictingClient + SnapshotInterpolator ── UDP ──┐
+ImGui UI ──────────────┘                                                                 │
+                                                                                         ▼
+                                   openstrike_server ── GameServer (128 Hz) ── Match (rules/economy/bomb)
+                                                         ├─ MovementSimulator + CollisionWorld (brushes)
+                                                         ├─ Weapon / resolve_shot / LagCompensation
+                                                         └─ DroppedWeapons
+Wrench editor ── os_wrench_core (document, brushes, compiler) ── .wmap → .bsp
+Blender (headless scripts / live bridge) ── GLB + PBR PNG ── assets/ ── validator / Model Inspector / hot reload
+```
+
+Assessment:
+- The library split (`os_core`, `os_sim`, `os_weapons`, `os_net`, `os_game_rules` with no graphics dependencies) is sound for a competitive FPS and lets the server run headless.
+- The weak points are the monolithic client `main.cpp`, offline play bypassing `game::Match`, and positional weapon ids with no content handshake.
+
+## 3. Status by system
+
+| System | Status | Key evidence | Detail |
+|---|---|---|---|
+| Fixed 128 Hz simulation (client and server) | 1 VERIFIED (average) / 8 pacing | `main.cpp:290`; server 128 ticks/s [RUN]; no high-resolution timer | Engine §3 |
+| Movement and collision | 1 VERIFIED | 52 tests | Gameplay §1 |
+| Client prediction and reconciliation | 3 PARTIAL | Now tested against the real `GameServer` over UDP (`ShotSecurityLoopback`); follows the server tick rate; player boxes still missing in prediction | Gameplay §1 |
+| Shooting (fire rate, ammo, damage, lag compensation) | 1 VERIFIED | `handle_shot` | Gameplay §2 |
+| Shot validation | 2 IMPLEMENTED BUT NOT RUNTIME VERIFIED online (Stage 1; unit, loopback and local process tests pass) | Server seed, server scope, server eye origin, ordered actions | [Stage 1](implementation/STAGE_1_SHOT_SECURITY.md) |
+| Recoil | 4 PLACEHOLDER | `make_recoil` generator for all weapons | Gameplay §3 |
+| Hitboxes | 3 PARTIAL | Stacked boxes, not skeletal | Gameplay §2 |
+| Bullet penetration geometry | 8 NEEDS REFACTORING | Uses brush bounding boxes | Engine §5 |
+| Match flow, MR12, overtime, economy | 1 VERIFIED | 16 tests | Gameplay §4 |
+| Bomb plant/defuse | 4 PLACEHOLDER | Instant; no bomb entity; no kit | Gameplay §4 |
+| Grenades | 3 PARTIAL (offline) / 6 MISSING online; molotov and decoy 6 | No packet types; 0 server references | Gameplay §5 |
+| Weapon catalog | 3 PARTIAL | 8 entries; positional ids, no hash | Weapons |
+| Weapon drop/pickup | 1 VERIFIED | Tests + online run | Weapons |
+| Weapon switch/deploy time | 6 MISSING | 0 references | Gameplay §2 |
+| Weapon Maker | 3 PARTIAL | No pattern editor or asset binding | Weapons §4 |
+| Third-person character | 3 PARTIAL | 1 model, 41 clips, no team variants, no IK | Characters |
+| First-person viewmodels | 2 IMPLEMENTED (procedural clips) | 11 rigs | Characters |
+| Blender → game pipeline (weapons) | 1 VERIFIED | Scripts + validator + hot reload | Pipeline |
+| Character/prop pipeline | 3 PARTIAL | Not scripted; no prop collision or LOD | Pipeline |
+| Renderer core (PBR, shadows, MSAA, skinning) | 1 VERIFIED | Screenshots | Engine §4 |
+| Point lights, post-processing, occlusion culling, LOD, BC textures | 5/6 MISSING | | Engine §4 |
+| Maps / Wrench | 3 PARTIAL | Blockout-ready; no bake, PVS or prop collision; 1 map | Maps |
+| Audio | 3 PARTIAL | Synthesized only; no occlusion | UI/Audio |
+| HUD/menus | 2/3 | New menu; other screens in the old style; no spectator or results screens | UI/Audio |
+| Dedicated server operations | 3 PARTIAL | No config file, RCON or metrics | Network §6 |
+| Bots | 3 PARTIAL | Offline only | Gameplay §6 |
+| Offline competitive mode | 6 MISSING | Client never uses `game::Match` | Engine §2 |
+| Build/CI | 1 VERIFIED | CI green at `9e085c0` | Build |
+| Performance instrumentation | 6 MISSING | No GPU timers, tick histogram or benchmark | Performance |
+
+## 4. Critical findings (detailed)
+
+**F-1 (P0) Client-chosen spread seed.**
+- Where: `server/simulation/game_server.cpp:647` (`fire_context.rng_seed = shot.sequence`).
+- Problem: `shot.sequence` comes from the client and is not validated, so the client controls where the server's spread puts each bullet.
+- Fix: a server-side seed, `hash(secret, player_id, weapon shots_fired, server_tick)`.
+- Test: the same shot with different sequence numbers gives the same server direction.
+
+**F-2 (P0) Trusted scope flag.**
+- Where: `game_server.cpp:646`.
+- Problem: the no-scope penalty (`weapon.cpp:122-124`) can be bypassed.
+- Fix: send the zoom button in `InputCommand`; the server tracks scope state and scope-in time.
+
+**F-3 (P1) Shot origin.**
+- Where: `game_server.cpp:18, 632`.
+- Problem: a 128-unit tolerance, and NaN passes.
+- Fix: use the server's rewound eye position, and reject non-finite vectors in `deserialize_shot_request`.
+
+**F-4 (P1) Prediction and server disagree.**
+- Problem:
+  - the server collides players with each other (`:844`), the predictor does not (`predicting_client.cpp:69`);
+  - client and server spread seeds differ (`main.cpp:2739` versus `:647`);
+  - the client tick is fixed at 1/128 while the server tick is configurable (`server/dedicated/main.cpp:70`).
+- Fix: add player boxes to prediction, put the server-derived seed in the snapshot (or show cosmetic-only client spread), and send the tick rate in the welcome.
+
+**F-5 (P1) No content handshake.**
+- Problem: weapon ids are catalog indices from local files (`weapon_catalog.cpp:151-175`), and nothing checks that the client and server match.
+- Fix: add catalog, map and tick-rate fields to `ServerWelcome` and refuse on mismatch.
+
+**F-6 (P1) Grenades are client-only.**
+- Problem: `protocol.h:20-36` has no grenade packet.
+- Fix: reuse `engine/weapons/grenade.*` on the server (roadmap M2.5).
+
+**F-7 (P1) Instant plant and defuse, and no bomb entity.**
+- Where: `match.cpp` `plant_bomb` / `defuse_bomb`; the carrier is lost on death.
+
+**F-8 (P1) Bullets use brush bounding boxes.**
+- Where: `server/dedicated/main.cpp:194-198`.
+- Problem: slanted brushes block bullets in empty space.
+- Fix: ray against the convex planes, as collision already does.
+
+**F-9 (P1) Per-tick collision-world copy.**
+- Where: `game_server.cpp:844`.
+
+**F-10 (P1) Server tick pacing.**
+- Problem: no high-resolution timer (`server/dedicated/main.cpp:301`).
+
+**F-11 (P1) Input queue up to 64 commands.**
+- Where: `:539`.
+- Problem: latency can persist after bursts or clock drift.
+
+**F-12 (P2) Every player's money and position goes to everyone.**
+- Where: `build_snapshot`.
+- Problem: wallhack and economy information leak.
+
+**F-13 (P2) Offline play bypasses `game::Match`.**
+- Problem: there is no offline competitive mode, and the same rules are duplicated by hand.
+
+**F-14 (P2) `game/client/main.cpp` is 3,904 lines.**
+
+**F-15 (P2) Docs drift.**
+- `architecture.md` says protocol 8 (the code is at 9).
+- `online.md`, `steam-integration.md` and roadmap M7.2 plan a Linux server against the Windows-only decision of 2026-12-05.
+
+**F-16 (P2) Orphan and leftover assets.**
+- `pistol`, `sniper` and `knife` GLBs are unused.
+- `ak47.glb` carries 9 `Armature.003|…` clips.
+- The AK-47 and "Default Rifle" have identical stats.
+
+## 5. Coverage snapshots
+
+- **Weapons:** 8 roster roles of about 40 (2 pistols, 2 rifles, 1 shotgun, 1 sniper, 2 knives).
+  - 0 SMGs, 0 machine guns.
+  - 3 grenade types offline only; 0 molotov or decoy.
+  - No defuse kit or Zeus.
+  - All recoil generic. No per-weapon sounds.
+  - Details: [WEAPON_AUDIT](audit/WEAPON_AUDIT.md).
+- **Characters:** 1 model for both teams, 41 third-person clips. Missing: plant, defuse, throw, team variants, IK, skeletal hitboxes.
+- **Viewmodels:** 11 rigs. Only the AK has holster, dry-fire and idle variations. No grenade or bomb viewmodels. Gloves are colours only.
+
+## 6. Documentation consistency
+
+| Doc | Claim | Reality |
+|---|---|---|
+| `architecture.md:72` | "protocol version 8" | v9 (`protocol.h:17`) |
+| `architecture.md:73` | Server simulates "at the same fixed tick" | Only when the server runs at its default `--tick 128`; nothing enforces it |
+| `core-game-roadmap.md:23` | Prediction "Tested" | Tested against the lab server, not `GameServer` |
+| `core-game-roadmap.md:35` | "Dedicated server, 128 Hz … Tested" | Average rate true; pacing not measured |
+| `online.md:13`, `steam-integration.md:47-64`, roadmap M7.2 | Linux server build | Contradicts the Windows-only decision; needs an explicit decision (a Windows server is fine for a VPS running Windows) |
+| `core-game-roadmap.md:38` | "other weapons still static" | Outdated: all 11 viewmodels are rigged now |
+
+The existing `core-game-roadmap.md` is accurate on most other points and remains the milestone reference. `MASTER_DEVELOPMENT_ROADMAP.md` re-orders it using this audit.

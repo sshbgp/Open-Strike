@@ -22,12 +22,25 @@ class NetworkClient {
     [[nodiscard]] bool open(std::string& error);
     void close();
 
+    // `zoom` is the scope the player wants; the server decides whether they are scoped.
     [[nodiscard]] InputCommand send_input(const MovementInput& input, float yaw_degrees,
-                                          float pitch_degrees, double now);
+                                          float pitch_degrees, double now, bool zoom = false);
     // Sends a shot request; client_tick should be the tick of the command the shot
     // belongs to. Returns the shot sequence (0 if no welcome yet).
     uint32_t send_shot(const Vec3& origin, const Vec3& direction, uint32_t client_tick,
-                       bool scoped = false);
+                       uint8_t weapon_id);
+    // The local weapon_catalog_hash(); a server with a different catalog is refused.
+    void set_expected_catalog_hash(uint32_t hash) {
+        expected_catalog_hash_ = hash;
+    }
+    // True after a server refused (different weapon data); last_error() says why.
+    [[nodiscard]] bool incompatible() const {
+        return incompatible_;
+    }
+    // The server's simulation step from its welcome (1/128 until then).
+    [[nodiscard]] double server_tick_seconds() const {
+        return server_tick_seconds_;
+    }
     uint32_t send_buy(uint8_t item);
     uint32_t send_plant(const Vec3& position);
     uint32_t send_defuse();
@@ -161,6 +174,9 @@ class NetworkClient {
     SnapshotInterpolator interpolator_;
     uint64_t snapshots_received_ = 0;
     bool welcome_received_ = false;
+    bool incompatible_ = false;
+    uint32_t expected_catalog_hash_ = 0;
+    double server_tick_seconds_ = 1.0 / 128.0;
     double last_hello_time_ = -1.0e9;
     uint64_t cookie_ = 0; // handshake cookie from the server's challenge
     uint32_t player_id_ = 0;

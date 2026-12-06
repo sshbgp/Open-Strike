@@ -3,6 +3,7 @@
 #include "engine/core/log.h"
 #include "engine/movement/movement_validation.h"
 #include "engine/weapons/combat.h"
+#include "engine/weapons/scope.h"
 #include "engine/weapons/weapon_catalog.h"
 
 #include <algorithm>
@@ -15,7 +16,15 @@ namespace {
 
 constexpr std::size_t kMaxQueuedCommands = 64;
 constexpr std::size_t kMaxCommandTicks = 256;
-constexpr float kMaxShotOriginError = 128.0f;
+// The bullet always starts at the server's eye position. The client's reported origin is only a
+// tamper check: honest clients predict the same position (errors are a few units at most).
+constexpr float kMaxShotOriginError = 64.0f;
+constexpr std::size_t kMaxPendingActions = 32;
+constexpr uint32_t kMaxShotLeadTicks = 16; // shot tick ahead of the newest input received
+constexpr uint32_t kMaxShotAgeTicks = 256; // shot tick behind the newest simulated input
+constexpr uint32_t kPendingTimeoutTicks = 256;
+// Direction must be a unit-ish vector no steeper than the 89 degree pitch clamp.
+constexpr float kMaxShotDirectionZ = 0.99985f; // sin(89.0 deg) rounded up
 constexpr double kMaxRewindSeconds = 0.2;
 constexpr float kMaxPlantDistance = 128.0f;
 constexpr float kMaxDefuseDistance = 64.0f;
@@ -85,6 +94,9 @@ GameServer::GameServer(GameServerConfig config, MovementRules rules, CollisionWo
     for (uint64_t& word : cookie_secret_) {
         word = (static_cast<uint64_t>(entropy()) << 32) ^ entropy();
     }
+    shot_secret_ = config_.shot_seed_secret != 0
+                       ? config_.shot_seed_secret
+                       : (static_cast<uint64_t>(entropy()) << 32) ^ entropy();
 }
 
 uint64_t GameServer::challenge_cookie(const net::Endpoint& endpoint, int64_t window) const {
@@ -228,6 +240,8 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
         welcome.player_id = session->player_id;
         welcome.server_tick = server_tick_;
         welcome.server_time = server_time_;
+        welcome.tick_rate = static_cast<uint16_t>(std::lround(1.0 / config_.tick_seconds));
+        welcome.catalog_hash = weapon_catalog_hash();
         ServerMessage response;
         response.endpoint = from;
         response.data = net::serialize_server_welcome(welcome);
@@ -317,7 +331,24 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
             return {};
         }
         session->last_seen = now;
-        handle_shot(*session, shot);
+        ++session->shots_received;
+        // Replays and impossible ticks are rejected on arrival; everything else is decided when
+        // the shot's input tick is simulated (process_actions).
+        const bool replay = shot.sequence <= session->last_shot_sequence;
+        const bool too_new = shot.client_tick > session->last_client_tick + kMaxShotLeadTicks;
+        const bool too_old =
+            shot.client_tick + kMaxShotAgeTicks < session->last_processed_client_tick;
+        if (replay || too_new || too_old) {
+            ++session->shots_rejected;
+            return {};
+        }
+        session->last_shot_sequence = shot.sequence;
+        PendingAction action;
+        action.kind = PendingAction::Kind::shot;
+        action.shot = shot;
+        if (!queue_action(*session, action)) {
+            ++session->shots_rejected;
+        }
         return {};
     }
 
@@ -373,9 +404,9 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
             return {};
         }
         session->last_seen = now;
-        if (session->alive && session->active_slot != WeaponSlot::melee) {
-            drop_weapon(*session, session->active_slot);
-        } else {
+        PendingAction action;
+        action.kind = PendingAction::Kind::drop;
+        if (!queue_action(*session, action)) {
             ++session->actions_rejected;
         }
         return {};
@@ -391,7 +422,11 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
             return {};
         }
         session->last_seen = now;
-        handle_reload(*session, request);
+        PendingAction action;
+        action.kind = PendingAction::Kind::reload;
+        if (!queue_action(*session, action)) {
+            ++session->actions_rejected;
+        }
         return {};
     }
 
@@ -405,7 +440,12 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
             return {};
         }
         session->last_seen = now;
-        handle_select_weapon(*session, request);
+        PendingAction action;
+        action.kind = PendingAction::Kind::select;
+        action.slot = request.slot;
+        if (!queue_action(*session, action)) {
+            ++session->actions_rejected;
+        }
         return {};
     }
 
@@ -505,6 +545,7 @@ void GameServer::handle_select_weapon(ClientSession& session,
         // Switching cancels an in-progress reload on the weapon being put away.
         active_weapon_state(session).reloading = false;
         session.active_slot = slot;
+        reset_scope(session);
     }
 }
 
@@ -513,6 +554,86 @@ void GameServer::handle_reload(ClientSession& session, const net::ReloadRequest&
     Weapon& weapon = active_weapon(session);
     if (!weapon.start_reload(active_weapon_state(session), server_time_)) {
         ++session.actions_rejected;
+        return;
+    }
+    reset_scope(session);
+}
+
+bool GameServer::queue_action(ClientSession& session, PendingAction action) {
+    if (session.actions.size() >= kMaxPendingActions) {
+        return false;
+    }
+    action.received_tick = server_tick_;
+    session.actions.push_back(action);
+    return true;
+}
+
+void GameServer::reset_scope(ClientSession& session) {
+    session.scoped = false;
+}
+
+void GameServer::apply_zoom_input(ClientSession& session, const net::InputCommand& command) {
+    if (!command.zoom) {
+        session.scoped = false;
+        session.scope_needs_release = false;
+        return;
+    }
+    const Weapon& weapon = active_weapon(session);
+    if (!session.alive || weapon.def().zoom_fov <= 0.0f || session.scope_needs_release ||
+        active_weapon_state(session).reloading) {
+        session.scoped = false;
+        return;
+    }
+    if (!session.scoped) {
+        session.scoped = true;
+        session.scope_start_client_tick = command.client_tick;
+    }
+}
+
+uint32_t GameServer::server_tick_for(const ClientSession& session, uint32_t client_tick) const {
+    for (auto it = session.command_ticks.rbegin(); it != session.command_ticks.rend(); ++it) {
+        if (it->first <= client_tick) {
+            return it->second;
+        }
+    }
+    return server_tick_;
+}
+
+// Runs queued weapon actions in arrival order. A shot waits (and blocks the actions behind it)
+// until the server has simulated the input command for its client tick, so it is resolved from
+// the exact position the client fired from.
+void GameServer::process_actions(ClientSession& session) {
+    while (!session.actions.empty()) {
+        const PendingAction action = session.actions.front();
+        if (action.kind == PendingAction::Kind::shot &&
+            action.shot.client_tick > session.last_processed_client_tick) {
+            if (server_tick_ - action.received_tick <= kPendingTimeoutTicks) {
+                return; // its input has not been simulated yet
+            }
+            session.actions.pop_front();
+            ++session.shots_rejected; // the input never arrived
+            continue;
+        }
+        session.actions.pop_front();
+        switch (action.kind) {
+        case PendingAction::Kind::shot:
+            handle_shot(session, action.shot);
+            break;
+        case PendingAction::Kind::reload:
+            handle_reload(session, {});
+            break;
+        case PendingAction::Kind::select:
+            handle_select_weapon(session, {0, action.slot});
+            break;
+        case PendingAction::Kind::drop:
+            if (session.alive && session.active_slot != WeaponSlot::melee) {
+                drop_weapon(session, session.active_slot);
+                reset_scope(session);
+            } else {
+                ++session.actions_rejected;
+            }
+            break;
+        }
     }
 }
 
@@ -611,25 +732,39 @@ void GameServer::handle_defuse(ClientSession& session, const net::DefuseRequest&
 }
 
 void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& shot) {
-    ++shooter.shots_received;
     if (match_.phase() != game::RoundPhase::live || !shooter.alive || shooter.health <= 0.0f) {
         ++shooter.shots_rejected;
         return;
     }
 
-    const Vec3 direction = normalized(shot.direction);
-    if (length_squared(direction) < kEpsilon) {
+    // Direction: finite (checked by the deserializer), roughly unit length, within the pitch clamp.
+    const float direction_length = length(shot.direction);
+    if (!(direction_length > 0.5f && direction_length < 2.0f)) {
+        ++shooter.shots_rejected;
+        return;
+    }
+    const Vec3 direction = shot.direction * (1.0f / direction_length);
+    if (std::abs(direction.z) > kMaxShotDirectionZ) {
         ++shooter.shots_rejected;
         return;
     }
 
+    // The weapon the client fired must still be the server's active weapon (a switch or drop queued
+    // after the shot runs after it, so an honest client always matches).
+    if (shot.weapon_id != shooter.active_weapon_id()) {
+        ++shooter.shots_rejected;
+        return;
+    }
+
+    // Authoritative origin: the server's eye position at the shot's input tick. The client's
+    // origin is only compared against it to reject manipulated packets.
+    const uint32_t shooter_tick = server_tick_for(shooter, shot.client_tick);
     MovementState shooter_state = shooter.state;
-    if (const auto historical = history_.rewind(shooter.player_id, server_tick_)) {
+    if (const auto historical = history_.rewind(shooter.player_id, shooter_tick)) {
         shooter_state = historical->state;
     }
-    const Vec3 expected_origin =
-        shooter_state.position + Vec3{0.0f, 0.0f, movement_.eye_height(shooter_state)};
-    if (length(shot.origin - expected_origin) > kMaxShotOriginError) {
+    const Vec3 eye = shooter_state.position + Vec3{0.0f, 0.0f, movement_.eye_height(shooter_state)};
+    if (!(length(shot.origin - eye) <= kMaxShotOriginError)) {
         ++shooter.shots_rejected;
         return;
     }
@@ -638,27 +773,47 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
     WeaponState& weapon_state = active_weapon_state(shooter);
     weapon.tick(weapon_state, server_time_);
     FireContext fire_context;
-    fire_context.origin = shot.origin;
+    fire_context.origin = eye;
     fire_context.direction = direction;
     fire_context.horizontal_speed = length_2d(shooter_state.velocity);
     fire_context.grounded = shooter_state.grounded;
     fire_context.crouched = shooter_state.ducking > 0.5f;
-    fire_context.scoped = shot.scoped;
-    fire_context.rng_seed = shot.sequence;
+    fire_context.scoped = false;
+    for (auto it = shooter.scope_history.rbegin(); it != shooter.scope_history.rend(); ++it) {
+        if (it->client_tick <= shot.client_tick) {
+            const bool fresh_scope =
+                !shooter.has_scoped_shot || it->start_tick > shooter.last_scoped_shot_tick;
+            fire_context.scoped =
+                fresh_scope &&
+                scope_settled(it->scoped, it->start_tick, shot.client_tick, config_.tick_seconds);
+            break;
+        }
+    }
+    // Server-owned randomness: keyed by a secret the client never sees, the player and the
+    // server's own count of accepted shots. Nothing in the packet changes it.
+    fire_context.rng_seed = shot_secret_ ^ (uint64_t{shooter.player_id} * 0xD6E8FEB86659FD93ULL) ^
+                            (shooter.shots_accepted * 0x9E3779B97F4A7C15ULL);
 
     ShotEvent fired;
     if (!weapon.try_fire(weapon_state, server_time_, fire_context, fired)) {
         ++shooter.shots_rejected;
         return;
     }
-
-    uint32_t rewind_tick = server_tick_;
-    for (auto it = shooter.command_ticks.rbegin(); it != shooter.command_ticks.rend(); ++it) {
-        if (it->first <= shot.client_tick) {
-            rewind_tick = it->second;
-            break;
+    ++shooter.shots_accepted;
+    shooter.last_shot_direction = fired.direction;
+    shooter.last_shot_scoped = fire_context.scoped;
+    shooter.last_shot_spread_degrees = fired.spread_degrees;
+    if (weapon.def().zoom_fov > 0.0f) {
+        // Bolt cycles: out of the scope until the zoom input is released and pressed again.
+        shooter.scoped = false;
+        shooter.scope_needs_release = true;
+        if (fire_context.scoped) {
+            shooter.has_scoped_shot = true;
+            shooter.last_scoped_shot_tick = shot.client_tick;
         }
     }
+
+    uint32_t rewind_tick = shooter_tick;
     const double measured_rewind = shooter.has_rtt ? shooter.rtt_seconds + 0.05 : kMaxRewindSeconds;
     const double rewind_limit = std::clamp(measured_rewind, 0.05, kMaxRewindSeconds);
     const auto max_rewind_ticks =
@@ -692,9 +847,9 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
     // Damage accumulates in `world`, so a shotgun blast sums all pellet hits.
     for (const Vec3& pellet_direction : weapon.pellet_directions(fired)) {
         ShotEvent event;
-        event.origin = shot.origin;
+        event.origin = eye;
         event.direction = pellet_direction;
-        event.seed = shot.sequence;
+        event.seed = fired.seed;
         event.time = server_time_;
         const ResolvedShot result = resolve_shot(event, weapon.def(), world);
         if (result.hit_target) {
@@ -718,6 +873,7 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
                                      ? WeaponSlot::primary
                                      : WeaponSlot::secondary);
             target->died_last_round = true;
+            reset_scope(*target);
             target->last_killer_id = shooter.player_id;
             match_.on_player_killed(shooter.player_id, target->player_id, weapon.def().kill_reward);
         }
@@ -759,6 +915,9 @@ void GameServer::respawn_session(ClientSession& session) {
     }
     session.alive = true;
     session.died_last_round = false;
+    session.actions.clear();
+    session.scope_history.clear();
+    reset_scope(session);
     session.last_killer_id = 0;
 }
 
@@ -823,6 +982,13 @@ void GameServer::tick(double now) {
                 session.has_last_input = true;
                 session.last_yaw_degrees = command.yaw_degrees;
                 session.last_pitch_degrees = command.pitch_degrees;
+                session.last_processed_client_tick = command.client_tick;
+                apply_zoom_input(session, command);
+                session.scope_history.push_back(
+                    {command.client_tick, session.scoped, session.scope_start_client_tick});
+                while (session.scope_history.size() > kMaxCommandTicks) {
+                    session.scope_history.pop_front();
+                }
                 session.command_ticks.emplace_back(command.client_tick, server_tick_);
                 while (session.command_ticks.size() > kMaxCommandTicks) {
                     session.command_ticks.pop_front();
@@ -841,21 +1007,23 @@ void GameServer::tick(double now) {
         }
 
         if (session.alive) {
-            CollisionWorld move_world = world_;
+            // Other players are temporary boxes on top of the static world, removed after the
+            // step (no per-player copy of the map).
+            const std::size_t static_boxes = world_.boxes().size();
             for (const ClientSession& other : sessions_) {
                 if (&other == &session || !other.alive) {
                     continue;
                 }
                 const Vec3 half = movement_.hull_half_extents(other.state);
-                move_world.add_box(
-                    {{other.state.position.x - half.x, other.state.position.y - half.y,
-                      other.state.position.z},
-                     {other.state.position.x + half.x, other.state.position.y + half.y,
-                      other.state.position.z + half.z * 2.0f}});
+                world_.add_box({{other.state.position.x - half.x, other.state.position.y - half.y,
+                                 other.state.position.z},
+                                {other.state.position.x + half.x, other.state.position.y + half.y,
+                                 other.state.position.z + half.z * 2.0f}});
             }
 
             const MovementState previous = session.state;
-            const MovementStep step = movement_.step(session.state, input, move_world);
+            const MovementStep step = movement_.step(session.state, input, world_);
+            world_.truncate_boxes(static_boxes);
             session.state = step.state;
 
             const MovementValidationResult validation =
@@ -870,6 +1038,12 @@ void GameServer::tick(double now) {
 
         history_.record(session.player_id, server_tick_, session.state);
         ++it;
+    }
+
+    // Weapon actions run after every player has moved and been recorded this tick, so a shot sees
+    // the same world state the history (and lag compensation) holds.
+    for (ClientSession& session : sessions_) {
+        process_actions(session);
     }
 
     if (server_tick_ > config_.history_ticks) {
@@ -947,6 +1121,16 @@ net::WorldSnapshot GameServer::build_snapshot() const {
     return snapshot;
 }
 
+net::WorldSnapshot GameServer::build_snapshot_for(game::Team viewer) const {
+    net::WorldSnapshot snapshot = build_snapshot();
+    for (net::PlayerSnapshot& player : snapshot.players) {
+        if (player.team != static_cast<uint8_t>(viewer)) {
+            player.money = net::kMoneyHidden;
+        }
+    }
+    return snapshot;
+}
+
 std::vector<ServerMessage> GameServer::build_time_sync_packets(double now) {
     std::vector<ServerMessage> packets;
     for (ClientSession& session : sessions_) {
@@ -971,9 +1155,15 @@ GameServer::build_snapshot_packets() const {
         return packets;
     }
 
-    const std::vector<uint8_t> serialized = net::serialize_snapshot(build_snapshot());
+    // One serialized snapshot per team (none / attackers / defenders), built on first use.
+    std::array<std::vector<uint8_t>, 3> per_team;
     packets.reserve(sessions_.size());
     for (const ClientSession& session : sessions_) {
+        const auto team = static_cast<std::size_t>(session.team);
+        std::vector<uint8_t>& serialized = per_team[team < per_team.size() ? team : 0];
+        if (serialized.empty()) {
+            serialized = net::serialize_snapshot(build_snapshot_for(session.team));
+        }
         packets.emplace_back(session.endpoint, serialized);
     }
     return packets;

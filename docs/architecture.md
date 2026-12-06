@@ -69,9 +69,15 @@ Design rules:
 1. The platform layer samples keyboard state (physical scancodes) and raw mouse deltas.
 2. The client builds timestamped movement commands and predicts movement locally at
    a fixed **128 Hz**, independent of frame rate.
-3. Commands go to the server over UDP (protocol version 8; shot requests carry the scope state, inputs and snapshots carry look pitch; new clients first answer a server challenge cookie so spoofed addresses cannot take slots). The server simulates
-   movement, combat and the match authoritatively at the same fixed tick.
-4. Snapshots return to clients. The local player is reconciled (replay of unacknowledged
+3. Commands go to the server over UDP (protocol version 10; inputs carry look pitch and the
+   wanted scope; new clients first answer a server challenge cookie so spoofed addresses cannot
+   take slots). The welcome tells the client the server's tick rate (it predicts at that rate)
+   and its weapon-catalog hash (a mismatch is refused). The server simulates movement, combat
+   and the match authoritatively.
+   Shots are resolved by the server after their input tick has been simulated: from its own eye
+   position, its own scope state and its own secret spread seed; the client's spread is cosmetic.
+   See [implementation/STAGE_1_SHOT_SECURITY.md](implementation/STAGE_1_SHOT_SECURITY.md).
+4. Snapshots return to clients, one per team (the other team's money is hidden). The local player is reconciled (replay of unacknowledged
    commands); remote players are interpolated between snapshots.
 5. Hit registration uses lag compensation: the server rewinds player hitboxes to what
    the shooter saw.

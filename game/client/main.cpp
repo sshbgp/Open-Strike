@@ -390,6 +390,7 @@ int main(int argc, char** argv) {
         network = std::make_unique<net::NetworkClient>(
             rules, world, parse_endpoint(connect_address), rules.fixed_dt);
         network->set_player_name(player_name);
+        network->set_expected_catalog_hash(weapon_catalog_hash());
         std::string net_error;
         if (!network->open(net_error)) {
             log::error("Network client failed: {}", net_error);
@@ -920,6 +921,9 @@ int main(int argc, char** argv) {
     bool local_alive = true;
     bool scoped = false;
     WeaponId scoped_weapon = kNoWeapon;
+    // First input tick that carried the zoom; kNoScopeTick = not scoped (scope_settled is false).
+    constexpr uint32_t kNoScopeTick = UINT32_MAX;
+    uint32_t scope_start_tick = kNoScopeTick;
     double local_respawn_at = 0.0;
     int local_kills = 0;
     int local_deaths = 0;
@@ -1204,6 +1208,7 @@ int main(int argc, char** argv) {
         network = std::make_unique<net::NetworkClient>(rules, world, parse_endpoint(address),
                                                        rules.fixed_dt);
         network->set_player_name(player_name);
+        network->set_expected_catalog_hash(weapon_catalog_hash());
         if (!network->open(error_out)) {
             network.reset();
             return false;
@@ -2323,6 +2328,9 @@ int main(int argc, char** argv) {
                                       !local_alive || loadout.state().reloading || buy_menu_open ||
                                           main_menu_open || scoped_weapon != loadout.active_id()});
         scoped_weapon = loadout.active_id();
+        if (!scoped) {
+            scope_start_tick = kNoScopeTick;
+        }
         const float zoom_scale = scoped_sensitivity_scale(
             scoped, zoom_fov, std::clamp(console.get_float("fov", 90.0f), 60.0f, 120.0f));
         const float yaw_start = yaw_degrees;
@@ -2342,6 +2350,9 @@ int main(int argc, char** argv) {
         frame_stats.add(raw_frame_time * 1000.0);
         double frame_time = std::min(raw_frame_time, kMaxFrameTime);
         accumulator += frame_time;
+        // Online, predict at the server's rate (from its welcome); offline at 128 Hz.
+        rules.fixed_dt =
+            network ? static_cast<float>(network->server_tick_seconds()) : 1.0f / 128.0f;
 
         if (!network) {
             MovementRules wanted = rules;
@@ -2382,8 +2393,11 @@ int main(int argc, char** argv) {
 
             if (network) {
                 const net::InputCommand command =
-                    network->send_input(input, wish_yaw, pitch_degrees, now);
+                    network->send_input(input, wish_yaw, pitch_degrees, now, scoped);
                 last_client_tick = command.client_tick;
+                if (scoped && scope_start_tick == kNoScopeTick) {
+                    scope_start_tick = command.client_tick;
+                }
                 state = network->predicted_state();
                 debug_step.stuck = false;
                 debug_step.ground_normal =
@@ -2506,6 +2520,9 @@ int main(int argc, char** argv) {
             ++tick_in_frame;
             accumulator -= rules.fixed_dt;
             ++sim_tick;
+            if (!network && scoped && scope_start_tick == kNoScopeTick) {
+                scope_start_tick = static_cast<uint32_t>(sim_tick);
+            }
             ++title_ticks;
         }
 
@@ -2624,6 +2641,11 @@ int main(int argc, char** argv) {
             while (kill_feed.size() > 6) {
                 kill_feed.erase(kill_feed.begin());
             }
+            if (!logged_welcome && network->incompatible()) {
+                log::error("Cannot join {}: {}", network->server().to_string(),
+                           network->last_error());
+                logged_welcome = true;
+            }
             if (!logged_welcome && network->welcome_received()) {
                 log::info("Server assigned player {} ({}, hp {:.0f})", network->player_id(),
                           network->team() == 1 ? "T" : "CT", network->health());
@@ -2735,7 +2757,12 @@ int main(int argc, char** argv) {
             fire.horizontal_speed = length_2d(state.velocity);
             fire.grounded = state.grounded;
             fire.crouched = state.ducking > 0.5f;
-            fire.scoped = scoped;
+            // Same rule as the server: scoped accuracy only after kScopeInSeconds in the scope.
+            const uint32_t input_tick =
+                network ? last_client_tick : static_cast<uint32_t>(sim_tick);
+            fire.scoped = scope_settled(scoped, scope_start_tick, input_tick, rules.fixed_dt);
+            // Cosmetic local spread (tracer, impact). Online the server rolls its own secret spread
+            // and its damage result wins; see docs/implementation/STAGE_1_SHOT_SECURITY.md.
             fire.rng_seed =
                 static_cast<uint64_t>(now * 1000.0) ^ (sim_tick * 0x9E3779B97F4A7C15ULL);
 
@@ -2744,11 +2771,12 @@ int main(int argc, char** argv) {
             if (weapon.try_fire(weapon_state, now, fire, shot)) {
                 shot_fired = true;
                 scoped = false; // the bolt cycles after every shot: drop out of the scope
+                scope_start_tick = kNoScopeTick;
                 if (network) {
                     // Server-authoritative hit registration with lag compensation.
                     if (last_client_tick > 0) {
                         network->send_shot(fire.origin, fire.direction, last_client_tick,
-                                           fire.scoped);
+                                           static_cast<uint8_t>(loadout.active_id()));
                     }
                     last_shot_status = "sent";
                 } else {

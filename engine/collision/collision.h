@@ -58,6 +58,12 @@ class CollisionWorld {
             convex_.push_back({bounds, planes});
         }
     }
+    // Removes boxes added after the first `count` (temporary obstacles); keeps capacity.
+    void truncate_boxes(std::size_t count) {
+        if (count < boxes_.size()) {
+            boxes_.resize(count);
+        }
+    }
     void clear_boxes() {
         boxes_.clear();
         slopes_.clear();

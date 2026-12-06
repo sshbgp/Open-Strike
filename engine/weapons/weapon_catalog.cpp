@@ -219,6 +219,50 @@ WeaponId default_melee(uint8_t team) {
     return *find_weapon(team == 1 ? "butterfly" : "m9_bayonet");
 }
 
+uint32_t weapon_catalog_hash() {
+    uint32_t h = 2166136261u;
+    const auto bytes = [&h](const void* data, std::size_t size) {
+        for (std::size_t i = 0; i < size; ++i) {
+            h = (h ^ static_cast<const unsigned char*>(data)[i]) * 16777619u;
+        }
+    };
+    const auto value = [&bytes](const auto& v) { bytes(&v, sizeof(v)); };
+    for (const WeaponDef& d : catalog_storage()) {
+        bytes(d.id.data(), d.id.size());
+        value(d.category);
+        value(d.slot);
+        value(d.team);
+        value(d.price);
+        value(d.kill_reward);
+        value(d.move_speed);
+        value(d.zoom_fov);
+        value(d.melee);
+        value(d.damage);
+        value(d.rpm);
+        value(d.magazine);
+        value(d.reserve);
+        value(d.reload_seconds);
+        value(d.range);
+        value(d.armor_penetration);
+        value(d.hit_multipliers);
+        value(d.first_shot_spread);
+        value(d.spread_per_shot);
+        value(d.max_spread);
+        value(d.spread_recovery_per_second);
+        value(d.moving_inaccuracy);
+        value(d.jumping_inaccuracy);
+        value(d.crouch_accuracy_multiplier);
+        for (const RecoilSample& r : d.recoil_pattern) {
+            value(r.yaw_degrees);
+            value(r.pitch_degrees);
+        }
+        value(d.recoil_recovery_per_second);
+        value(d.pellets);
+        value(d.penetration_power);
+    }
+    return h;
+}
+
 bool weapon_available_to(WeaponId id, uint8_t team) {
     if (!is_valid_weapon(id)) {
         return false;

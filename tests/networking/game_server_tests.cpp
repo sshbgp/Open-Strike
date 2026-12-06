@@ -64,6 +64,15 @@ void deliver(GameServer& game, const Endpoint& from, std::vector<uint8_t> data, 
     (void)game.handle_packet(from, data, now);
 }
 
+// Like a real client: the input for `tick` is simulated before a shot on that tick is resolved.
+void send_still_input(GameServer& game, const Endpoint& from, uint32_t tick) {
+    InputCommand cmd;
+    cmd.sequence = tick;
+    cmd.client_tick = tick;
+    (void)game.handle_packet(from, serialize_input_command(cmd), 0.0);
+    game.tick(0.0);
+}
+
 [[nodiscard]] ServerWelcome welcome_from(const std::vector<ServerMessage>& messages) {
     ServerWelcome welcome;
     if (!messages.empty()) {
@@ -257,7 +266,9 @@ TEST(GameServer, ServerShotAppliesDamageWithRewind) {
     shot.client_tick = 1;
     shot.origin = {0.0f, 0.0f, 64.0f};
     shot.direction = {1.0f, 0.0f, 0.0f};
+    shot.weapon_id = session_by_id(game, 1)->active_weapon_id();
     deliver(game, a, serialize_shot_request(shot), 0.0);
+    game.tick(0.0); // shots resolve in the tick
 
     const ClientSession* target_after = session_by_id(game, 2);
     ASSERT_NE(target_after, nullptr);
@@ -292,13 +303,17 @@ TEST(GameServer, ShotStopsAtAuthoritativeMapWall) {
     BuyRequest buy{1, *find_weapon("rifle")};
     deliver(game, a, serialize_buy_request(buy), 0.0);
     ASSERT_EQ(game.sessions().front().active_slot, WeaponSlot::primary);
+    send_still_input(game, a, 1);
 
     ShotRequest shot;
     shot.sequence = 1;
     shot.client_tick = 1;
     shot.origin = {0.0f, 0.0f, 64.0f};
     shot.direction = {1.0f, 0.0f, 0.0f};
+    shot.weapon_id = *find_weapon("rifle");
     deliver(game, a, serialize_shot_request(shot), 0.0);
+    game.tick(0.0);
+    EXPECT_EQ(game.sessions().front().shots_rejected, 0u);
 
     const ClientSession* target = session_by_id(game, 2);
     ASSERT_NE(target, nullptr);
@@ -336,8 +351,11 @@ TEST(GameServer, ServerAppliesSpreadToAirborneShots) {
     shot.client_tick = 8;
     shot.origin = shooter->state.position + Vec3{0.0f, 0.0f, 64.0f};
     shot.direction = normalized(target->state.position + Vec3{0.0f, 0.0f, 48.0f} - shot.origin);
+    shot.weapon_id = shooter->active_weapon_id();
     deliver(game, a, serialize_shot_request(shot), 0.0);
+    game.tick(0.0);
 
+    EXPECT_EQ(shooter->shots_accepted, 1u); // the shot was resolved, not dropped
     EXPECT_EQ(shooter->shots_rejected, 0u);
     EXPECT_FLOAT_EQ(target->health, 100.0f);
 }
@@ -422,7 +440,9 @@ TEST(GameServer, RejectsSpoofedShotOrigin) {
     shot.client_tick = 1;
     shot.origin = {1000.0f, 1000.0f, 1000.0f};
     shot.direction = {1.0f, 0.0f, 0.0f};
+    shot.weapon_id = session_by_id(game, 1)->active_weapon_id();
     deliver(game, a, serialize_shot_request(shot), 0.0);
+    game.tick(0.0);
 
     const ClientSession* session = session_by_id(game, 1);
     ASSERT_NE(session, nullptr);
@@ -590,17 +610,19 @@ TEST(GameServer, BuyRifleFireAndReload) {
     EXPECT_EQ(game.sessions().front().active_weapon_id(), rifle);
     EXPECT_EQ(game.match().find_player(1)->money, 5000 - weapon_def(rifle).price);
     EXPECT_EQ(primary_state(game).ammo_in_mag, 30);
+    send_still_input(game, endpoint, 1);
 
     ShotRequest shot;
     shot.sequence = 1;
     shot.client_tick = 1;
     shot.origin = {0.0f, 0.0f, 64.0f};
     shot.direction = {1.0f, 0.0f, 0.0f};
+    shot.weapon_id = rifle;
     deliver(game, endpoint, serialize_shot_request(shot), 0.0);
-    EXPECT_EQ(primary_state(game).ammo_in_mag, 29);
-
     ReloadRequest reload{1};
     deliver(game, endpoint, serialize_reload_request(reload), 0.0);
+    game.tick(0.0); // the shot, then the reload queued behind it
+    EXPECT_EQ(primary_state(game).ammo_in_mag, 29);
     EXPECT_TRUE(primary_state(game).reloading);
 
     for (int i = 0; i < 400; ++i) {
@@ -649,9 +671,12 @@ TEST(GameServer, BuyRulesSwitchingAndShotgunPellets) {
     deliver(game, attacker, serialize_buy_request({4, shotgun}), 0.0);
     EXPECT_EQ(a.active_weapon_id(), shotgun);
     deliver(game, attacker, serialize_select_weapon({1, 2}), 0.0);
+    game.tick(0.0);
     EXPECT_EQ(a.active_slot, WeaponSlot::melee);
     deliver(game, attacker, serialize_select_weapon({2, 0}), 0.0);
+    game.tick(0.0);
     EXPECT_EQ(a.active_slot, WeaponSlot::primary);
+    send_still_input(game, attacker, 1);
 
     // A point-blank blast lands several pellets; their damage sums on the target.
     const ClientSession& d = game.sessions().back();
@@ -660,7 +685,9 @@ TEST(GameServer, BuyRulesSwitchingAndShotgunPellets) {
     shot.client_tick = 1;
     shot.origin = a.state.position + Vec3{0.0f, 0.0f, 64.0f};
     shot.direction = normalized(d.state.position + Vec3{0.0f, 0.0f, 40.0f} - shot.origin);
+    shot.weapon_id = shotgun;
     deliver(game, attacker, serialize_shot_request(shot), 0.0);
+    game.tick(0.0);
     EXPECT_EQ(a.shots_rejected, 0u);
     EXPECT_GT(100.0f - d.health, static_cast<float>(weapon_def(shotgun).damage));
 }
@@ -825,12 +852,14 @@ TEST(GameServer, DropRequestThrowsHeldGunButNotKnife) {
     ASSERT_TRUE(s.alive);
     const WeaponId pistol = s.active_weapon_id();
     deliver(game, player, serialize_drop_request({1}), 0.0);
+    game.tick(0.0);
     EXPECT_EQ(s.weapon_in(WeaponSlot::secondary), kNoWeapon);
     EXPECT_EQ(s.active_slot, WeaponSlot::melee);
     ASSERT_EQ(game.dropped_weapons().items().size(), 1u);
     EXPECT_EQ(game.dropped_weapons().items()[0].weapon, pistol);
     EXPECT_EQ(game.build_snapshot().dropped.size(), 1u);
     deliver(game, player, serialize_drop_request({2}), 0.0);
+    game.tick(0.0);
     EXPECT_EQ(s.weapon_in(WeaponSlot::melee), default_melee(static_cast<uint8_t>(s.team)))
         << "knife stays";
     EXPECT_EQ(game.dropped_weapons().items().size(), 1u);

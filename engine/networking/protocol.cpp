@@ -9,6 +9,8 @@ namespace {
 constexpr uint8_t kFlagJump = 1u << 0;
 constexpr uint8_t kFlagCrouch = 1u << 1;
 constexpr uint8_t kFlagWalk = 1u << 2;
+constexpr uint8_t kFlagZoom = 1u << 3;
+constexpr uint8_t kInputFlagMask = kFlagJump | kFlagCrouch | kFlagWalk | kFlagZoom;
 
 constexpr uint8_t kFlagGrounded = 1u << 0;
 constexpr uint8_t kFlagJumpHeld = 1u << 1;
@@ -27,6 +29,9 @@ void write_input_body(ByteWriter& writer, const InputCommand& command) {
     if (command.movement.walk) {
         flags |= kFlagWalk;
     }
+    if (command.zoom) {
+        flags |= kFlagZoom;
+    }
     writer.u8(flags);
     writer.f32(command.yaw_degrees);
     writer.u8(static_cast<uint8_t>(command.pitch_degrees));
@@ -41,7 +46,7 @@ bool read_input_body(ByteReader& reader, InputCommand& command) {
         return false;
     }
     uint8_t pitch = 0;
-    if (!reader.u8(pitch) || !std::isfinite(parsed.yaw_degrees)) {
+    if (!reader.u8(pitch) || !std::isfinite(parsed.yaw_degrees) || (flags & ~kInputFlagMask) != 0) {
         return false;
     }
     parsed.pitch_degrees = static_cast<int8_t>(pitch);
@@ -51,6 +56,7 @@ bool read_input_body(ByteReader& reader, InputCommand& command) {
     parsed.movement.jump = (flags & kFlagJump) != 0;
     parsed.movement.crouch = (flags & kFlagCrouch) != 0;
     parsed.movement.walk = (flags & kFlagWalk) != 0;
+    parsed.zoom = (flags & kFlagZoom) != 0;
     command = parsed;
     return true;
 }
@@ -402,6 +408,8 @@ std::vector<uint8_t> serialize_server_welcome(const ServerWelcome& welcome) {
     writer.u32(welcome.player_id);
     writer.u32(welcome.server_tick);
     writer.f64(welcome.server_time);
+    writer.u16(welcome.tick_rate);
+    writer.u32(welcome.catalog_hash);
     return writer.take();
 }
 
@@ -413,7 +421,8 @@ bool deserialize_server_welcome(std::span<const uint8_t> data, ServerWelcome& we
     ServerWelcome parsed;
     if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) ||
         !reader.u32(parsed.player_id) || !reader.u32(parsed.server_tick) ||
-        !reader.f64(parsed.server_time)) {
+        !reader.f64(parsed.server_time) || !reader.u16(parsed.tick_rate) ||
+        !reader.u32(parsed.catalog_hash) || parsed.tick_rate < 16 || parsed.tick_rate > 512) {
         return false;
     }
     if (magic != kProtocolMagic || version != kProtocolVersion ||
@@ -434,7 +443,6 @@ std::vector<uint8_t> serialize_shot_request(const ShotRequest& shot) {
     writer.vec3(shot.origin);
     writer.vec3(shot.direction);
     writer.u8(shot.weapon_id);
-    writer.u8(shot.scoped ? 1 : 0);
     return writer.take();
 }
 
@@ -446,15 +454,10 @@ bool deserialize_shot_request(std::span<const uint8_t> data, ShotRequest& shot) 
     ShotRequest parsed;
     if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) ||
         !reader.u32(parsed.sequence) || !reader.u32(parsed.client_tick) ||
-        !reader.vec3(parsed.origin) || !reader.vec3(parsed.direction) ||
-        !reader.u8(parsed.weapon_id)) {
+        !reader.finite_vec3(parsed.origin) || !reader.finite_vec3(parsed.direction) ||
+        !reader.u8(parsed.weapon_id) || !reader.at_end()) {
         return false;
     }
-    uint8_t scoped = 0;
-    if (!reader.u8(scoped) || scoped > 1) {
-        return false;
-    }
-    parsed.scoped = scoped == 1;
     if (magic != kProtocolMagic || version != kProtocolVersion ||
         type != static_cast<uint8_t>(PacketType::shot_request)) {
         return false;

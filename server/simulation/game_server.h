@@ -54,6 +54,20 @@ struct GameServerConfig {
     std::vector<Bombsite> bombsites;
     std::vector<BuyZone> buyzones;
     std::vector<StaticMaterialBox> combat_walls;
+    // Secret for the server's spread randomness. 0 = random per process (production); tests set a
+    // value to make shots reproducible. Never sent to clients.
+    uint64_t shot_seed_secret = 0;
+};
+
+// A weapon action waiting for the tick that processes it. Shots wait until the input command of
+// their client tick has been simulated; reload/select/drop queue behind them, so the server
+// applies them in the order the client did them.
+struct PendingAction {
+    enum class Kind : uint8_t { shot, reload, select, drop };
+    Kind kind = Kind::shot;
+    net::ShotRequest shot{};
+    uint8_t slot = 0;           // select
+    uint32_t received_tick = 0; // server tick on arrival (stale shots are dropped)
 };
 
 struct ClientSession {
@@ -86,6 +100,28 @@ struct ClientSession {
         return weapon_in(active_slot);
     }
     std::deque<net::InputCommand> commands;
+    std::deque<PendingAction> actions;
+    uint32_t last_processed_client_tick = 0; // client tick of the last simulated command
+    // Server-owned scope state (only weapons with a zoom FOV).
+    bool scoped = false;
+    bool scope_needs_release = false; // after a scoped shot the zoom input must be released
+    uint32_t scope_start_client_tick = 0;
+    // Scope state after each simulated input tick: a shot is judged by the state on its own tick,
+    // not by later inputs that were simulated before the shot was resolved.
+    struct ScopeSample {
+        uint32_t client_tick = 0;
+        bool scoped = false;
+        uint32_t start_tick = 0;
+    };
+    std::deque<ScopeSample> scope_history;
+    uint32_t last_scoped_shot_tick = 0; // a scope interval gives one scoped shot (bolt cycles)
+    bool has_scoped_shot = false;
+    // Shot bookkeeping: replay protection and the server's own shot counter (spread seed input).
+    uint32_t last_shot_sequence = 0;
+    uint64_t shots_accepted = 0;
+    Vec3 last_shot_direction{}; // authoritative direction of the last accepted shot (diagnostics)
+    bool last_shot_scoped = false;
+    float last_shot_spread_degrees = 0.0f;
     // Maps processed command sequence -> server tick, for shot rewind.
     std::deque<std::pair<uint32_t, uint32_t>> command_ticks;
     uint64_t commands_received = 0;
@@ -124,7 +160,10 @@ class GameServer {
 
     void tick(double now);
 
+    // Full snapshot (every value). Clients receive build_snapshot_for(their team).
     [[nodiscard]] net::WorldSnapshot build_snapshot() const;
+    // Snapshot as seen by `viewer`: the other team's money is kMoneyHidden.
+    [[nodiscard]] net::WorldSnapshot build_snapshot_for(game::Team viewer) const;
     [[nodiscard]] std::vector<std::pair<net::Endpoint, std::vector<uint8_t>>>
     build_snapshot_packets() const;
     [[nodiscard]] std::vector<ServerMessage> build_time_sync_packets(double now);
@@ -163,6 +202,14 @@ class GameServer {
                                     double now) const;
     void handle_input_command(ClientSession& session, const net::InputCommand& command, double now);
     void handle_shot(ClientSession& shooter, const net::ShotRequest& shot);
+    // Queues a weapon action; returns false (and counts a rejection) when the queue is full.
+    bool queue_action(ClientSession& session, PendingAction action);
+    void process_actions(ClientSession& session);
+    void apply_zoom_input(ClientSession& session, const net::InputCommand& command);
+    static void reset_scope(ClientSession& session);
+    // Server tick at which the command for `client_tick` was simulated (server_tick_ if unknown).
+    [[nodiscard]] uint32_t server_tick_for(const ClientSession& session,
+                                           uint32_t client_tick) const;
     void handle_buy(ClientSession& session, const net::BuyRequest& request);
     void handle_plant(ClientSession& session, const net::PlantRequest& request);
     void handle_defuse(ClientSession& session, const net::DefuseRequest& request);
@@ -195,6 +242,7 @@ class GameServer {
     DroppedWeapons dropped_;
     uint32_t next_player_id_ = 1;
     std::array<uint64_t, 2> cookie_secret_{};
+    uint64_t shot_secret_ = 0;
     std::size_t next_terrorist_spawn_ = 0;
     std::size_t next_counter_terrorist_spawn_ = 0;
     uint32_t last_round_number_ = 0;

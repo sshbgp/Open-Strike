@@ -115,7 +115,8 @@ int main(int argc, char** argv) {
             const net::InputCommand command = client.send_input(input, 0.0f, 0.0f, now);
             if (fire_tick >= 0 && tick == fire_tick) {
                 const Vec3 origin = client.predicted_state().position + Vec3{0.0f, 0.0f, 64.0f};
-                client.send_shot(origin, {1.0f, 0.0f, 0.0f}, command.client_tick);
+                client.send_shot(origin, {1.0f, 0.0f, 0.0f}, command.client_tick,
+                                 client.active_weapon());
             }
             if (buy_tick >= 0 && tick == buy_tick) {
                 client.send_buy(1); // armor

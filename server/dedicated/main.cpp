@@ -284,11 +284,12 @@ int main(int argc, char** argv) {
             for (const auto& session : game.sessions()) {
                 players += std::format(
                     " | p{} ({:.1f},{:.1f},{:.1f}) hp{:.0f} ap{:.0f} ack{} rej{} "
-                    "vf{} shots{}",
+                    "vf{} shots{}/{}/{} q{}",
                     session.player_id, session.state.position.x, session.state.position.y,
                     session.state.position.z, session.health, session.armor,
                     session.last_processed_command, session.commands_rejected,
-                    session.validation_failures, session.shots_received);
+                    session.validation_failures, session.shots_received, session.shots_accepted,
+                    session.shots_rejected, session.commands.size());
             }
             log::info("clients {} | tick {} | in {} pkt/s | out {} pkt/s{}", game.client_count(),
                       game.tick_count(), packets_in - last_stats_in, packets_out - last_stats_out,

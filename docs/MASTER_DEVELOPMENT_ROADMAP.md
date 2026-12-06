@@ -1,0 +1,247 @@
+# Open-Strike master development roadmap
+
+Based on [MASTER_TECHNICAL_AUDIT.md](MASTER_TECHNICAL_AUDIT.md) (commit `9e085c0`, 2026-12-06). It keeps the milestone ids of [core-game-roadmap.md](core-game-roadmap.md) (M x.y) and re-orders them by dependency.
+
+**Why the order differs from the suggested 1–10 stages:**
+- Shot security and server/client agreement come first. Every later gameplay feature (grenades, the bomb, new weapons) adds packets to the same shot and inventory paths. Fixing the trust model after adding them would mean redoing them.
+- Content production (Stages 5–7) runs in parallel once the server-side gameplay contracts are stable.
+
+Priorities:
+- **P0:** critical security, correctness or architectural blocker.
+- **P1:** essential gameplay and multiplayer.
+- **P2:** production and content.
+- **P3:** polish.
+
+## Stage 1: Trustworthy shooting and netcode correctness (P0/P1)
+
+> **Progress, 2026-12-06** (uncommitted; [report](implementation/STAGE_1_SHOT_SECURITY.md), [tests](implementation/STAGE_1_TEST_REPORT.md)).
+>
+> **Done:**
+> - item 1 (server seed);
+> - item 2 (server scope with 0.1 s scope-in);
+> - item 3 (server eye origin, non-finite rejection, shots resolved at their input tick);
+> - item 4 (tick rate and weapon-catalog hash; **the map hash is still open**);
+> - item 8 (no per-tick world copy: about 220 → about 30 µs per tick);
+> - enemy money hidden;
+> - inputs no longer sent before the welcome, which removes a permanent 1–3 tick input delay at connect;
+> - protocol fuzzing is still open, but malformed, replayed, future, stale and old-version shots are tested.
+>
+> **Still open in Stage 1:**
+> - item 5 (player boxes in prediction);
+> - item 6, now narrowed to jitter catch-up: bounded so total inputs processed ≤ ticks elapsed;
+> - item 7 (high-resolution timer and tick histogram);
+> - item 9 (convex bullet tracing);
+> - map hash;
+> - randomized protocol fuzz test;
+> - per-client position culling (needs PVS, Stage 7).
+
+**Objectives:** the server, not the client, decides every random and state-dependent part of a shot. Prediction matches the real server.
+
+**Work:**
+1. Server-derived spread seed (F-1).
+2. Zoom in `InputCommand` and server scope state (F-2).
+3. Server eye origin; reject non-finite shot vectors (F-3).
+4. `ServerWelcome` carries the tick rate, weapon-catalog hash and map hash; the client refuses a mismatch (F-4, F-5).
+5. Predictor includes other players' boxes (F-4).
+6. Input queue depth control (F-11).
+7. High-resolution server timer plus a tick-time histogram (F-10).
+8. Static world no longer copied per tick (F-9).
+9. Bullets traced against convex brush planes (F-8).
+
+**Dependencies:** none.
+
+**Deliverables:** protocol v10, updated `docs/online.md` and `architecture.md`.
+
+**Automated tests:**
+- seed independence from `sequence`;
+- `scoped=true` ignored without zoom;
+- NaN shot rejected;
+- hash mismatch refused;
+- `GameServer` + `PredictingClient` integration through `SimulatedNetwork` at 0/50/100 ms and 2% loss, with prediction error under 0.1 unit when walking into another player;
+- ramp penetration test;
+- protocol fuzz test.
+
+**Runtime tests:**
+- two clients plus a dedicated server on localhost;
+- the tick histogram p99 is under 1 ms late.
+
+**Done when:** all of the above pass in `ai-test` and CI, and a 5-minute two-client session shows prediction error ≈ 0 and no rejected legitimate shots.
+
+## Stage 2: Competitive match completeness (P1)
+
+**Objectives:** a full bomb-defusal round is playable online.
+
+**Work, in dependency order:**
+1. Bomb entity: carrier in the snapshot, dropped on death, pick-up, drop key.
+2. Timed plant (hold use, about 3 s, cancel on move or release).
+3. Timed defuse (10 s, 5 s with a kit) and a defuse-kit purchase.
+4. Weapon deploy time (M2.3).
+5. Kevlar-only versus Kevlar+helmet.
+6. Team and spectate packet; server spectator state; spectator HUD (M6.1).
+7. Disconnect packet.
+8. Offline mode runs `game::Match` with bots (F-13), so competitive play works offline.
+
+**Dependencies:** Stage 1 (inventory and packet path).
+
+**Automated tests:**
+- server tests for each rule: plant cancelled by movement, defuse time with and without a kit, bomb dropped on carrier death, firing blocked during deploy.
+
+**Runtime tests:** a scripted full round through the control port with two clients.
+
+**Done when:** a round can be won by plant + explosion, defuse, elimination and time, online and offline.
+
+## Stage 3: Server grenades and utility (P1), M2.5
+
+**Work:**
+1. `throw_request` (the server uses its own eye position and view).
+2. Grenade entities and detonations in snapshots.
+3. HE damage, per-player flash strength, smoke volumes on the server (blocking bot vision).
+4. Grenade purchases and inventory (at most 4, one per type).
+5. Then molotov / incendiary (fire area, damage over time, extinguished by smoke) and decoy.
+
+**Dependencies:** Stages 1 and 2 (inventory, purchases).
+
+**Tests:**
+- server tests: throw → bounce → detonate damage;
+- flash behind a wall gives 0;
+- smoke blocks bot line of sight;
+- a networked throw test through `SimulatedNetwork`.
+
+**Done when:** all six grenade types work online with the server deciding damage and blindness.
+
+## Stage 4: Weapon system and roster (P1/P2)
+
+**Work:**
+1. Authored spray patterns plus a Weapon Maker pattern editor (M2.1).
+2. Accurate-speed inaccuracy curve (M2.2).
+3. Skeleton-attached hitboxes driven by the server pose (M2.4; needs the Stage 5 skeleton).
+4. Per-weapon sounds (sample-based, with the synthesized sounds kept as fallback).
+5. Roster expansion with one template per category: pistols, SMGs, rifles, snipers, shotguns, machine guns, Zeus.
+6. Remove orphan assets; make the AK-47 and the Default Rifle distinct, or retire one.
+
+**Dependencies:** Stage 1 (catalog hash), part of Stage 5.
+
+**Tests:**
+- pattern round-trip;
+- server and client give the same punch per shot index;
+- curve tests;
+- one catalog test per new weapon;
+- validator clip and socket rules per category.
+
+**Done when:** every catalog weapon has an authored pattern, a dedicated sound, a viewmodel rig and a world model, and passes the validator.
+
+## Stage 5: Characters, viewmodels and animation (P2)
+
+**Work:**
+1. Team character variants on the shared skeleton (M3.3), at least 2 per side.
+2. Upper/lower body split (M3.2).
+3. Third-person throw, plant and defuse clips.
+4. Viewmodel grenade and bomb rigs.
+5. Holster and dry-fire for all guns.
+6. Glove models.
+7. Animation events (shell eject, sounds).
+8. Bone hitboxes (shared with Stage 4).
+
+**Done when:** every first- and third-person action in the character audit's coverage tables has a clip, and the validator enforces it.
+
+## Stage 6: Asset production pipeline (P2)
+
+**Work:**
+1. Fix the WSL/mirror split (single source or a sync-back step).
+2. Asset manifest with hashes.
+3. BC7/BC5 texture compression and sRGB correctness (M4.2).
+4. `UCX_` prop collision → convex brushes (M5.2).
+5. LOD export.
+6. Modular prop and weapon part generators.
+7. Run the validator in CI.
+
+## Stage 7: Maps and Wrench (P2)
+
+**Work:**
+1. Point lights in the renderer.
+2. Lightmap/AO bake in the compiler (M4.4).
+3. PVS / portals (also feeds the Stage 1 follow-up: anti-wallhack snapshot culling, F-12).
+4. Nav-mesh bake (M5.3) → bots online (M9.1).
+5. Linked prefabs.
+6. Competitive map checks.
+7. The first competitive map (M5.1).
+
+## Stage 8: Audio, UI and presentation (P2/P3)
+
+**Work:**
+1. Audio occlusion and elevation cues; surface footsteps.
+2. Restyle the HUD, buy menu, settings and pause screens.
+3. Match results, scoreboard statistics (ADR, MVP).
+4. Post-processing chain (M4.3) and particles and decals (M4.6).
+
+## Stage 9: Performance (P1 instrumentation, P2 optimisation)
+
+Instrumentation is needed from Stage 1 onward:
+1. CPU scoped timers.
+2. GPU timestamps.
+3. `--benchmark` frame-time report.
+4. Server tick histogram and bandwidth counters.
+5. A 10-client load test in CI (M8.1, M8.2).
+
+Then optimise:
+1. delta snapshots (M7.5);
+2. instancing, occlusion culling and LOD (M4.7);
+3. shader cache.
+
+**Done when:** budgets are measured and enforced in CI. There are no FPS promises without measurements.
+
+## Stage 10: Server operations and release (P3)
+
+**Work:**
+1. Server config file, RCON and admin commands, map rotation.
+2. Crash dumps.
+3. Metrics.
+4. Decide Linux versus Windows server hosting (restate the decision in the docs).
+5. Steam integration (`docs/steam-integration.md`).
+
+## Top 20 tasks
+
+| # | Task | Priority | Stage |
+|---|---|---|---|
+| 1 | Server-derived spread seed | P0 | 1 |
+| 2 | Server-side scope state | P0 | 1 |
+| 3 | Shot origin from the server eye; reject non-finite vectors | P1 | 1 |
+| 4 | Welcome carries tick rate, catalog hash and map hash | P1 | 1 |
+| 5 | `GameServer` + `PredictingClient` integration tests (latency, loss) | P1 | 1 |
+| 6 | Player boxes in prediction | P1 | 1 |
+| 7 | Bullet tracing against convex brushes | P1 | 1 |
+| 8 | High-resolution server timer plus tick histogram | P1 | 1/9 |
+| 9 | Remove the per-tick collision-world copy | P1 | 1 |
+| 10 | Input queue depth control | P1 | 1 |
+| 11 | Bomb entity (carry, drop, pick up) | P1 | 2 |
+| 12 | Timed plant, timed defuse, defuse kit | P1 | 2 |
+| 13 | Weapon deploy time | P1 | 2 |
+| 14 | Offline competitive mode on `game::Match` | P1 | 2 |
+| 15 | Server-side grenades (HE, flash, smoke) | P1 | 3 |
+| 16 | Authored spray patterns plus pattern editor | P1 | 4 |
+| 17 | Client smoke test and asset validator in CI | P1 | 9/6 |
+| 18 | Per-client snapshot filtering (enemy money; later PVS) | P2 | 1/7 |
+| 19 | Point lights plus lightmap bake | P2 | 7 |
+| 20 | Team character variants | P2 | 5 |
+
+## First feature to implement
+
+**Stage 1, items 1–3: the shot trust fix.**
+- It is small (one server function, one protocol field, about 4 tests).
+- It closes the two P0 holes.
+- It sets the pattern (the client asks, the server decides) that grenades, the bomb and new weapons will reuse.
+
+## Test commands
+
+```bash
+ai-test                       # build windows-gcc-release + run os_tests.exe (all must pass)
+ai-build                      # build only
+# asset validation (Windows mirror):
+/mnt/c/Users/siR/OpenStrikeBuild/src/build/windows-gcc-release/tools/asset_validator/openstrike_asset_validator.exe assets
+# runtime: dedicated server + game with the control port
+openstrike_server.exe --port 27115 --map assets/maps/default.bsp --freeze-time 0
+python3 tools/briscard/briscard_ctl.py launch game --map default
+python3 tools/briscard/briscard_ctl.py game state
+# CI equivalent (Windows, MSYS2):
+cmake --preset windows-gcc-debug -DOS_WARNINGS_AS_ERRORS=ON && cmake --build --preset windows-gcc-debug && ctest --preset windows-gcc-debug
+```

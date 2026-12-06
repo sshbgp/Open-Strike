@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
+
 #include <cmath>
 
 namespace {
@@ -154,14 +156,60 @@ TEST(Protocol, HelloWelcomeAndShotRoundTrip) {
     EXPECT_FLOAT_EQ(decoded_shot.origin.z, 64.0f);
     EXPECT_FLOAT_EQ(decoded_shot.direction.y, 1.0f);
     EXPECT_EQ(decoded_shot.weapon_id, 2);
-    EXPECT_FALSE(decoded_shot.scoped);
 
-    shot.scoped = true;
+    // v10 has no client scope byte: a packet with the old trailing byte is malformed.
     auto bytes = serialize_shot_request(shot);
-    ASSERT_TRUE(deserialize_shot_request(bytes, decoded_shot));
-    EXPECT_TRUE(decoded_shot.scoped);
-    bytes.back() = 7; // anything but 0/1 is malformed
+    bytes.push_back(1);
     EXPECT_FALSE(deserialize_shot_request(bytes, decoded_shot));
+}
+
+TEST(Protocol, WelcomeCarriesTickRateAndCatalogHash) {
+    ServerWelcome welcome;
+    welcome.player_id = 3;
+    welcome.tick_rate = 64;
+    welcome.catalog_hash = 0xCAFEF00Du;
+    ServerWelcome decoded;
+    ASSERT_TRUE(deserialize_server_welcome(serialize_server_welcome(welcome), decoded));
+    EXPECT_EQ(decoded.tick_rate, 64);
+    EXPECT_EQ(decoded.catalog_hash, 0xCAFEF00Du);
+
+    welcome.tick_rate = 0; // impossible rate
+    EXPECT_FALSE(deserialize_server_welcome(serialize_server_welcome(welcome), decoded));
+}
+
+TEST(Protocol, ShotRejectsNonFiniteVectors) {
+    ShotRequest decoded;
+    for (const float bad :
+         {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(),
+          -std::numeric_limits<float>::infinity()}) {
+        ShotRequest shot;
+        shot.origin = {0.0f, bad, 64.0f};
+        EXPECT_FALSE(deserialize_shot_request(serialize_shot_request(shot), decoded));
+        shot.origin = {0.0f, 0.0f, 64.0f};
+        shot.direction = {bad, 0.0f, 0.0f};
+        EXPECT_FALSE(deserialize_shot_request(serialize_shot_request(shot), decoded));
+    }
+}
+
+TEST(Protocol, InputCommandCarriesZoomAndRejectsUnknownFlags) {
+    InputCommand command;
+    command.sequence = 1;
+    command.zoom = true;
+    InputCommand decoded;
+    auto bytes = serialize_input_command(command);
+    ASSERT_TRUE(deserialize_input_command(bytes, decoded));
+    EXPECT_TRUE(decoded.zoom);
+
+    // flags byte follows magic(4) version(1) type(1) sequence(4) tick(4) wish_dir(12)
+    bytes[26] |= 0x80;
+    EXPECT_FALSE(deserialize_input_command(bytes, decoded));
+}
+
+TEST(Protocol, OldProtocolVersionIsRejected) {
+    auto bytes = serialize_shot_request({});
+    bytes[4] = kProtocolVersion - 1;
+    ShotRequest decoded;
+    EXPECT_FALSE(deserialize_shot_request(bytes, decoded));
 }
 
 TEST(Protocol, PeekPacketTypeRejectsGarbage) {

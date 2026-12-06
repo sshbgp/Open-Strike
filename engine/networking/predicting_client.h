@@ -31,6 +31,8 @@ class PredictingClient {
     void set_player_id(uint32_t player_id) {
         player_id_ = player_id;
     }
+    // Predict with the server's simulation step (from its welcome).
+    void set_tick_seconds(double tick_seconds);
     [[nodiscard]] uint32_t next_sequence() const {
         return next_sequence_;
     }

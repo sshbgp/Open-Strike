@@ -4,6 +4,7 @@
 #include "engine/movement/movement.h"
 
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -14,7 +15,7 @@
 namespace ose::net {
 
 inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
-inline constexpr uint8_t kProtocolVersion = 9;
+inline constexpr uint8_t kProtocolVersion = 10;
 inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
 
 enum class PacketType : uint8_t {
@@ -39,6 +40,8 @@ enum class PacketType : uint8_t {
 // or one of these equipment codes.
 inline constexpr uint8_t kBuyBodyArmor = 254;
 inline constexpr int kBodyArmorPrice = 650;
+// PlayerSnapshot::money of enemies: the server does not reveal the other team's economy.
+inline constexpr int32_t kMoneyHidden = -1;
 
 struct ClientHello {
     uint32_t client_nonce = 0;
@@ -56,17 +59,18 @@ struct ServerWelcome {
     uint32_t player_id = 0;
     uint32_t server_tick = 0;
     double server_time = 0.0;
+    uint16_t tick_rate = 128;  // server simulation rate (Hz); the client predicts at this rate
+    uint32_t catalog_hash = 0; // weapon_catalog_hash(): ids are catalog indices, so they must match
 };
 
 struct ShotRequest {
     uint32_t sequence = 0;
     uint32_t client_tick = 0;
+    // Client's predicted eye position. Never used as the bullet origin: the server fires from its
+    // own eye position at `client_tick` and only uses this to reject manipulated packets.
     Vec3 origin{};
-    Vec3 direction{1.0f, 0.0f, 0.0f};
-    uint8_t weapon_id = 0xFF; // client's active weapon; the server uses its own state
-    // Scope state like any other input (a player may scope at will); only weapons with a zoom
-    // FOV use it, so claiming it on other weapons gains nothing.
-    bool scoped = false;
+    Vec3 direction{1.0f, 0.0f, 0.0f}; // view direction; must be finite and non-zero
+    uint8_t weapon_id = 0xFF; // client's active weapon; a mismatch with the server's is rejected
 };
 
 struct BuyRequest {
@@ -135,6 +139,7 @@ struct InputCommand {
     MovementInput movement{};
     float yaw_degrees = 0.0f;
     int8_t pitch_degrees = 0; // look pitch for third-person aim (-89..89, positive = up)
+    bool zoom = false;        // scope wanted; the server decides whether the player is scoped
 };
 
 struct PlayerSnapshot {
@@ -149,7 +154,7 @@ struct PlayerSnapshot {
     bool jump_held = false;
     uint8_t team = 0; // 0 none, 1 terrorists, 2 counter-terrorists
     bool alive = true;
-    int32_t money = 0;
+    int32_t money = 0;               // kMoneyHidden for players on the other team
     uint8_t active_weapon = 0xFF;    // weapon catalog index, 0xFF = none
     uint8_t primary_weapon = 0xFF;   // owned primary (0xFF = none)
     uint8_t secondary_weapon = 0xFF; // owned secondary (0xFF = none)
@@ -292,6 +297,15 @@ class ByteReader {
     }
     bool vec3(Vec3& value) {
         return f32(value.x) && f32(value.y) && f32(value.z);
+    }
+    // Like vec3, but fails on NaN or infinity (shot vectors).
+    bool finite_vec3(Vec3& value) {
+        if (!vec3(value) || !std::isfinite(value.x) || !std::isfinite(value.y) ||
+            !std::isfinite(value.z)) {
+            ok_ = false;
+            return false;
+        }
+        return true;
     }
     bool boolean(bool& value) {
         uint8_t byte = 0;

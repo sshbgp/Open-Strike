@@ -30,6 +30,9 @@ std::optional<WeaponId> add_weapon(WeaponDef def);
 
 // True when `team` (1/2) may buy weapon `id`.
 [[nodiscard]] bool weapon_available_to(WeaponId id, uint8_t team);
+// FNV-1a over every weapon's id and gameplay values, in catalog order. Client and server compare it
+// at connect: weapon ids are catalog indices, so different files would mean different weapons.
+[[nodiscard]] uint32_t weapon_catalog_hash();
 
 // Kept for tools/labs that predate the catalog.
 [[nodiscard]] WeaponDef make_default_rifle();
