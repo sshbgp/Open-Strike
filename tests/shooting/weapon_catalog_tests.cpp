@@ -5,12 +5,56 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <set>
 #include <string>
 
 namespace {
 
 using namespace ose;
+
+// A no-spread, no-recovery 30-shot rifle spray lands on the authored aim points (M2.1).
+TEST(WeaponCatalog, RifleSprayReproducesTheAuthoredPattern) {
+    const auto id = find_weapon("rifle");
+    ASSERT_TRUE(id.has_value());
+    WeaponDef def = weapon_def(*id);
+    def.first_shot_spread = def.spread_per_shot = def.max_spread = 0.0f;
+    def.recoil_recovery_per_second = 0.0f;
+    Weapon weapon{def};
+    WeaponState state;
+    weapon.reset(state);
+    FireContext ctx;
+    ctx.direction = {1.0f, 0.0f, 0.0f};
+    ctx.grounded = true;
+    // (shot number, yaw, pitch) checkpoints from the table in weapon_catalog.cpp.
+    struct Point {
+        int shot;
+        float yaw;
+        float pitch;
+    };
+    constexpr Point kCheck[] = {{1, 0.0f, 0.0f},
+                                {10, -0.25f, 5.8f},
+                                {17, 2.5f, 7.0f},
+                                {25, -2.0f, 7.55f},
+                                {30, -0.4f, 7.85f}};
+    std::size_t next = 0;
+    for (int shot = 1; shot <= 30; ++shot) {
+        const double now = 0.1 * (shot - 1);
+        weapon.tick(state, now);
+        ShotEvent event;
+        ASSERT_TRUE(weapon.try_fire(state, now, ctx, event)) << shot;
+        if (next < std::size(kCheck) && kCheck[next].shot == shot) {
+            const float pitch = std::asin(event.direction.z) * 180.0f / 3.14159265f;
+            const float yaw =
+                std::atan2(event.direction.y, event.direction.x) * 180.0f / 3.14159265f;
+            EXPECT_NEAR(std::abs(yaw), std::abs(kCheck[next].yaw), 0.05f) << "shot " << shot;
+            EXPECT_NEAR(pitch, kCheck[next].pitch, 0.05f) << "shot " << shot;
+            EXPECT_NEAR(event.recoil_yaw_degrees, kCheck[next].yaw, 0.05f) << "shot " << shot;
+            ++next;
+        }
+    }
+    EXPECT_EQ(next, std::size(kCheck));
+}
 
 TEST(WeaponCatalog, IdsAreUniqueAndDefinitionsAreSane) {
     const auto catalog = weapon_catalog();

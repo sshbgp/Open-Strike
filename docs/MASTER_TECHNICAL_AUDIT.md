@@ -81,7 +81,7 @@ Assessment:
 | Client prediction and reconciliation | 3 PARTIAL | Now tested against the real `GameServer` over UDP (`ShotSecurityLoopback`); follows the server tick rate; player boxes still missing in prediction | Gameplay §1 |
 | Shooting (fire rate, ammo, damage, lag compensation) | 1 VERIFIED | `handle_shot` | Gameplay §2 |
 | Shot validation | 2 IMPLEMENTED BUT NOT RUNTIME VERIFIED online (Stage 1; unit, loopback and local process tests pass) | Server seed, server scope, server eye origin, ordered actions | [Stage 1](implementation/STAGE_1_SHOT_SECURITY.md) |
-| Recoil | 4 PLACEHOLDER | `make_recoil` generator for all weapons | Gameplay §3 |
+| Recoil | Authored | hand-authored aim-point tables per weapon (2026-12-06) | Gameplay §3 |
 | Hitboxes | 3 PARTIAL | Stacked boxes, not skeletal | Gameplay §2 |
 | Bullet penetration geometry | 8 NEEDS REFACTORING | Uses brush bounding boxes | Engine §5 |
 | Match flow, MR12, overtime, economy | 1 VERIFIED | 16 tests | Gameplay §4 |

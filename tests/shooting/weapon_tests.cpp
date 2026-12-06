@@ -132,7 +132,7 @@ TEST(Weapon, RecoveredAimRestartsThePattern) {
     WeaponState state;
     weapon.reset(state);
     ShotEvent event;
-    // Taps 0.3 s apart (under the 0.35 s burst reset): 1 degree recovers fully between taps.
+    // Taps 0.3 s apart: 1 degree recovers fully between taps, so every tap is a first shot.
     for (int i = 0; i < 4; ++i) {
         const double now = 0.3 * i;
         weapon.tick(state, now);
@@ -153,13 +153,44 @@ TEST(Weapon, PartlyRecoveredAimResumesMidPattern) {
         weapon.tick(state, 0.1 * i);
         ASSERT_TRUE(weapon.try_fire(state, 0.1 * i, aim_forward(), event));
     }
-    ASSERT_EQ(state.shot_in_burst, 4); // the next shot would kick 20 degrees
-    weapon.tick(state, 0.6);           // 0.3 s pause, inside the 0.35 s burst window
+    ASSERT_EQ(state.shot_in_burst, 4);               // the next shot would kick 20 degrees
+    EXPECT_NEAR(state.recoil_pitch, 12.0f, 1.0e-4f); // no recovery while spraying
+    weapon.tick(state, 0.9); // firing stopped at 0.4: 0.5 s x 10 deg/s recovered
     const float remaining = state.recoil_pitch;
-    ASSERT_GT(remaining, 3.0f); // only partly recovered
-    ASSERT_TRUE(weapon.try_fire(state, 0.6, aim_forward(), event));
+    ASSERT_NEAR(remaining, 7.0f, 1.0e-4f); // only partly recovered
+    ASSERT_TRUE(weapon.try_fire(state, 0.9, aim_forward(), event));
     // The pattern stepped back with the aim, so this is a 3 degree kick, not shot 5's 20.
     EXPECT_NEAR(event.recoil_pitch_degrees - remaining, 3.0f, 1.0e-4f);
+}
+
+TEST(Weapon, IsolatedTapsAreAlwaysFirstShots) {
+    WeaponDef def = clean_rifle();
+    def.recoil_recovery_per_second = 8.0f;
+    def.recoil_pattern = {{0.0f, 0.0f}, {0.0f, 0.5f}, {0.0f, 0.5f}}; // zero first kick
+    Weapon weapon{def};
+    WeaponState state;
+    weapon.reset(state);
+    ShotEvent event;
+    for (int i = 0; i < 3; ++i) {
+        const double now = 2.0 * i;
+        weapon.tick(state, now);
+        ASSERT_TRUE(weapon.try_fire(state, now, aim_forward(), event));
+        EXPECT_NEAR(event.recoil_pitch_degrees, 0.0f, 1.0e-5f) << "tap " << i;
+    }
+}
+
+TEST(Weapon, PatternRestartsAfterAPauseEvenWithoutRecovery) {
+    WeaponDef def = clean_rifle(); // recovery 0
+    def.recoil_pattern = {{0.0f, 1.0f}, {0.0f, 5.0f}};
+    Weapon weapon{def};
+    WeaponState state;
+    weapon.reset(state);
+    ShotEvent event;
+    weapon.tick(state, 0.0);
+    ASSERT_TRUE(weapon.try_fire(state, 0.0, aim_forward(), event));
+    weapon.tick(state, 3.0);
+    ASSERT_TRUE(weapon.try_fire(state, 3.0, aim_forward(), event));
+    EXPECT_NEAR(event.recoil_pitch_degrees, 2.0f, 1.0e-4f); // first kick again, not the 5
 }
 
 TEST(Weapon, SpreadIsDeterministicFromSeed) {

@@ -5,29 +5,80 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <span>
+#include <string_view>
 #include <vector>
 
 namespace ose {
 namespace {
 
-// Deterministic spray shape: a vertical climb that eases off after `climb_shots`,
-// then a slow left/right sway. `kick` scales the climb, `sway` the side drift and
-// `bias` (-1..1) leans the sway to one side so each weapon has its own pattern.
-[[nodiscard]] std::vector<RecoilSample> make_recoil(int shots, float kick, float sway, float bias,
-                                                    int climb_shots) {
+// Hand-authored spray patterns (own design). Each entry is where shot N lands relative to the
+// first shot, in degrees (yaw right, pitch up). Weapon applies per-shot deltas, so the table is
+// converted below. One point per round in the magazine.
+struct AimPoint {
+    float yaw;
+    float pitch;
+};
+
+// Rifle: climbs straight with a slight left lean for 10 shots, swings right, sweeps back left,
+// then settles with a small right hook.
+constexpr AimPoint kRifleSpray[] = {
+    {0.0f, 0.0f},   {0.0f, 0.35f}, {-0.05f, 0.9f}, {-0.1f, 1.6f},  {-0.15f, 2.4f}, {-0.2f, 3.2f},
+    {-0.25f, 4.0f}, {-0.3f, 4.7f}, {-0.3f, 5.3f},  {-0.25f, 5.8f}, {0.2f, 6.1f},   {0.7f, 6.35f},
+    {1.2f, 6.55f},  {1.7f, 6.7f},  {2.1f, 6.8f},   {2.4f, 6.9f},   {2.5f, 7.0f},   {2.3f, 7.1f},
+    {1.7f, 7.15f},  {1.0f, 7.2f},  {0.3f, 7.3f},   {-0.4f, 7.35f}, {-1.1f, 7.4f},  {-1.7f, 7.5f},
+    {-2.0f, 7.55f}, {-1.8f, 7.6f}, {-1.3f, 7.7f},  {-0.8f, 7.75f}, {-0.5f, 7.8f},  {-0.4f, 7.85f},
+};
+// Glock-17: fast shallow climb that flattens into a small wobble.
+constexpr AimPoint kGlockSpray[] = {
+    {0.0f, 0.0f},  {0.0f, 0.5f},   {0.1f, 1.1f},   {0.05f, 1.7f}, {-0.1f, 2.2f},
+    {-0.2f, 2.6f}, {-0.1f, 2.95f}, {0.1f, 3.25f},  {0.3f, 3.5f},  {0.35f, 3.7f},
+    {0.2f, 3.85f}, {0.0f, 4.0f},   {-0.25f, 4.1f}, {-0.4f, 4.2f}, {-0.3f, 4.3f},
+    {0.0f, 4.35f}, {0.3f, 4.4f},   {0.45f, 4.45f}, {0.3f, 4.5f},  {0.1f, 4.55f},
+};
+// USP-S: steeper per-shot climb than the Glock, nearly straight.
+constexpr AimPoint kUspSpray[] = {
+    {0.0f, 0.0f},    {0.0f, 0.7f},    {0.05f, 1.4f}, {0.1f, 2.0f},  {0.0f, 2.5f},   {-0.1f, 2.9f},
+    {-0.15f, 3.25f}, {-0.05f, 3.55f}, {0.1f, 3.8f},  {0.15f, 4.0f}, {0.05f, 4.15f}, {-0.05f, 4.3f},
+};
+// Pump shotgun: a big lift per pump; recovery between pumps eats most of it.
+constexpr AimPoint kShotgunSpray[] = {
+    {0.0f, 0.0f}, {0.1f, 2.2f},  {-0.1f, 4.4f}, {0.15f, 6.4f},
+    {0.0f, 8.2f}, {-0.2f, 9.8f}, {0.1f, 11.2f}, {0.0f, 12.4f},
+};
+// AWP: one heavy lift per bolt cycle.
+constexpr AimPoint kAwpSpray[] = {
+    {0.0f, 0.0f}, {0.0f, 3.0f}, {0.2f, 6.0f}, {-0.1f, 9.0f}, {0.1f, 12.0f},
+};
+
+[[nodiscard]] std::vector<RecoilSample> to_deltas(std::span<const AimPoint> points) {
     std::vector<RecoilSample> pattern;
-    pattern.reserve(static_cast<std::size_t>(shots));
-    for (int i = 0; i < shots; ++i) {
-        const float t = static_cast<float>(i);
-        const float climb_ramp = std::min(1.0f, t / static_cast<float>(std::max(climb_shots, 1)));
-        const float pitch = kick * (0.35f + 0.65f * climb_ramp) *
-                            (i < climb_shots ? 1.0f : 0.25f + 0.1f * std::sin(t * 0.9f));
-        const float yaw = i < climb_shots / 2
-                              ? sway * 0.15f * bias
-                              : sway * (std::sin(t * 0.45f + bias * 1.7f) + bias * 0.35f);
-        pattern.push_back({yaw, pitch});
+    pattern.reserve(points.size());
+    AimPoint previous{0.0f, 0.0f};
+    for (const AimPoint& point : points) {
+        pattern.push_back({point.yaw - previous.yaw, point.pitch - previous.pitch});
+        previous = point;
     }
     return pattern;
+}
+
+[[nodiscard]] std::span<const AimPoint> authored_spray(std::string_view id) {
+    if (id == "rifle") {
+        return kRifleSpray;
+    }
+    if (id == "glock17") {
+        return kGlockSpray;
+    }
+    if (id == "usp_s") {
+        return kUspSpray;
+    }
+    if (id == "shotgun") {
+        return kShotgunSpray;
+    }
+    if (id == "awp") {
+        return kAwpSpray;
+    }
+    return {};
 }
 
 struct Spec {
@@ -53,11 +104,6 @@ struct Spec {
     float penetration_power;
     int pellets;
     float zoom_fov;
-    // Recoil shape.
-    float kick;
-    float sway;
-    float bias;
-    int climb_shots;
 };
 
 [[nodiscard]] WeaponDef build(const Spec& s) {
@@ -114,7 +160,7 @@ struct Spec {
     }
     def.viewmodel = "assets/models/weapons/" + def.model + ".glb";
     if (!def.melee) {
-        def.recoil_pattern = make_recoil(s.magazine, s.kick, s.sway, s.bias, s.climb_shots);
+        def.recoil_pattern = to_deltas(authored_spray(def.id));
     }
     return def;
 }
@@ -125,29 +171,29 @@ using T = WeaponTeam;
 // clang-format off
 // id, name, category, team, price, kill reward, damage, rpm, mag, reserve, reload,
 // armour pen, range, first-shot spread, spread/shot, max spread, spread recovery,
-// moving inaccuracy, move speed, wall pen, pellets, zoom fov, kick, sway, bias, climb shots
+// moving inaccuracy, move speed, wall pen, pellets, zoom fov
 // Built-in defaults only (like an engine's starter content). Make new weapons in Wrench's
 // Weapon Maker; files saved to assets/weapons/*.osweapon are added after these at startup.
 constexpr Spec kSpecs[] = {
     // Team knives (same stats): defenders M9 Bayonet, attackers Butterfly.
     {"m9_bayonet", "M9 Bayonet", C::melee, T::defenders, 0, 1500, 40, 120.0f, 1, 0, 0.0f,
-     0.85f, 64.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 250.0f, 0.0f, 1, 0.0f, 0.0f, 0.0f, 0.0f, 1},
+     0.85f, 64.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 250.0f, 0.0f, 1, 0.0f},
     {"butterfly", "Butterfly Knife", C::melee, T::attackers, 0, 1500, 40, 120.0f, 1, 0, 0.0f,
-     0.85f, 64.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 250.0f, 0.0f, 1, 0.0f, 0.0f, 0.0f, 0.0f, 1},
+     0.85f, 64.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 250.0f, 0.0f, 1, 0.0f},
     // Team pistols: defenders USP-S (suppressed, accurate, 12 rounds), attackers Glock-17
     // (20 rounds, faster, weaker).
     {"usp_s", "USP-S", C::pistol, T::defenders, 200, 300, 35, 352.0f, 12, 24, 2.2f,
-     0.505f, 4096.0f, 0.15f, 0.28f, 2.4f, 7.0f, 2.6f, 240.0f, 0.5f, 1, 0.0f, 0.60f, 0.25f, 0.3f, 3},
+     0.505f, 4096.0f, 0.15f, 0.28f, 2.4f, 7.0f, 2.6f, 240.0f, 0.5f, 1, 0.0f},
     {"glock17", "Glock-17", C::pistol, T::attackers, 200, 300, 30, 400.0f, 20, 120, 2.2f,
-     0.47f, 4096.0f, 0.18f, 0.30f, 2.4f, 7.0f, 2.6f, 240.0f, 0.5f, 1, 0.0f, 0.55f, 0.25f, 0.3f, 3},
+     0.47f, 4096.0f, 0.18f, 0.30f, 2.4f, 7.0f, 2.6f, 240.0f, 0.5f, 1, 0.0f},
     {"rifle", "Default Rifle", C::rifle, T::both, 2700, 300, 36, 600.0f, 30, 90, 2.5f,
-     0.775f, 8192.0f, 0.20f, 0.13f, 2.6f, 5.5f, 2.2f, 215.0f, 2.0f, 1, 0.0f, 0.55f, 0.38f, 0.45f, 10},
+     0.775f, 8192.0f, 0.20f, 0.13f, 2.6f, 5.5f, 2.2f, 215.0f, 2.0f, 1, 0.0f},
     // Pump shotgun: 9 pellets in a ~3 degree cone, lethal up close, falls off past mid range.
     {"shotgun", "Pump Shotgun", C::shotgun, T::both, 1200, 900, 26, 70.0f, 8, 32, 3.6f,
-     0.5f, 1400.0f, 3.0f, 0.6f, 4.0f, 6.0f, 1.2f, 220.0f, 0.5f, 9, 0.0f, 2.2f, 0.4f, 0.6f, 1},
+     0.5f, 1400.0f, 3.0f, 0.6f, 4.0f, 6.0f, 1.2f, 220.0f, 0.5f, 9, 0.0f},
     // Bolt-action sniper: one-shot body kill through armour, slow cycle, 40 degree scope.
     {"awp", "AWP", C::sniper, T::both, 4750, 100, 115, 41.0f, 5, 30, 3.7f,
-     0.975f, 8192.0f, 0.06f, 2.0f, 5.0f, 4.0f, 6.0f, 200.0f, 2.5f, 1, 40.0f, 3.0f, 0.3f, 0.5f, 1},
+     0.975f, 8192.0f, 0.06f, 2.0f, 5.0f, 4.0f, 6.0f, 200.0f, 2.5f, 1, 40.0f},
 };
 // clang-format on
 

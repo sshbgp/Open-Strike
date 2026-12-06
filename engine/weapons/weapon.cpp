@@ -10,7 +10,6 @@ namespace ose {
 namespace {
 
 constexpr float kMovementSpeedForAccuracy = 250.0f;
-constexpr double kBurstResetSeconds = 0.35;
 
 [[nodiscard]] float move_toward_zero(float value, float amount) {
     if (std::abs(value) <= amount) {
@@ -64,6 +63,7 @@ void Weapon::tick(WeaponState& state, double now_seconds) {
     if (dt < 0.0) {
         dt = 0.0;
     }
+    const double previous_tick = state.last_tick_time;
     state.last_tick_time = now_seconds;
     const float fdt = static_cast<float>(dt);
 
@@ -78,18 +78,25 @@ void Weapon::tick(WeaponState& state, double now_seconds) {
     state.current_spread =
         std::max(0.0f, state.current_spread - def_.spread_recovery_per_second * fdt);
 
-    const float recoil_recovery = def_.recoil_recovery_per_second * fdt;
+    // Aim only settles once firing stops: recovery starts one fire interval after the last shot.
+    const double settle_from = std::max(previous_tick, state.last_shot_time + fire_interval());
+    const float recoil_recovery = def_.recoil_recovery_per_second *
+                                  static_cast<float>(std::max(0.0, now_seconds - settle_from));
     const float kick_before = std::abs(state.recoil_yaw) + std::abs(state.recoil_pitch);
     state.recoil_yaw = move_toward_zero(state.recoil_yaw, recoil_recovery);
     state.recoil_pitch = move_toward_zero(state.recoil_pitch, recoil_recovery);
     // The pattern position recovers with the aim: half-recovered aim resumes mid-pattern.
-    if (kick_before > 0.0f && state.shot_in_burst > 0) {
-        const float kick_after = std::abs(state.recoil_yaw) + std::abs(state.recoil_pitch);
-        state.shot_in_burst = static_cast<int>(
-            std::ceil(static_cast<float>(state.shot_in_burst) * kick_after / kick_before));
+    const float kick_after = std::abs(state.recoil_yaw) + std::abs(state.recoil_pitch);
+    if (kick_after < kick_before && state.shot_in_burst > 0) {
+        // The small bias stops float error rounding an unchanged index up by one.
+        state.shot_in_burst = static_cast<int>(std::ceil(
+            static_cast<float>(state.shot_in_burst) * (kick_after / kick_before) - 1.0e-4f));
     }
-
-    if (now_seconds - state.last_shot_time > kBurstResetSeconds) {
+    // Settled aim (or a zero first kick) and a 0.25 s pause: the next shot is a first shot.
+    // Backstop for weapons that never recover (recovery 0): a 1 s pause also restarts it.
+    const double since_shot = now_seconds - state.last_shot_time;
+    if ((kick_after == 0.0f && since_shot > fire_interval() + 0.25) ||
+        since_shot > fire_interval() + 1.0) {
         state.shot_in_burst = 0;
     }
 }
@@ -175,7 +182,7 @@ bool Weapon::try_fire(WeaponState& state, double now_seconds, const FireContext&
     ++state.shots_fired;
     ++state.shot_in_burst;
     state.current_spread = std::min(state.current_spread + def_.spread_per_shot, def_.max_spread);
-    state.next_fire_time = now_seconds + 60.0 / std::max(def_.rpm, 1.0f);
+    state.next_fire_time = now_seconds + fire_interval();
     state.last_shot_time = now_seconds;
     return true;
 }

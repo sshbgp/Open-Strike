@@ -22,7 +22,7 @@ Audit date: 2026-12-05. 235 tests pass. Below, "game" means checked in the runni
 | Collision: boxes, convex brushes, ground plane, hull sweeps, steps, slopes | Tested | `engine/collision/` |
 | Client prediction + reconciliation, snapshot interpolation, clock sync | Tested (unit + game: `pred err 0.00` online) | `engine/networking/` |
 | Weapons: damage, RPM, magazine/reserve, reload, spread (first shot / per shot / max / recovery), moving, jumping and crouch inaccuracy, recoil pattern + recovery, pellets, penetration, armour, hit groups ×4 | Tested (unit) | `engine/weapons/` |
-| Spray patterns | Placeholder: generated from 5 numbers (`make_recoil`), not authored per weapon | `weapon_catalog.cpp` |
+| Spray patterns | Hand-authored aim-point tables per weapon (rifle, Glock-17, USP-S, shotgun, AWP); `.osweapon` files carry their own | `weapon_catalog.cpp` |
 | Weapon switch / draw time | Missing: switching is instant | |
 | Hitboxes | Partial: 4 groups on a box/capsule set (`make_player_hitboxes`), not attached to the animated skeleton | `combat.h` |
 | Lag compensation (server rewinds hitboxes) | Tested (unit) | `lag_compensation.*` |
@@ -66,7 +66,9 @@ Priority runs P0 (next) to P3 (later). Each milestone lists what it needs (Needs
 - Done (2026-12-06): pattern playback rules in `Weapon` (`engine/weapons/weapon.cpp`). Past the last
   sample the final kick repeats (no wrap to shot 1), and the pattern position recovers in proportion
   to the aim, so taps spaced by full recovery always use the first kick and a half-recovered spray
-  resumes mid-pattern. Tests: `Weapon.RecoilPatternHoldsItsLastKickPastTheEnd`,
+  resumes mid-pattern. Recovery only starts one fire interval after the last shot, so a full
+  spray climbs the whole authored path (the old 0.35 s burst reset is gone). Built-in weapons use
+  hand-authored aim-point tables. Tests: `WeaponCatalog.RifleSprayReproducesTheAuthoredPattern`, `Weapon.RecoilPatternHoldsItsLastKickPastTheEnd`,
   `Weapon.RecoveredAimRestartsThePattern`, `Weapon.PartlyRecoveredAimResumesMidPattern`.
 
 **M2.2 Accurate-speed rule and inaccuracy curves (P0)**

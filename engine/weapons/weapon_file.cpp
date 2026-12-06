@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 
@@ -147,8 +148,12 @@ bool load_weapon(const std::string& path, WeaponDef& weapon, std::string& error)
         if (const auto it = root.find("recoil_pattern"); it != root.end() && it->is_array()) {
             parsed.recoil_pattern.clear();
             for (const json& sample : *it) {
+                // Content trust boundary: a NaN or huge kick would break aim and recovery maths.
+                const auto kick = [](float v) {
+                    return std::isfinite(v) ? std::clamp(v, -30.0f, 30.0f) : 0.0f;
+                };
                 parsed.recoil_pattern.push_back(
-                    {sample.value("yaw", 0.0f), sample.value("pitch", 0.0f)});
+                    {kick(sample.value("yaw", 0.0f)), kick(sample.value("pitch", 0.0f))});
             }
         }
 

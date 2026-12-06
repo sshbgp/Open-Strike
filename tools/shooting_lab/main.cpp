@@ -40,7 +40,7 @@ using namespace ose;
 }
 
 void run_spray() {
-    Weapon weapon{make_default_rifle()};
+    Weapon weapon{weapon_def(find_weapon("rifle").value_or(0))}; // the real catalog rifle
     WeaponState state;
     weapon.reset(state);
 

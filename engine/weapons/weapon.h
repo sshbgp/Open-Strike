@@ -3,6 +3,7 @@
 #include "engine/core/math.h"
 #include "engine/weapons/weapon_def.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -56,6 +57,9 @@ class Weapon {
 
     [[nodiscard]] const WeaponDef& def() const {
         return def_;
+    }
+    [[nodiscard]] double fire_interval() const {
+        return 60.0 / static_cast<double>(std::max(def_.rpm, 1.0f));
     }
 
     // Advances reload completion, spread recovery and recoil recovery.
