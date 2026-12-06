@@ -19,3 +19,16 @@ Format: **Decision** - reason - where it lives.
 13. **Recoil is a hand-authored aim-point table per weapon, played by shared `Weapon` code.** Recovery starts one fire interval after the last shot; the pattern position shrinks with the recovered aim and restarts after a settled 0.25 s pause (1 s backstop). Pattern values are in the weapon-catalog hash, so a client with different recoil is refused at connect. `engine/weapons/weapon.cpp`, `engine/weapons/weapon_catalog.cpp`.
 14. **The dedicated server also builds on Linux (server only, for hosting).** The game, Wrench and tools stay Windows-only (D3D11). On non-Windows, CMake builds only the headless libraries, `openstrike_server` and its tests, and the server runs as a systemd service (`deploy/linux/`). Decided by the user on 2026-12-06 for their VPS. `CMakeLists.txt`, `CMakePresets.json` (`linux-server-release`), `docs/linux-server.md`.
 15. **The server drains input backlogs.** It runs one queued input per tick, plus one extra while more than 2 are queued and the player has command credit (gains 1 per tick, max 16, each input costs 1). A late packet followed by a burst therefore no longer leaves a permanent input delay, and a client sending inputs too fast still averages one per tick (no speed hack). `GameServer::tick`, `ClientSession::command_credit`.
+
+## 1. Source-style FOV and viewmodel space (2026-12-06)
+
+- `fov`, `viewmodel_fov` and weapon `zoom_fov` are horizontal degrees on a 4:3 screen; wider
+  screens see more at the sides (hor+). `fov 90` is 73.74 deg vertical, 106.26 deg horizontal at 16:9,
+  the CS:GO/CS2 convention (community measurements, e.g. mouse-sensitivity.com, Steam forums).
+  They were fed to the projection as vertical FOV before, so the world was ~122 deg wide at 16:9.
+- Viewmodel offsets are world units (+x right, +y forward, +z up) like Source; presets
+  `viewmodel_presetpos` 1 Desktop (60 / 1 1 -1), 2 Couch (54 / 0 0 -1.5, not verified), 3 Classic
+  (68 / 2.5 0 -1.5). Authored rigs get a base placement (pistols/knives vs long guns) tuned by eye.
+- The first-person muzzle flash is positioned from the posed gun vertices of the rig (same palette
+  blend as the skinning shader) and mapped from the viewmodel lens to the world lens, so it sits
+  on the barrel tip. Code: `game/client/impacts.{h,cpp}`.

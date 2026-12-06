@@ -85,4 +85,69 @@ Vec3 first_person_muzzle(const Vec3& eye, const Vec3& forward, const Vec3& right
     return eye + forward * 30.0f + right * 2.5f - up * 3.0f;
 }
 
+float source_vertical_fov(float horizontal_4x3_degrees) {
+    const float half = horizontal_4x3_degrees * (kPi / 360.0f);
+    return 2.0f * std::atan(std::tan(half) * 0.75f) * (180.0f / kPi);
+}
+
+Vec3 viewmodel_point(const RenderViewmodel& viewmodel, const Vec3& local) {
+    const float scale = std::max(viewmodel.scale, 0.001f);
+    Vec3 p{local.x * (viewmodel.mirrored ? -scale : scale), local.y * scale, local.z * scale};
+    const auto rotate = [](float a, float b, float degrees, float& out_a, float& out_b) {
+        const float r = degrees * (kPi / 180.0f);
+        out_a = a * std::cos(r) - b * std::sin(r);
+        out_b = a * std::sin(r) + b * std::cos(r);
+    };
+    rotate(p.y, p.z, viewmodel.rotation_degrees.x, p.y, p.z); // about X: y -> z
+    rotate(p.z, p.x, viewmodel.rotation_degrees.y, p.z, p.x); // about Y: z -> x
+    rotate(p.x, p.y, viewmodel.rotation_degrees.z, p.x, p.y); // about Z: x -> y
+    return p + viewmodel.position;
+}
+
+Vec3 viewmodel_muzzle(const std::vector<Vec3>& positions) {
+    if (positions.empty()) {
+        return {};
+    }
+    float front = positions.front().z;
+    for (const Vec3& p : positions) {
+        front = std::min(front, p.z);
+    }
+    Vec3 sum{};
+    float count = 0.0f;
+    for (const Vec3& p : positions) {
+        if (p.z < front + 0.5f) {
+            sum = sum + p;
+            count += 1.0f;
+        }
+    }
+    return sum * (1.0f / count);
+}
+
+Vec3 skin_point(const RenderSkinnedVertex& vertex, std::span<const std::array<float, 16>> palette) {
+    Vec3 out{};
+    for (std::size_t i = 0; i < 4; ++i) {
+        const float w = vertex.weights[i];
+        if (w <= 0.0f || vertex.joints[i] >= palette.size()) {
+            continue;
+        }
+        const std::array<float, 16>& m = palette[vertex.joints[i]];
+        const Vec3& p = vertex.position;
+        out = out + Vec3{m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12],
+                         m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
+                         m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]} *
+                        w;
+    }
+    return out;
+}
+
+Vec3 viewmodel_to_world_eye(const Vec3& eye_point, float viewmodel_vertical_fov,
+                            float world_vertical_fov, float* scale) {
+    const float k = std::tan(world_vertical_fov * (kPi / 360.0f)) /
+                    std::tan(viewmodel_vertical_fov * (kPi / 360.0f));
+    if (scale != nullptr) {
+        *scale = k;
+    }
+    return {eye_point.x * k, eye_point.y * k, eye_point.z};
+}
+
 } // namespace ose::client

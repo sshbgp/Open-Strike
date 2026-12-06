@@ -520,6 +520,10 @@ int main(int argc, char** argv) {
     float viewmodel_sway_x = 0.0f;      // lags behind mouse look
     float viewmodel_sway_y = 0.0f;
     maps::ViewmodelAnimator viewmodel_animator;
+    Vec3 viewmodel_muzzle_local{}; // barrel tip of a static viewmodel, in its mesh space
+    // Rigged viewmodels: the gun's own vertices (not arms), posed each frame to find the tip.
+    std::vector<RenderSkinnedVertex> viewmodel_weapon_vertices;
+    std::vector<std::array<float, 16>> viewmodel_last_palette;
     const auto viewmodel_rig = [&]() -> const maps::SkinnedModel* {
         return shown_viewmodel < viewmodel_rigs.size() && !viewmodel_rigs[shown_viewmodel].empty()
                    ? &viewmodel_rigs[shown_viewmodel]
@@ -565,13 +569,31 @@ int main(int argc, char** argv) {
         shown_viewmodel = id;
         viewmodel_draw_started = now_seconds();
         viewmodel_animator = maps::ViewmodelAnimator{};
+        std::vector<Vec3> muzzle_points;
         if (const maps::SkinnedModel* rig = viewmodel_rig()) {
-            renderer.set_viewmodel_skinned(to_authored_viewmodel_skinned_model(*rig));
+            RenderSkinnedModel skinned = to_authored_viewmodel_skinned_model(*rig);
+            viewmodel_weapon_vertices.clear();
+            for (const RenderSkinnedVertex& v : skinned.vertices) {
+                const std::size_t strongest = static_cast<std::size_t>(
+                    std::max_element(v.weights.begin(), v.weights.end()) - v.weights.begin());
+                const std::uint32_t joint = v.joints[strongest];
+                const std::string_view name =
+                    joint < rig->joints.size() ? std::string_view{rig->joints[joint].name} : "";
+                // Arm and finger bones end in _l/_r; everything else belongs to the gun.
+                if (!name.ends_with("_l") && !name.ends_with("_r")) {
+                    viewmodel_weapon_vertices.push_back(v);
+                }
+            }
+            renderer.set_viewmodel_skinned(skinned);
             viewmodel_animator.play(maps::ViewmodelAction::draw, viewmodel_rig_clips[id], *rig);
         } else {
             renderer.set_viewmodel_skinned({});
             renderer.set_viewmodel_mesh(viewmodel_meshes[id]);
+            for (const RenderVertex& v : viewmodel_meshes[id].vertices) {
+                muzzle_points.push_back(v.position);
+            }
         }
+        viewmodel_muzzle_local = viewmodel_muzzle(muzzle_points);
     };
     update_viewmodel();
     struct RemoteAnimation {
@@ -1285,8 +1307,11 @@ int main(int argc, char** argv) {
     console.register_cvar("m_rawinput", "1", "Raw relative mouse input (always on)");
     console.register_cvar("m_customaccel", "0", "Mouse acceleration (always off)");
 
-    console.register_cvar("fov", "90", "Horizontal world FOV", CvarFlags::archive);
-    console.register_cvar("viewmodel_fov", "60", "Viewmodel FOV (60-68)", CvarFlags::archive);
+    console.register_cvar("fov", "90",
+                          "World FOV: horizontal degrees on 4:3, wider screens see more",
+                          CvarFlags::archive);
+    console.register_cvar("viewmodel_fov", "60", "Viewmodel FOV (54-68, same 4:3 rule as fov)",
+                          CvarFlags::archive);
     console.register_cvar("viewmodel_offset_x", "1", "Viewmodel horizontal offset",
                           CvarFlags::archive);
     console.register_cvar("viewmodel_offset_y", "1", "Viewmodel depth offset", CvarFlags::archive);
@@ -1312,8 +1337,27 @@ int main(int argc, char** argv) {
     console.register_cvar("cl_bobamt_lat", "0.4", "Lateral bob amount", CvarFlags::archive);
     console.register_cvar("cl_bob_lower_amt", "21", "Viewmodel lowering when moving",
                           CvarFlags::archive);
-    console.register_cvar("viewmodel_presetpos", "1", "Viewmodel preset (1 Desktop, 2 Classic)",
-                          CvarFlags::archive);
+    // Not archived: the offsets it writes are, so a saved custom setup is never overwritten.
+    console.register_cvar(
+        "viewmodel_presetpos", "1", "Viewmodel preset (1 Desktop, 2 Couch, 3 Classic)",
+        CvarFlags::none,
+        [&](std::string_view value) {
+            struct Preset {
+                const char* fov;
+                const char* x;
+                const char* y;
+                const char* z;
+            };
+            constexpr std::array<Preset, 3> kPresets{
+                {{"60", "1", "1", "-1"}, {"54", "0", "0", "-1.5"}, {"68", "2.5", "0", "-1.5"}}};
+            const int index = std::clamp(std::atoi(std::string{value}.c_str()), 1, 3) - 1;
+            const Preset& preset = kPresets[static_cast<std::size_t>(index)];
+            (void)console.set_cvar("viewmodel_fov", preset.fov);
+            (void)console.set_cvar("viewmodel_offset_x", preset.x);
+            (void)console.set_cvar("viewmodel_offset_y", preset.y);
+            (void)console.set_cvar("viewmodel_offset_z", preset.z);
+        },
+        CvarRange{true, 1.0f, true, 3.0f});
     console.register_cvar("fps_max", "400", "Frame limit (0 = uncapped, max 1000)",
                           CvarFlags::archive | CvarFlags::not_connected, {},
                           CvarRange{true, 0.0f, true, 1000.0f});
@@ -2989,9 +3033,10 @@ int main(int argc, char** argv) {
         camera.position = state.position + Vec3{0.0f, 0.0f, movement.eye_height(state)};
         camera.yaw_degrees = yaw_degrees;
         camera.pitch_degrees = pitch_degrees;
-        camera.fov_degrees = std::clamp(console.get_float("fov", 90.0f), 60.0f, 120.0f);
+        camera.fov_degrees =
+            source_vertical_fov(std::clamp(console.get_float("fov", 90.0f), 60.0f, 120.0f));
         if (scoped) {
-            camera.fov_degrees = weapon_def(loadout.active_id()).zoom_fov;
+            camera.fov_degrees = source_vertical_fov(weapon_def(loadout.active_id()).zoom_fov);
         }
         if (main_menu_open && has_map) {
             // Lobby panorama: agents stand at a spawn; the camera frames them with a slow drift.
@@ -3064,25 +3109,33 @@ int main(int argc, char** argv) {
         const bool left_handed =
             console.get_bool("cl_prefer_lefthanded") || !console.get_bool("cl_righthand", true);
         const float offset_x =
-            std::clamp(console.get_float("viewmodel_offset_x", 1.0f), -2.0f, 2.5f);
+            std::clamp(console.get_float("viewmodel_offset_x", 1.0f), -2.5f, 2.5f);
         const float offset_y =
             std::clamp(console.get_float("viewmodel_offset_y", 1.0f), -2.0f, 2.0f);
         const float offset_z =
             std::clamp(console.get_float("viewmodel_offset_z", -1.0f), -2.0f, 2.0f);
-        viewmodel_render.fov_degrees =
-            std::clamp(console.get_float("viewmodel_fov", 60.0f), 60.0f, 68.0f);
+        viewmodel_render.fov_degrees = source_vertical_fov(
+            std::clamp(console.get_float("viewmodel_fov", 60.0f), 54.0f, 68.0f));
         viewmodel_render.mirrored = left_handed;
         const bool authored_viewmodel = viewmodel_authored[loadout.active_id()];
         if (authored_viewmodel) {
-            // Offsets are relative to the authored pose (defaults 1/1/-1 mean "as authored").
-            const float ox = (offset_x - 1.0f) * 0.6f;
-            const float oy = (offset_y - 1.0f) * 0.6f;
-            const float oz = (offset_z + 1.0f) * 0.6f;
+            // Rigs are posed centred for a wide lens; this base puts them lower-right under the
+            // Source-style viewmodel_fov (tuned on the Glock at the Desktop preset 60 / 1 1 -1).
+            // Offsets are world units like Source: +x right, +y forward (away), +z up. The rig
+            // space runs x the other way, hence the sign.
+            // Long guns sit further right, forward and lower so they angle in toward the crosshair.
+            const WeaponCategory held_category = loadout.weapon().def().category;
+            const bool long_gun =
+                held_category != WeaponCategory::pistol && held_category != WeaponCategory::melee;
+            const float ox = (long_gun ? -10.0f : -5.0f) - (offset_x - 1.0f);
+            const float oy = (long_gun ? 8.0f : 4.0f) + (offset_y - 1.0f);
+            const float oz = (long_gun ? -2.0f : -1.0f) + (offset_z + 1.0f);
             viewmodel_render.position = left_handed ? Vec3{-ox, oz, -oy} : Vec3{ox, oz, -oy};
         } else {
             viewmodel_render.position =
-                left_handed ? Vec3{-7.0f - offset_x, -7.0f + offset_z, -16.0f - offset_y}
-                            : Vec3{7.0f + offset_x, -7.0f + offset_z, -16.0f - offset_y};
+                // Deeper than before: the Source-style lens is narrower (fov 60 -> 46.8 vertical).
+                left_handed ? Vec3{-7.0f - offset_x, -7.0f + offset_z, -21.0f - offset_y}
+                            : Vec3{7.0f + offset_x, -7.0f + offset_z, -21.0f - offset_y};
         }
         viewmodel_render.rotation_degrees = {console.get_float("viewmodel_rot_x", 0.0f),
                                              console.get_float("viewmodel_rot_y", 0.0f),
@@ -3227,7 +3280,8 @@ int main(int argc, char** argv) {
                 std::clamp(console.get_float("viewmodel_anim_rate", 1.0f), 0.05f, 2.0f);
             viewmodel_animator.update(static_cast<float>(std::min(frame_time, 0.1)) * anim_rate,
                                       clips, *rig);
-            renderer.set_viewmodel_joints(viewmodel_palette(*rig, viewmodel_animator));
+            viewmodel_last_palette = viewmodel_palette(*rig, viewmodel_animator);
+            renderer.set_viewmodel_joints(viewmodel_last_palette);
         }
         viewmodel_was_reloading = loadout.state().reloading;
         viewmodel_fire_seen = viewmodel_last_fire;
@@ -3319,7 +3373,30 @@ int main(int argc, char** argv) {
         std::erase_if(muzzle_flashes, [&](const MuzzleFlash& flash) {
             return now - flash.time > kMuzzleFlashSeconds;
         });
-        for (const MuzzleFlash& flash : muzzle_flashes) {
+        for (MuzzleFlash flash : muzzle_flashes) {
+            if (flash.first_person) {
+                // Follow the gun's barrel tip (it kicks while the flash is alive). The gun is
+                // drawn with viewmodel_fov, so map its tip to the world pixel it covers.
+                if (scoped || !console.get_bool("r_drawviewmodel", true)) {
+                    continue;
+                }
+                Vec3 tip = viewmodel_muzzle_local;
+                if (viewmodel_rig() != nullptr && !viewmodel_last_palette.empty()) {
+                    std::vector<Vec3> posed;
+                    posed.reserve(viewmodel_weapon_vertices.size());
+                    for (const RenderSkinnedVertex& v : viewmodel_weapon_vertices) {
+                        posed.push_back(skin_point(v, viewmodel_last_palette));
+                    }
+                    tip = viewmodel_muzzle(posed);
+                }
+                float scale = 1.0f;
+                const Vec3 eye = viewmodel_to_world_eye(viewmodel_point(viewmodel_render, tip),
+                                                        viewmodel_render.fov_degrees,
+                                                        camera.fov_degrees, &scale);
+                flash.position = camera.position + camera_right * eye.x + camera_up * eye.y -
+                                 camera_forward * eye.z;
+                flash.size *= scale;
+            }
             append_muzzle_flash(effect_mesh, flash, static_cast<float>(now - flash.time),
                                 camera_right, camera_up);
         }

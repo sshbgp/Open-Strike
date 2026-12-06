@@ -5,9 +5,12 @@
 
 #include "engine/collision/collision.h"
 #include "engine/core/math.h"
+#include "engine/renderer/renderer.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace ose::client {
@@ -71,5 +74,28 @@ inline constexpr double kMuzzleFlashSeconds = 0.05;
 // Muzzle point for a first-person shot: ahead of the eye, right and below like a held gun.
 [[nodiscard]] Vec3 first_person_muzzle(const Vec3& eye, const Vec3& forward, const Vec3& right,
                                        const Vec3& up);
+
+// Source-style FOV: `fov` / `viewmodel_fov` are horizontal degrees on a 4:3 screen, and wider
+// screens see more at the sides (hor+). Returns the vertical FOV the projection needs
+// (90 -> 73.74, i.e. 106.26 horizontal at 16:9).
+[[nodiscard]] float source_vertical_fov(float horizontal_4x3_degrees);
+
+// A viewmodel-mesh point in eye space (x right, y up, -z forward), using the same model
+// transform as the renderer's viewmodel pass: translate, rotate Z, Y, X, then scale (mirrored X).
+[[nodiscard]] Vec3 viewmodel_point(const RenderViewmodel& viewmodel, const Vec3& local);
+
+// Muzzle of a viewmodel mesh: the centre of its forward-most (-z) vertices.
+[[nodiscard]] Vec3 viewmodel_muzzle(const std::vector<Vec3>& positions);
+
+// Posed position of a skinned vertex: the same weighted palette blend the skinning shader does
+// (palette matrices column-major).
+[[nodiscard]] Vec3 skin_point(const RenderSkinnedVertex& vertex,
+                              std::span<const std::array<float, 16>> palette);
+
+// The viewmodel is drawn with its own FOV, so the world point that lands on the same pixel is
+// scaled sideways by tan(world/2)/tan(viewmodel/2) at the same depth. Returns that eye-space
+// point; `scale` receives the factor for sizes.
+[[nodiscard]] Vec3 viewmodel_to_world_eye(const Vec3& eye_point, float viewmodel_vertical_fov,
+                                          float world_vertical_fov, float* scale = nullptr);
 
 } // namespace ose::client

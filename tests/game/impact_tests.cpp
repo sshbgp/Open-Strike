@@ -77,4 +77,63 @@ TEST(Impacts, BiggerGunsLeaveBiggerHoles) {
     EXPECT_LE(decal_radius_for_damage(1000), 3.2f);
 }
 
+TEST(Viewmodel, SourceFovIsHorizontalOnA4By3Screen) {
+    // fov 90 -> 73.74 vertical, 106.26 horizontal at 16:9 (CS:GO/CS2 community measurements).
+    const float vertical = source_vertical_fov(90.0f);
+    EXPECT_NEAR(vertical, 73.74f, 0.01f);
+    const float horizontal_16x9 =
+        2.0f * std::atan(std::tan(vertical * kPi / 360.0f) * 16.0f / 9.0f) * 180.0f / kPi;
+    EXPECT_NEAR(horizontal_16x9, 106.26f, 0.01f);
+}
+
+TEST(Viewmodel, PointUsesRendererTransformOrder) {
+    RenderViewmodel vm;
+    vm.position = {1.0f, 2.0f, 3.0f};
+    EXPECT_NEAR(viewmodel_point(vm, {0.0f, 0.0f, -10.0f}).z, -7.0f, 1.0e-4f);
+    vm.mirrored = true;
+    EXPECT_NEAR(viewmodel_point(vm, {4.0f, 0.0f, 0.0f}).x, -3.0f, 1.0e-4f);
+    vm = {};
+    vm.rotation_degrees = {0.0f, 0.0f, 90.0f}; // about Z: +x turns to +y
+    const Vec3 turned = viewmodel_point(vm, {1.0f, 0.0f, 0.0f});
+    EXPECT_NEAR(turned.y, 1.0f, 1.0e-4f);
+    vm.rotation_degrees = {90.0f, 0.0f, 0.0f}; // about X: +y turns to +z
+    EXPECT_NEAR(viewmodel_point(vm, {0.0f, 1.0f, 0.0f}).z, 1.0f, 1.0e-4f);
+}
+
+TEST(Viewmodel, MuzzleIsTheFrontOfTheBarrel) {
+    const Vec3 muzzle = viewmodel_muzzle(
+        {{0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, -20.0f}, {-1.0f, 1.0f, -20.0f}, {0.0f, -3.0f, -5.0f}});
+    EXPECT_NEAR(muzzle.x, 0.0f, 1.0e-4f);
+    EXPECT_NEAR(muzzle.y, 1.0f, 1.0e-4f);
+    EXPECT_NEAR(muzzle.z, -20.0f, 1.0e-4f);
+}
+
+TEST(Viewmodel, SkinPointBlendsPaletteLikeTheShader) {
+    std::array<std::array<float, 16>, 2> palette{};
+    for (auto& m : palette) {
+        m = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    }
+    palette[1][12] = 10.0f; // joint 1 moves +10 x
+    RenderSkinnedVertex v;
+    v.position = {1.0f, 2.0f, 3.0f};
+    v.joints = {0u, 1u, 0u, 0u};
+    v.weights = {0.5f, 0.5f, 0.0f, 0.0f};
+    const Vec3 p = skin_point(v, palette);
+    EXPECT_NEAR(p.x, 6.0f, 1.0e-5f);
+    EXPECT_NEAR(p.z, 3.0f, 1.0e-5f);
+}
+
+TEST(Viewmodel, WorldPointLandsOnTheSamePixel) {
+    const float vm = source_vertical_fov(60.0f);
+    const float world = source_vertical_fov(90.0f);
+    const Vec3 eye{5.0f, -4.0f, -20.0f};
+    float scale = 0.0f;
+    const Vec3 w = viewmodel_to_world_eye(eye, vm, world, &scale);
+    const float t_vm = std::tan(vm * kPi / 360.0f);
+    const float t_w = std::tan(world * kPi / 360.0f);
+    EXPECT_NEAR(eye.x / (-eye.z * t_vm), w.x / (-w.z * t_w), 1.0e-5f);
+    EXPECT_NEAR(eye.y / (-eye.z * t_vm), w.y / (-w.z * t_w), 1.0e-5f);
+    EXPECT_GT(scale, 1.0f); // the world lens is wider, so the flash grows to match
+}
+
 } // namespace
