@@ -3,6 +3,7 @@
 #include "engine/core/math.h"
 #include "engine/movement/movement.h"
 
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -15,7 +16,7 @@
 namespace ose::net {
 
 inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
-inline constexpr uint8_t kProtocolVersion = 10;
+inline constexpr uint8_t kProtocolVersion = 11;
 inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
 
 enum class PacketType : uint8_t {
@@ -34,12 +35,16 @@ enum class PacketType : uint8_t {
     select_weapon = 13,
     server_challenge = 14,
     drop_request = 15,
+    throw_grenade = 16,
 };
 
 // BuyRequest::item is a weapon catalog index (see engine/weapons/weapon_catalog.h)
 // or one of these equipment codes.
 inline constexpr uint8_t kBuyBodyArmor = 254;
 inline constexpr int kBodyArmorPrice = 650;
+// Grenade purchases: kBuyGrenadeFirst + GrenadeType (he, flash, smoke).
+inline constexpr uint8_t kBuyGrenadeFirst = 250;
+inline constexpr uint8_t kGrenadeTypes = 3;
 // PlayerSnapshot::money of enemies: the server does not reveal the other team's economy.
 inline constexpr int32_t kMoneyHidden = -1;
 
@@ -71,6 +76,26 @@ struct ShotRequest {
     Vec3 origin{};
     Vec3 direction{1.0f, 0.0f, 0.0f}; // view direction; must be finite and non-zero
     uint8_t weapon_id = 0xFF; // client's active weapon; a mismatch with the server's is rejected
+};
+
+// Throw a grenade the player carries. The server throws from its own eye position and velocity
+// at `client_tick`; only the aim and the throw strength come from the client.
+struct ThrowRequest {
+    uint32_t sequence = 0;
+    uint32_t client_tick = 0;
+    uint8_t grenade = 0; // GrenadeType
+    Vec3 direction{1.0f, 0.0f, 0.0f};
+    bool lob = false; // underhand (half strength)
+};
+
+inline constexpr uint8_t kMaxGrenadesPerSnapshot = 32;
+enum class GrenadeState : uint8_t { flying = 0, exploded = 1, smoking = 2 };
+struct GrenadeSnapshot {
+    uint16_t id = 0;
+    uint8_t type = 0; // GrenadeType
+    GrenadeState state = GrenadeState::flying;
+    Vec3 position{};
+    uint32_t thrower_id = 0;
 };
 
 struct BuyRequest {
@@ -168,6 +193,9 @@ struct PlayerSnapshot {
     uint16_t deaths = 0;
     uint16_t ping_ms = 0;
     uint32_t last_killer_id = 0;
+    std::array<uint8_t, kGrenadeTypes> grenades{}; // carried per type; 0 for the other team
+    uint8_t flash_serial = 0; // changes each time the server flashes this player
+    uint8_t flash_amount = 0; // strength of the latest flash (0..255)
 };
 
 struct WorldSnapshot {
@@ -184,6 +212,7 @@ struct WorldSnapshot {
 
     std::vector<PlayerSnapshot> players;
     std::vector<DroppedWeaponSnapshot> dropped;
+    std::vector<GrenadeSnapshot> grenades;
 };
 
 class ByteWriter {
@@ -367,6 +396,9 @@ class ByteReader {
 
 [[nodiscard]] std::vector<uint8_t> serialize_shot_request(const ShotRequest& shot);
 [[nodiscard]] bool deserialize_shot_request(std::span<const uint8_t> data, ShotRequest& shot);
+
+[[nodiscard]] std::vector<uint8_t> serialize_throw_request(const ThrowRequest& request);
+[[nodiscard]] bool deserialize_throw_request(std::span<const uint8_t> data, ThrowRequest& request);
 
 [[nodiscard]] std::vector<uint8_t> serialize_buy_request(const BuyRequest& request);
 [[nodiscard]] bool deserialize_buy_request(std::span<const uint8_t> data, BuyRequest& request);

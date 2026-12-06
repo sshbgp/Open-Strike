@@ -41,6 +41,8 @@ class NetworkClient {
     [[nodiscard]] double server_tick_seconds() const {
         return server_tick_seconds_;
     }
+    // Throws a carried grenade; the server decides everything but the aim. Returns the sequence.
+    uint32_t send_throw(uint8_t grenade, const Vec3& direction, uint32_t client_tick, bool lob);
     uint32_t send_buy(uint8_t item);
     uint32_t send_plant(const Vec3& position);
     uint32_t send_defuse();
@@ -137,6 +139,18 @@ class NetworkClient {
     [[nodiscard]] const std::vector<PlayerSnapshot>& latest_players() const {
         return latest_players_;
     }
+    [[nodiscard]] const std::vector<GrenadeSnapshot>& latest_grenades() const {
+        return latest_grenades_;
+    }
+    // Own player's entry from the latest snapshot (grenade counts, flash), or nullptr.
+    [[nodiscard]] const PlayerSnapshot* local_player() const {
+        for (const PlayerSnapshot& player : latest_players_) {
+            if (player.player_id == player_id_) {
+                return &player;
+            }
+        }
+        return nullptr;
+    }
     [[nodiscard]] const std::vector<DroppedWeaponSnapshot>& latest_dropped() const {
         return latest_dropped_;
     }
@@ -201,6 +215,8 @@ class NetworkClient {
     BombSnapshot bomb_;
     std::vector<PlayerSnapshot> latest_players_;
     std::vector<DroppedWeaponSnapshot> latest_dropped_;
+    std::vector<GrenadeSnapshot> latest_grenades_;
+    uint32_t next_throw_sequence_ = 1;
     uint8_t active_weapon_ = 0xFF;
     uint8_t primary_weapon_ = 0xFF;
     uint8_t secondary_weapon_ = 0xFF;

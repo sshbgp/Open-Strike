@@ -27,6 +27,7 @@ add_executable(os_tests
     networking/lag_compensation_tests.cpp
     networking/game_server_tests.cpp
     networking/shot_security_tests.cpp
+    networking/grenade_server_tests.cpp
     game/match_tests.cpp
     ui/hud_layout_tests.cpp
     editor/wrench_document_tests.cpp

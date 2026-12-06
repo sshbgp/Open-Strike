@@ -5,11 +5,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 
 namespace ose::client {
 namespace {
 
-constexpr double kThrowDelay = 0.9;
 constexpr float kStep = 1.0f / 128.0f;
 
 // Fixed pseudo-random offsets so each smoke puff stays in place (no flicker).
@@ -38,16 +38,67 @@ bool GrenadeSystem::try_throw(double now, const Vec3& eye, const Vec3& forward,
     if (!equipped || now < next_throw_) {
         return false;
     }
-    next_throw_ = now + kThrowDelay;
+    next_throw_ = now + kThrowCooldownSeconds;
     flying_.push_back(throw_grenade(selected, eye, forward, velocity));
     audio.play("grenade_throw", 0.5f);
     return true;
 }
 
+bool GrenadeSystem::start_network_throw(double now, GameAudio& audio) {
+    if (!equipped || now < next_throw_) {
+        return false;
+    }
+    next_throw_ = now + kThrowCooldownSeconds;
+    next_attack_ = now + kThrowRecoverySeconds;
+    audio.play("grenade_throw", 0.5f);
+    return true;
+}
+
+void GrenadeSystem::sync_network(const std::vector<net::GrenadeSnapshot>& snapshot,
+                                 GameAudio& audio) {
+    networked_ = true;
+    const auto listed = [&snapshot](uint16_t id) {
+        return std::ranges::any_of(snapshot,
+                                   [id](const net::GrenadeSnapshot& g) { return g.id == id; });
+    };
+    flying_.clear();
+    std::erase_if(clouds_, [&listed](const Cloud& c) { return !listed(c.id); });
+    std::erase_if(announced_, [&listed](uint16_t id) { return !listed(id); });
+    for (const net::GrenadeSnapshot& g : snapshot) {
+        const auto type = static_cast<GrenadeType>(g.type);
+        if (g.state == net::GrenadeState::flying) {
+            Grenade shown;
+            shown.type = type;
+            shown.position = g.position;
+            flying_.push_back(shown);
+            continue;
+        }
+        if (std::ranges::find(announced_, g.id) != announced_.end()) {
+            continue;
+        }
+        announced_.push_back(g.id);
+        switch (type) {
+        case GrenadeType::he:
+            audio.play_at("he_explode", g.position, 1.0f, 5000.0f);
+            blasts_.push_back({g.position});
+            break;
+        case GrenadeType::flash:
+            audio.play_at("flash_bang", g.position, 1.0f, 4000.0f);
+            break;
+        case GrenadeType::smoke:
+            audio.play_at("smoke_pop", g.position, 0.8f, 2500.0f);
+            clouds_.push_back({g.position + Vec3{0.0f, 0.0f, 40.0f}, 0.0f, g.id});
+            break;
+        case GrenadeType::count:
+            break;
+        }
+    }
+}
+
 std::vector<Detonation> GrenadeSystem::update(float dt, const CollisionWorld& world,
                                               GameAudio& audio) {
     std::vector<Detonation> detonations;
-    for (Grenade& grenade : flying_) {
+    for (Grenade& grenade : networked_ ? std::span<Grenade>{} : std::span<Grenade>{flying_}) {
         // Fixed sub-steps keep bounces identical at any frame rate.
         for (float left = dt; left > 0.0f; left -= kStep) {
             const bool popped = step_grenade(grenade, std::min(left, kStep), world);
@@ -107,6 +158,8 @@ void GrenadeSystem::clear() {
     flash = 0.0f;
     flash_hold_ = 0.0f;
     equipped = false;
+    networked_ = false;
+    announced_.clear();
 }
 
 std::vector<Vec3> GrenadeSystem::smoke_centres() const {

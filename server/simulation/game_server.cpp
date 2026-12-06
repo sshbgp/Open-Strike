@@ -352,6 +352,35 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
         return {};
     }
 
+    case net::PacketType::throw_grenade: {
+        net::ThrowRequest request;
+        if (!net::deserialize_throw_request(data, request)) {
+            return {};
+        }
+        ClientSession* session = find_session(from);
+        if (session == nullptr || !packet_allowed(*session)) {
+            return {};
+        }
+        session->last_seen = now;
+        // Same arrival rules as shots: no replays, no ticks far ahead or long gone.
+        const bool replay = request.sequence <= session->last_throw_sequence;
+        const bool too_new = request.client_tick > session->last_client_tick + kMaxShotLeadTicks;
+        const bool too_old =
+            request.client_tick + kMaxShotAgeTicks < session->last_processed_client_tick;
+        if (replay || too_new || too_old) {
+            ++session->throws_rejected;
+            return {};
+        }
+        session->last_throw_sequence = request.sequence;
+        PendingAction action;
+        action.kind = PendingAction::Kind::throw_grenade;
+        action.throw_request = request;
+        if (!queue_action(*session, action)) {
+            ++session->throws_rejected;
+        }
+        return {};
+    }
+
     case net::PacketType::buy_request: {
         net::BuyRequest request;
         if (!net::deserialize_buy_request(data, request)) {
@@ -530,6 +559,7 @@ void GameServer::tick_dropped_weapons() {
 
 void GameServer::give_default_loadout(ClientSession& session) {
     session.loadout = {kNoWeapon, kNoWeapon, kNoWeapon};
+    session.grenades = {};
     give_weapon(session, default_melee(static_cast<uint8_t>(session.team)), false);
     give_weapon(session, default_pistol(static_cast<uint8_t>(session.team)), true);
 }
@@ -605,19 +635,25 @@ uint32_t GameServer::server_tick_for(const ClientSession& session, uint32_t clie
 void GameServer::process_actions(ClientSession& session) {
     while (!session.actions.empty()) {
         const PendingAction action = session.actions.front();
-        if (action.kind == PendingAction::Kind::shot &&
-            action.shot.client_tick > session.last_processed_client_tick) {
+        const bool is_throw = action.kind == PendingAction::Kind::throw_grenade;
+        const uint32_t action_tick =
+            is_throw ? action.throw_request.client_tick : action.shot.client_tick;
+        if ((action.kind == PendingAction::Kind::shot || is_throw) &&
+            action_tick > session.last_processed_client_tick) {
             if (server_tick_ - action.received_tick <= kPendingTimeoutTicks) {
                 return; // its input has not been simulated yet
             }
             session.actions.pop_front();
-            ++session.shots_rejected; // the input never arrived
+            ++(is_throw ? session.throws_rejected : session.shots_rejected); // input never came
             continue;
         }
         session.actions.pop_front();
         switch (action.kind) {
         case PendingAction::Kind::shot:
             handle_shot(session, action.shot);
+            break;
+        case PendingAction::Kind::throw_grenade:
+            handle_throw(session, action.throw_request);
             break;
         case PendingAction::Kind::reload:
             handle_reload(session, {});
@@ -671,8 +707,15 @@ void GameServer::handle_buy(ClientSession& session, const net::BuyRequest& reque
 
     const auto team = static_cast<uint8_t>(session.team);
     int cost = -1;
+    const bool grenade = request.item >= net::kBuyGrenadeFirst &&
+                         request.item < net::kBuyGrenadeFirst + net::kGrenadeTypes;
+    const std::size_t grenade_type = grenade ? request.item - net::kBuyGrenadeFirst : 0;
     if (request.item == net::kBuyBodyArmor) {
         cost = session.armor >= 100.0f ? -1 : net::kBodyArmorPrice;
+    } else if (grenade) {
+        cost = session.grenades[grenade_type] >= kGrenadeLimit[grenade_type]
+                   ? -1
+                   : kGrenadePrice[grenade_type];
     } else if (weapon_available_to(request.item, team) &&
                weapon_def(request.item).slot != WeaponSlot::melee &&
                session.weapon_in(weapon_def(request.item).slot) != request.item) {
@@ -686,6 +729,8 @@ void GameServer::handle_buy(ClientSession& session, const net::BuyRequest& reque
 
     if (request.item == net::kBuyBodyArmor) {
         session.armor = 100.0f;
+    } else if (grenade) {
+        ++session.grenades[grenade_type];
     } else {
         give_weapon(session, request.item, true);
     }
@@ -732,7 +777,8 @@ void GameServer::handle_defuse(ClientSession& session, const net::DefuseRequest&
 }
 
 void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& shot) {
-    if (match_.phase() != game::RoundPhase::live || !shooter.alive || shooter.health <= 0.0f) {
+    if (match_.phase() != game::RoundPhase::live || !shooter.alive || shooter.health <= 0.0f ||
+        server_time_ < shooter.next_attack_time) {
         ++shooter.shots_rejected;
         return;
     }
@@ -867,15 +913,117 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
         target->armor = resolved_target.armor;
         target->alive = resolved_target.alive;
         if (!target->alive) {
-            // The body drops its gun: the held one, else the best it carries.
-            drop_weapon(*target, target->active_slot != WeaponSlot::melee ? target->active_slot
-                                 : target->weapon_in(WeaponSlot::primary) != kNoWeapon
-                                     ? WeaponSlot::primary
-                                     : WeaponSlot::secondary);
-            target->died_last_round = true;
-            reset_scope(*target);
-            target->last_killer_id = shooter.player_id;
-            match_.on_player_killed(shooter.player_id, target->player_id, weapon.def().kill_reward);
+            kill_session(*target, shooter.player_id, weapon.def().kill_reward);
+        }
+    }
+}
+
+void GameServer::kill_session(ClientSession& victim, uint32_t killer_id, int kill_reward) {
+    victim.alive = false;
+    victim.health = 0.0f;
+    // The body drops its gun: the held one, else the best it carries. Grenades are lost.
+    drop_weapon(victim, victim.active_slot != WeaponSlot::melee ? victim.active_slot
+                        : victim.weapon_in(WeaponSlot::primary) != kNoWeapon
+                            ? WeaponSlot::primary
+                            : WeaponSlot::secondary);
+    victim.grenades = {};
+    victim.died_last_round = true;
+    reset_scope(victim);
+    victim.last_killer_id = killer_id;
+    match_.on_player_killed(killer_id, victim.player_id, kill_reward);
+}
+
+void GameServer::handle_throw(ClientSession& thrower, const net::ThrowRequest& request) {
+    const std::size_t type = request.grenade; // < kGrenadeTypes (deserializer)
+    const float direction_length = length(request.direction);
+    if (match_.phase() != game::RoundPhase::live || !thrower.alive || thrower.grenades[type] == 0 ||
+        server_time_ < thrower.next_throw_time ||
+        !(direction_length > 0.5f && direction_length < 2.0f) ||
+        grenades_.size() >= net::kMaxGrenadesPerSnapshot) {
+        ++thrower.throws_rejected;
+        return;
+    }
+    const Vec3 direction = request.direction * (1.0f / direction_length);
+    if (std::abs(direction.z) > kMaxShotDirectionZ) {
+        ++thrower.throws_rejected;
+        return;
+    }
+    // Thrown from the server's eye and velocity at the request's input tick, like a shot.
+    MovementState state = thrower.state;
+    if (const auto historical =
+            history_.rewind(thrower.player_id, server_tick_for(thrower, request.client_tick))) {
+        state = historical->state;
+    }
+    const Vec3 eye = state.position + Vec3{0.0f, 0.0f, movement_.eye_height(state)};
+    ServerGrenade live;
+    live.id = next_grenade_id_++;
+    if (next_grenade_id_ == 0) {
+        next_grenade_id_ = 1;
+    }
+    live.thrower_id = thrower.player_id;
+    live.grenade = throw_grenade(static_cast<GrenadeType>(type), eye, direction, state.velocity,
+                                 request.lob ? 0.5f : 1.0f);
+    grenades_.push_back(live);
+    --thrower.grenades[type];
+    ++thrower.throws_accepted;
+    thrower.next_throw_time = server_time_ + kThrowCooldownSeconds;
+    thrower.next_attack_time = server_time_ + kThrowRecoverySeconds;
+    reset_scope(thrower);
+}
+
+void GameServer::tick_grenades() {
+    const auto dt = static_cast<float>(config_.tick_seconds);
+    for (ServerGrenade& live : grenades_) {
+        if (live.detonated_at < 0.0 && step_grenade(live.grenade, dt, world_)) {
+            live.detonated_at = server_time_;
+            detonate(live);
+        }
+    }
+    std::erase_if(grenades_, [this](const ServerGrenade& live) {
+        if (live.detonated_at < 0.0) {
+            return false;
+        }
+        const double shown =
+            live.grenade.type == GrenadeType::smoke ? kSmokeDuration : kExplosionShownSeconds;
+        return server_time_ - live.detonated_at >= shown;
+    });
+}
+
+void GameServer::detonate(const ServerGrenade& live) {
+    const Vec3 origin = live.grenade.position + Vec3{0.0f, 0.0f, 4.0f};
+    for (ClientSession& session : sessions_) {
+        if (!session.alive) {
+            continue;
+        }
+        if (live.grenade.type == GrenadeType::he) {
+            const Vec3 body = session.state.position + Vec3{0.0f, 0.0f, 36.0f};
+            const float damage_raw = he_damage(length(body - origin));
+            if (damage_raw <= 0.0f || segment_blocked(origin, body, config_.combat_walls)) {
+                continue;
+            }
+            float damage = damage_raw;
+            if (session.armor > 0.0f) { // same armour rule as bullets with no penetration
+                const float absorbed = damage * 0.5f;
+                damage -= absorbed;
+                session.armor = std::max(0.0f, session.armor - absorbed * 0.5f);
+            }
+            session.health -= damage;
+            if (session.health <= 0.0f) {
+                kill_session(session, live.thrower_id, kHeKillReward);
+            }
+        } else if (live.grenade.type == GrenadeType::flash) {
+            const Vec3 eye =
+                session.state.position + Vec3{0.0f, 0.0f, movement_.eye_height(session.state)};
+            const float yaw = session.last_yaw_degrees * (kPi / 180.0f);
+            const float pitch = static_cast<float>(session.last_pitch_degrees) * (kPi / 180.0f);
+            const Vec3 forward{std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw),
+                               std::sin(pitch)};
+            const float strength = flash_strength(
+                eye, forward, origin, !segment_blocked(origin, eye, config_.combat_walls));
+            if (strength > 0.02f) {
+                ++session.flash_serial;
+                session.flash_amount = static_cast<uint8_t>(std::lround(strength * 255.0f));
+            }
         }
     }
 }
@@ -922,6 +1070,7 @@ void GameServer::respawn_session(ClientSession& session) {
 }
 
 void GameServer::respawn_all() {
+    grenades_.clear();
     for (ClientSession& session : sessions_) {
         respawn_session(session);
     }
@@ -1045,6 +1194,7 @@ void GameServer::tick(double now) {
     for (ClientSession& session : sessions_) {
         process_actions(session);
     }
+    tick_grenades();
 
     if (server_tick_ > config_.history_ticks) {
         history_.expire_before(server_tick_ - static_cast<uint32_t>(config_.history_ticks));
@@ -1116,7 +1266,21 @@ net::WorldSnapshot GameServer::build_snapshot() const {
                 ? static_cast<uint16_t>(std::clamp(session.rtt_seconds * 1000.0, 0.0, 65535.0))
                 : 0;
         player.last_killer_id = session.last_killer_id;
+        player.grenades = session.grenades;
+        player.flash_serial = session.flash_serial;
+        player.flash_amount = session.flash_amount;
         snapshot.players.push_back(player);
+    }
+    for (const ServerGrenade& live : grenades_) {
+        net::GrenadeSnapshot g;
+        g.id = live.id;
+        g.type = static_cast<uint8_t>(live.grenade.type);
+        g.state = live.detonated_at < 0.0                   ? net::GrenadeState::flying
+                  : live.grenade.type == GrenadeType::smoke ? net::GrenadeState::smoking
+                                                            : net::GrenadeState::exploded;
+        g.position = live.grenade.position;
+        g.thrower_id = live.thrower_id;
+        snapshot.grenades.push_back(g);
     }
     return snapshot;
 }
@@ -1126,6 +1290,7 @@ net::WorldSnapshot GameServer::build_snapshot_for(game::Team viewer) const {
     for (net::PlayerSnapshot& player : snapshot.players) {
         if (player.team != static_cast<uint8_t>(viewer)) {
             player.money = net::kMoneyHidden;
+            player.grenades = {}; // the other team's utility is not revealed
         }
     }
     return snapshot;

@@ -6,6 +6,7 @@
 #include "engine/networking/udp_socket.h"
 #include "engine/weapons/combat.h"
 #include "engine/weapons/dropped_weapons.h"
+#include "engine/weapons/grenade.h"
 #include "engine/weapons/weapon.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "game/rules/match.h"
@@ -63,9 +64,10 @@ struct GameServerConfig {
 // their client tick has been simulated; reload/select/drop queue behind them, so the server
 // applies them in the order the client did them.
 struct PendingAction {
-    enum class Kind : uint8_t { shot, reload, select, drop };
+    enum class Kind : uint8_t { shot, reload, select, drop, throw_grenade };
     Kind kind = Kind::shot;
     net::ShotRequest shot{};
+    net::ThrowRequest throw_request{};
     uint8_t slot = 0;           // select
     uint32_t received_tick = 0; // server tick on arrival (stale shots are dropped)
 };
@@ -122,6 +124,15 @@ struct ClientSession {
     Vec3 last_shot_direction{}; // authoritative direction of the last accepted shot (diagnostics)
     bool last_shot_scoped = false;
     float last_shot_spread_degrees = 0.0f;
+    // Grenades carried (index = GrenadeType) and throw bookkeeping.
+    std::array<uint8_t, 3> grenades{};
+    uint32_t last_throw_sequence = 0;
+    double next_throw_time = 0.0;
+    double next_attack_time = 0.0; // gun fire is blocked briefly after a throw
+    uint64_t throws_accepted = 0;
+    uint64_t throws_rejected = 0;
+    uint8_t flash_serial = 0; // bumped each time this player is flashed
+    uint8_t flash_amount = 0;
     // Maps processed command sequence -> server tick, for shot rewind.
     std::deque<std::pair<uint32_t, uint32_t>> command_ticks;
     uint64_t commands_received = 0;
@@ -139,6 +150,15 @@ struct ClientSession {
     double next_time_ping_time = 0.0;
     uint32_t pending_time_ping_sequence = 0;
     double pending_time_ping_sent = 0.0;
+};
+
+// A grenade simulated by the server. Detonated HE and flash grenades stay listed briefly so every
+// client sees the explosion; smoke stays for its whole duration.
+struct ServerGrenade {
+    uint16_t id = 0;
+    uint32_t thrower_id = 0;
+    Grenade grenade;
+    double detonated_at = -1.0;
 };
 
 struct ServerMessage {
@@ -192,6 +212,9 @@ class GameServer {
     [[nodiscard]] const game::Match& match() const {
         return match_;
     }
+    [[nodiscard]] const std::vector<ServerGrenade>& grenades() const {
+        return grenades_;
+    }
 
   private:
     [[nodiscard]] ClientSession* find_session(const net::Endpoint& endpoint);
@@ -202,6 +225,11 @@ class GameServer {
                                     double now) const;
     void handle_input_command(ClientSession& session, const net::InputCommand& command, double now);
     void handle_shot(ClientSession& shooter, const net::ShotRequest& shot);
+    void handle_throw(ClientSession& thrower, const net::ThrowRequest& request);
+    void tick_grenades();
+    void detonate(const ServerGrenade& live);
+    // Death bookkeeping shared by bullets and grenades.
+    void kill_session(ClientSession& victim, uint32_t killer_id, int kill_reward);
     // Queues a weapon action; returns false (and counts a rejection) when the queue is full.
     bool queue_action(ClientSession& session, PendingAction action);
     void process_actions(ClientSession& session);
@@ -243,6 +271,8 @@ class GameServer {
     uint32_t next_player_id_ = 1;
     std::array<uint64_t, 2> cookie_secret_{};
     uint64_t shot_secret_ = 0;
+    std::vector<ServerGrenade> grenades_;
+    uint16_t next_grenade_id_ = 1;
     std::size_t next_terrorist_spawn_ = 0;
     std::size_t next_counter_terrorist_spawn_ = 0;
     uint32_t last_round_number_ = 0;

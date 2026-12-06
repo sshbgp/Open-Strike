@@ -69,7 +69,7 @@ Design rules:
 1. The platform layer samples keyboard state (physical scancodes) and raw mouse deltas.
 2. The client builds timestamped movement commands and predicts movement locally at
    a fixed **128 Hz**, independent of frame rate.
-3. Commands go to the server over UDP (protocol version 10; inputs carry look pitch and the
+3. Commands go to the server over UDP (protocol version 11; inputs carry look pitch and the
    wanted scope; new clients first answer a server challenge cookie so spoofed addresses cannot
    take slots). The welcome tells the client the server's tick rate (it predicts at that rate)
    and its weapon-catalog hash (a mismatch is refused). The server simulates movement, combat
@@ -119,4 +119,12 @@ flashbang strength (distance, view angle, walls). `game/client/grenades.*` handl
 (key 4 cycles HE → Flash → Smoke), rendering of grenades, smoke clouds and blasts, and the
 white-out. `main()` applies detonations: HE damages bots and the player, flashes blind the
 player and bots (`Bot::blind_until`), and bots cannot see through smoke (`TickContext::smokes`).
-Grenades currently work in local play only; online play needs server-side grenades.
+That local path is used offline only.
+
+Online, the server owns grenades (protocol v11, `server/simulation/game_server.cpp`):
+- **Buying:** `BuyRequest` items 250–252 buy HE, flash and smoke, with the prices and carry limits in `engine/weapons/grenade.h` (1 HE, 2 flashes, 1 smoke).
+- **Throwing:** `ThrowRequest` carries only the type, aim, lob flag and input tick. Like a shot, it waits for that input tick and is thrown from the server's eye and velocity at that tick. The server checks a carried grenade, life, live round, a 0.9 s throw cooldown and the aim; after a throw, gun fire is blocked for 0.5 s.
+- **Simulation:** the server steps grenades with `step_grenade` every tick. On detonation it applies HE damage (walls block it; kills are credited to the thrower with a $300 reward) and flash strength per player (from the server's view angles and line of sight), and keeps smoke for `kSmokeDuration`.
+- **Snapshots:** they list grenades (flying, exploded or smoking), each player's grenade counts (hidden from the other team) and a flash serial and strength.
+- **Client:** `GrenadeSystem::sync_network` renders the server's grenades and plays their sounds; the client blinds itself when its flash serial changes.
+- **Not yet on the server:** smoke does not block anything (there are no server bots, and players are not hidden in smoke), and molotov and decoy don't exist.

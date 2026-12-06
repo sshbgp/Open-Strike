@@ -55,6 +55,10 @@ struct RayHit {
 // CollisionWorld slopes and the renderer).
 [[nodiscard]] std::vector<Plane> slope_planes(const Aabb& box, float rise);
 
+// True when a wall lies between `from` and `to` (grenade line of sight).
+[[nodiscard]] bool segment_blocked(const Vec3& from, const Vec3& to,
+                                   const std::vector<StaticMaterialBox>& walls);
+
 // Builds the standard head/chest/stomach/legs AABBs for a player standing at
 // `feet`, scaled down by ducking (0 = standing, 1 = fully crouched).
 [[nodiscard]] HitboxSet make_player_hitboxes(const Vec3& feet, float ducking = 0.0f);

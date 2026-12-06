@@ -93,6 +93,11 @@ Priorities:
 
 ## Stage 3: Server grenades and utility (P1), M2.5
 
+> **Progress, 2026-12-06** (started early at the owner's request; Stage 1 still has open items):
+> - **Implemented and tested:** items 1, 2, 4 and the HE/flash part of 3 (`GrenadeServer.*`, `GrenadeProtocol.*` in `tests/networking/grenade_server_tests.cpp`). A runtime run with the dedicated server and two `net_client`s (`--throw-tick`) bought, threw and damaged both players through the server.
+> - **Not implemented:** smoke blocking anything on the server; molotov/incendiary and decoy (item 5); a networked throw test through `SimulatedNetwork`.
+> - **Not tested in the game client by a person:** the online throw, buy cards and rendering in `game/client` are built but not manually played.
+
 **Work:**
 1. `throw_request` (the server uses its own eye position and view).
 2. Grenade entities and detonations in snapshots.
@@ -218,7 +223,7 @@ Then optimise:
 | 12 | Timed plant, timed defuse, defuse kit | P1 | 2 |
 | 13 | Weapon deploy time | P1 | 2 |
 | 14 | Offline competitive mode on `game::Match` | P1 | 2 |
-| 15 | Server-side grenades (HE, flash, smoke) | P1 | 3 |
+| 15 | Server-side grenades (HE, flash, smoke): HE/flash/smoke simulated on the server, smoke has no server effect yet | P1 | 3 |
 | 16 | Authored spray patterns plus pattern editor | P1 | 4 |
 | 17 | Client smoke test and asset validator in CI | P1 | 9/6 |
 | 18 | Per-client snapshot filtering (enemy money done; positions need PVS) | P2 | 1/7 |

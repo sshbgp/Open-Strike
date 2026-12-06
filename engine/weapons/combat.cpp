@@ -169,6 +169,16 @@ RayHit ray_vs_convex(const Vec3& origin, const Vec3& direction, float max_distan
     return result;
 }
 
+bool segment_blocked(const Vec3& from, const Vec3& to,
+                     const std::vector<StaticMaterialBox>& walls) {
+    const Vec3 delta = to - from;
+    const float distance = length(delta);
+    if (distance < 1.0e-3f) {
+        return false;
+    }
+    return nearest_wall_hit(from, delta / distance, distance, walls).hit;
+}
+
 std::vector<Plane> slope_planes(const Aabb& box, float rise) {
     const float width = box.max.x - box.min.x;
     const Vec3 top = normalized(Vec3{-rise, 0.0f, width});

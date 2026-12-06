@@ -7,6 +7,7 @@
 #include "engine/collision/collision.h"
 #include "engine/core/math.h"
 
+#include <array>
 #include <cstdint>
 
 namespace ose {
@@ -35,6 +36,14 @@ inline constexpr float kSmokeRadius = 144.0f;  // fully blocks sight inside this
 inline constexpr float kHeRadius = 350.0f;
 inline constexpr float kHeMaxDamage = 98.0f;
 inline constexpr float kFlashRange = 1500.0f;
+
+// Economy and handling (server rules; the client mirrors them for its HUD and buy menu).
+inline constexpr std::array<int, 3> kGrenadePrice{350, 250, 350}; // he, flash, smoke
+inline constexpr std::array<std::uint8_t, 3> kGrenadeLimit{1, 2, 1};
+inline constexpr double kThrowCooldownSeconds = 0.9; // between two throws
+inline constexpr double kThrowRecoverySeconds = 0.5; // no gun fire right after a throw
+inline constexpr int kHeKillReward = 300;
+inline constexpr double kExplosionShownSeconds = 0.5; // detonated HE/flash stays in snapshots
 
 struct Grenade {
     GrenadeType type = GrenadeType::he;

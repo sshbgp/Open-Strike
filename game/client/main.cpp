@@ -416,6 +416,7 @@ int main(int argc, char** argv) {
     std::vector<Tracer> tracers;
     std::vector<Particle> particles;
     GrenadeSystem grenades;
+    int last_flash_serial = -1; // online: server flash counter last applied (-1 = none seen)
     struct KillFeedDisplay {
         std::string killer;
         std::string victim;
@@ -1120,6 +1121,7 @@ int main(int argc, char** argv) {
     };
     const auto start_session = [&](SessionMode mode, std::string path) -> bool {
         grenades.clear();
+        last_flash_serial = -1;
         if (network) {
             network->close();
             network.reset();
@@ -1167,6 +1169,7 @@ int main(int argc, char** argv) {
     };
     const auto leave_to_menu = [&]() {
         grenades.clear();
+        last_flash_serial = -1;
         if (network) {
             network->close();
             network.reset();
@@ -2607,6 +2610,13 @@ int main(int argc, char** argv) {
         if (network) {
             network->receive(now);
             console.set_connected(network->welcome_received());
+            grenades.sync_network(network->latest_grenades(), game_audio);
+            if (const net::PlayerSnapshot* me = network->local_player()) {
+                if (last_flash_serial >= 0 && me->flash_serial != last_flash_serial) {
+                    grenades.blind(static_cast<float>(me->flash_amount) / 255.0f);
+                }
+                last_flash_serial = me->flash_serial;
+            }
             state = network->predicted_state();
             const auto players = network->latest_players();
             std::unordered_map<uint32_t, std::string> current_names;
@@ -2736,17 +2746,28 @@ int main(int argc, char** argv) {
         if (frame.reload.pressed && weapon.start_reload(weapon_state, now)) {
             game_audio.play("reload_out", 0.6f);
         }
-        if (!network && grenades.equipped && !buy_menu_open) {
+        if (grenades.equipped && !buy_menu_open) {
             if (frame.fire.pressed && local_alive && !main_menu_open) {
                 const float yaw_rad = yaw_degrees * (kPi / 180.0f);
                 const float pitch_rad = pitch_degrees * (kPi / 180.0f);
                 const Vec3 forward{std::cos(pitch_rad) * std::cos(yaw_rad),
                                    std::cos(pitch_rad) * std::sin(yaw_rad), std::sin(pitch_rad)};
-                (void)grenades.try_throw(
-                    now, state.position + Vec3{0.0f, 0.0f, movement.eye_height(state)}, forward,
-                    state.velocity, game_audio);
+                if (network) {
+                    // The server throws from its own eye; we only send the aim and our input tick.
+                    const auto type = static_cast<uint8_t>(grenades.selected);
+                    const net::PlayerSnapshot* me = network->local_player();
+                    if (me != nullptr && me->grenades[type] > 0 && last_client_tick > 0 &&
+                        grenades.start_network_throw(now, game_audio)) {
+                        (void)network->send_throw(type, forward, last_client_tick, false);
+                        grenades.equipped = false; // back to the gun
+                    }
+                } else {
+                    (void)grenades.try_throw(
+                        now, state.position + Vec3{0.0f, 0.0f, movement.eye_height(state)}, forward,
+                        state.velocity, game_audio);
+                }
             }
-        } else if (!buy_menu_open && frame.fire.down) {
+        } else if (!buy_menu_open && frame.fire.down && grenades.attack_ready(now)) {
             const float yaw_rad = yaw_degrees * (kPi / 180.0f);
             const float pitch_rad = pitch_degrees * (kPi / 180.0f);
             const float cp = std::cos(pitch_rad);
@@ -3594,6 +3615,13 @@ int main(int argc, char** argv) {
             hud.hit_marker = static_cast<float>(std::max(0.0, hit_marker_until - now) / 0.25);
             hud.hit_marker_kill = hit_marker_kill;
             hud.grenade = grenades.equipped ? grenade_name(grenades.selected) : nullptr;
+            hud.buy_grenades = network != nullptr;
+            hud.grenades = {};
+            if (network) {
+                if (const net::PlayerSnapshot* me = network->local_player()) {
+                    hud.grenades = me->grenades;
+                }
+            }
             hud.flash = grenades.flash;
             hud.buy_menu_open = buy_menu_open;
             hud.safezone_x = console.get_float("safezonex", 1.0f);

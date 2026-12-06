@@ -100,6 +100,25 @@ uint32_t NetworkClient::send_shot(const Vec3& origin, const Vec3& direction, uin
     return shot.sequence;
 }
 
+uint32_t NetworkClient::send_throw(uint8_t grenade, const Vec3& direction, uint32_t client_tick,
+                                   bool lob) {
+    if (!welcome_received_ || incompatible_) {
+        return 0;
+    }
+    ThrowRequest request;
+    request.sequence = next_throw_sequence_++;
+    request.client_tick = client_tick;
+    request.grenade = grenade;
+    request.direction = direction;
+    request.lob = lob;
+    std::string error;
+    if (!socket_.send_to(server_, serialize_throw_request(request), error)) {
+        last_error_ = error;
+        return 0;
+    }
+    return request.sequence;
+}
+
 uint32_t NetworkClient::send_buy(uint8_t item) {
     if (!welcome_received_) {
         return 0;
@@ -266,6 +285,7 @@ void NetworkClient::receive(double now) {
         interpolator_.add_snapshot(snapshot);
         latest_players_ = snapshot.players;
         latest_dropped_ = snapshot.dropped;
+        latest_grenades_ = snapshot.grenades;
         ++snapshots_received_;
 
         round_phase_ = snapshot.round_phase;

@@ -252,6 +252,10 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
         writer.u16(player.deaths);
         writer.u16(player.ping_ms);
         writer.u32(player.last_killer_id);
+        writer.u8(static_cast<uint8_t>(player.grenades[0] | (player.grenades[1] << 2) |
+                                       (player.grenades[2] << 4)));
+        writer.u8(player.flash_serial);
+        writer.u8(player.flash_amount);
     }
     const auto dropped = static_cast<uint8_t>(
         std::min<std::size_t>(snapshot.dropped.size(), kMaxDroppedPerSnapshot));
@@ -262,6 +266,17 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
         writer.u8(d.weapon);
         writer.vec3(d.position);
         writer.f32(d.yaw_degrees);
+    }
+    const auto grenades = static_cast<uint8_t>(
+        std::min<std::size_t>(snapshot.grenades.size(), kMaxGrenadesPerSnapshot));
+    writer.u8(grenades);
+    for (uint8_t i = 0; i < grenades; ++i) {
+        const GrenadeSnapshot& g = snapshot.grenades[i];
+        writer.u16(g.id);
+        writer.u8(g.type);
+        writer.u8(static_cast<uint8_t>(g.state));
+        writer.vec3(g.position);
+        writer.u32(g.thrower_id);
     }
     return writer.take();
 }
@@ -322,6 +337,14 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
             !reader.u16(player.ping_ms) || !reader.u32(player.last_killer_id)) {
             return false;
         }
+        uint8_t packed = 0;
+        if (!reader.u8(packed) || !reader.u8(player.flash_serial) ||
+            !reader.u8(player.flash_amount) || (packed & 0xC0u) != 0) {
+            return false;
+        }
+        for (uint8_t i = 0; i < kGrenadeTypes; ++i) {
+            player.grenades[i] = static_cast<uint8_t>((packed >> (2 * i)) & 0x3u);
+        }
         player.pitch_degrees = static_cast<int8_t>(pitch);
         player.money = static_cast<int32_t>(money);
         player.grounded = (flags & kFlagGrounded) != 0;
@@ -337,6 +360,23 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
             !reader.f32(d.yaw_degrees)) {
             return false;
         }
+    }
+    uint8_t grenades = 0;
+    if (!reader.u8(grenades) || grenades > kMaxGrenadesPerSnapshot) {
+        return false;
+    }
+    parsed.grenades.resize(grenades);
+    for (GrenadeSnapshot& g : parsed.grenades) {
+        uint8_t state = 0;
+        if (!reader.u16(g.id) || !reader.u8(g.type) || !reader.u8(state) ||
+            !reader.vec3(g.position) || !reader.u32(g.thrower_id) || g.type >= kGrenadeTypes ||
+            state > static_cast<uint8_t>(GrenadeState::smoking)) {
+            return false;
+        }
+        g.state = static_cast<GrenadeState>(state);
+    }
+    if (!reader.at_end()) {
+        return false;
     }
 
     snapshot = std::move(parsed);
@@ -463,6 +503,42 @@ bool deserialize_shot_request(std::span<const uint8_t> data, ShotRequest& shot) 
         return false;
     }
     shot = parsed;
+    return true;
+}
+
+std::vector<uint8_t> serialize_throw_request(const ThrowRequest& request) {
+    ByteWriter writer;
+    writer.u32(kProtocolMagic);
+    writer.u8(kProtocolVersion);
+    writer.u8(static_cast<uint8_t>(PacketType::throw_grenade));
+    writer.u32(request.sequence);
+    writer.u32(request.client_tick);
+    writer.u8(request.grenade);
+    writer.vec3(request.direction);
+    writer.boolean(request.lob);
+    return writer.take();
+}
+
+bool deserialize_throw_request(std::span<const uint8_t> data, ThrowRequest& request) {
+    ByteReader reader{data};
+    uint32_t magic = 0;
+    uint8_t version = 0;
+    uint8_t type = 0;
+    uint8_t lob = 0;
+    ThrowRequest parsed;
+    if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) ||
+        !reader.u32(parsed.sequence) || !reader.u32(parsed.client_tick) ||
+        !reader.u8(parsed.grenade) || !reader.finite_vec3(parsed.direction) || !reader.u8(lob) ||
+        !reader.at_end()) {
+        return false;
+    }
+    if (magic != kProtocolMagic || version != kProtocolVersion ||
+        type != static_cast<uint8_t>(PacketType::throw_grenade) ||
+        parsed.grenade >= kGrenadeTypes || lob > 1) {
+        return false;
+    }
+    parsed.lob = lob == 1;
+    request = parsed;
     return true;
 }
 
@@ -652,6 +728,7 @@ std::optional<PacketType> peek_packet_type(std::span<const uint8_t> data) {
     case PacketType::plant_request:
     case PacketType::defuse_request:
     case PacketType::reload_request:
+    case PacketType::throw_grenade:
     case PacketType::input_batch:
     case PacketType::time_ping:
     case PacketType::time_pong:

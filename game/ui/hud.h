@@ -98,8 +98,10 @@ struct HudState {
 
     // Feedback timers, 1 -> 0 as they fade.
     float damage_flash = 0.0f;
-    float flash = 0.0f;            // flashbang white-out, 0..1
-    const char* grenade = nullptr; // equipped grenade name (replaces the ammo readout)
+    float flash = 0.0f;                // flashbang white-out, 0..1
+    const char* grenade = nullptr;     // equipped grenade name (replaces the ammo readout)
+    std::array<uint8_t, 3> grenades{}; // carried per type (he, flash, smoke)
+    bool buy_grenades = false;         // online: the server sells grenades
     float hit_marker = 0.0f;
     bool hit_marker_kill = false;
 
@@ -137,6 +139,7 @@ struct HudActions {
 
 inline constexpr int kHudBuyBodyArmor = 254;
 inline constexpr int kHudBodyArmorPrice = 650;
+inline constexpr int kHudBuyGrenadeFirst = 250; // + type (he, flash, smoke), net::kBuyGrenadeFirst
 
 HudActions draw_hud(const HudState& state);
 

@@ -34,6 +34,7 @@ int main(int argc, char** argv) {
     int ticks = 512;
     int rate = 128;
     int fire_tick = -1;
+    int throw_tick = -1; // buys an HE 64 ticks earlier, then throws it ahead and down
     int buy_tick = -1;
     int plant_tick = -1;
     int defuse_tick = -1;
@@ -54,6 +55,8 @@ int main(int argc, char** argv) {
             objective = true;
         } else if (arg == "--fire-tick" && i + 1 < argc) {
             fire_tick = std::atoi(argv[++i]);
+        } else if (arg == "--throw-tick" && i + 1 < argc) {
+            throw_tick = std::atoi(argv[++i]);
         } else if (arg == "--buy-tick" && i + 1 < argc) {
             buy_tick = std::atoi(argv[++i]);
         } else if (arg == "--plant-tick" && i + 1 < argc) {
@@ -63,7 +66,7 @@ int main(int argc, char** argv) {
         } else if (arg == "--help") {
             log::info("usage: net_client [--server IP:PORT] [--ticks N] [--rate N] "
                       "[--simple] [--objective] [--fire-tick N] [--buy-tick N] "
-                      "[--plant-tick N] [--defuse-tick N]");
+                      "[--plant-tick N] [--defuse-tick N] [--throw-tick N]");
             return 0;
         }
     }
@@ -117,6 +120,13 @@ int main(int argc, char** argv) {
                 const Vec3 origin = client.predicted_state().position + Vec3{0.0f, 0.0f, 64.0f};
                 client.send_shot(origin, {1.0f, 0.0f, 0.0f}, command.client_tick,
                                  client.active_weapon());
+            }
+            if (throw_tick >= 0 && tick == throw_tick - 64) {
+                client.send_buy(net::kBuyGrenadeFirst); // HE
+            }
+            if (throw_tick >= 0 && tick == throw_tick) {
+                client.send_throw(0, normalized(Vec3{1.0f, 0.0f, -0.3f}), command.client_tick,
+                                  false);
             }
             if (buy_tick >= 0 && tick == buy_tick) {
                 client.send_buy(1); // armor

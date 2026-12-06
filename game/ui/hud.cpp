@@ -2,6 +2,7 @@
 
 #include "engine/renderer/icons.h"
 
+#include "engine/weapons/grenade.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "game/ui/hud_layout.h"
 
@@ -905,6 +906,21 @@ HudActions draw_buy_menu(const HudState& state, float width, float height, float
     if (card(gear, "##buy_armor", "Body Armor", "+100 armor", kHudBodyArmorPrice,
              state.armor >= 100, affordable(kHudBodyArmorPrice))) {
         actions.buy_item = kHudBuyBodyArmor;
+    }
+    if (state.buy_grenades) {
+        static constexpr const char* kGrenadeIds[] = {"##buy_he", "##buy_flash", "##buy_smoke"};
+        for (std::size_t i = 0; i < 3; ++i) {
+            const auto type = static_cast<GrenadeType>(i);
+            const Rect slot{gear.right() + (8.0f * scale + gear.w * 0.62f) * static_cast<float>(i) +
+                                8.0f * scale,
+                            gear.y, gear.w * 0.62f, gear.h};
+            char sub[24];
+            std::snprintf(sub, sizeof(sub), "%u / %u", state.grenades[i], kGrenadeLimit[i]);
+            if (card(slot, kGrenadeIds[i], grenade_name(type), sub, kGrenadePrice[i],
+                     state.grenades[i] >= kGrenadeLimit[i], affordable(kGrenadePrice[i]))) {
+                actions.buy_item = kHudBuyGrenadeFirst + static_cast<int>(i);
+            }
+        }
     }
     text_right(draw, panel.right() - 24.0f * scale, gear.y + gear.h * 0.5f - 7.0f * scale,
                12.0f * scale, kMuted, "Click to buy   |   B / Esc close");
