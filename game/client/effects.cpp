@@ -23,6 +23,66 @@ void append_effect_quad(RenderMesh& mesh, const Vec3& center, const Vec3& right,
     mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
 }
 
+namespace {
+
+// Quad centred on `center` spanning `a` and `b` (half extents), every corner the same colour.
+void append_flat_quad(RenderMesh& mesh, const Vec3& center, const Vec3& a, const Vec3& b,
+                      const Vec3& normal, const Vec3& color, float material) {
+    const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
+    mesh.vertices.push_back({center - a - b, normal, color, 0.0f, 0.0f, material});
+    mesh.vertices.push_back({center + a - b, normal, color, 1.0f, 0.0f, material});
+    mesh.vertices.push_back({center + a + b, normal, color, 1.0f, 1.0f, material});
+    mesh.vertices.push_back({center - a + b, normal, color, 0.0f, 1.0f, material});
+    mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+}
+
+} // namespace
+
+void append_decal(RenderMesh& mesh, const BulletDecal& decal) {
+    const Vec3 n = normalized(decal.normal);
+    const Vec3 helper = std::abs(n.z) < 0.9f ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{1.0f, 0.0f, 0.0f};
+    const Vec3 t0 = normalized(cross(helper, n));
+    const Vec3 b0 = cross(n, t0);
+    const float c = std::cos(decal.spin);
+    const float s = std::sin(decal.spin);
+    const Vec3 t = t0 * c + b0 * s;
+    const Vec3 b = b0 * c - t0 * s;
+    // Lifted off the wall so they never z-fight; the hole sits above its scorch ring.
+    const float ring = decal.radius * 1.9f;
+    append_flat_quad(mesh, decal.position + n * 0.06f, t * ring, b * (ring * 0.85f), n,
+                     {0.20f, 0.19f, 0.17f}, 0.0f);
+    append_flat_quad(mesh, decal.position + n * 0.10f, t * decal.radius, b * decal.radius, n,
+                     {0.025f, 0.022f, 0.02f}, 0.0f);
+}
+
+void append_muzzle_flash(RenderMesh& mesh, const MuzzleFlash& flash, float age,
+                         const Vec3& camera_right, const Vec3& camera_up) {
+    const float life = std::clamp(1.0f - age / static_cast<float>(kMuzzleFlashSeconds), 0.0f, 1.0f);
+    if (life <= 0.0f) {
+        return;
+    }
+    const Vec3 facing = normalized(cross(camera_up, camera_right));
+    const float size = flash.size * (0.7f + 0.3f * life);
+    const Vec3 hot{5.0f * life, 3.6f * life, 1.6f * life}; // HDR: blooms past white
+    const Vec3 warm{2.6f * life, 1.3f * life, 0.35f * life};
+    // Four-pointed star in the view plane, rotated per shot.
+    const float c = std::cos(flash.spin);
+    const float s = std::sin(flash.spin);
+    const Vec3 r = camera_right * c + camera_up * s;
+    const Vec3 u = camera_up * c - camera_right * s;
+    append_flat_quad(mesh, flash.position, r * size, u * (size * 0.22f), facing, warm,
+                     kEmissiveMaterial);
+    append_flat_quad(mesh, flash.position, r * (size * 0.22f), u * size, facing, warm,
+                     kEmissiveMaterial);
+    append_flat_quad(mesh, flash.position, r * (size * 0.38f), u * (size * 0.38f), facing, hot,
+                     kEmissiveMaterial);
+    // A forward tongue so the flash reads from the side (third person) too.
+    const Vec3 tongue = flash.position + flash.forward * (size * 0.8f);
+    const Vec3 side = normalized(cross(flash.forward, camera_up));
+    append_flat_quad(mesh, tongue, flash.forward * (size * 0.8f), side * (size * 0.18f), facing,
+                     warm, kEmissiveMaterial);
+}
+
 void append_effect_puff(RenderMesh& mesh, const Vec3& center, const Vec3& right, const Vec3& up,
                         const Vec3& color, float radius) {
     // 12-sided fan whose normals bend outwards like a sphere, so the sun shades each puff

@@ -416,6 +416,8 @@ int main(int argc, char** argv) {
     int console_suggestion_index = -1;
     std::vector<Tracer> tracers;
     std::vector<Particle> particles;
+    DecalBuffer bullet_decals;
+    std::vector<MuzzleFlash> muzzle_flashes;
     GrenadeSystem grenades;
     int last_flash_serial = -1; // online: server flash counter last applied (-1 = none seen)
     struct KillFeedDisplay {
@@ -1366,6 +1368,17 @@ int main(int argc, char** argv) {
                           CvarRange{true, 0.5f, true, 1.5f});
     console.register_cvar("r_drawtracers_firstperson", "1", "Draw first-person tracers",
                           CvarFlags::archive);
+    console.register_cvar(
+        "r_decals", "256", "Maximum bullet holes kept in the world (0 = none)", CvarFlags::archive,
+        [&](std::string_view value) {
+            bullet_decals.set_capacity(static_cast<std::size_t>(
+                std::clamp(std::atoi(std::string{value}.c_str()), 0, 4096)));
+        },
+        CvarRange{true, 0.0f, true, 4096.0f});
+    console.register_cvar("r_muzzleflash", "1", "Draw muzzle flashes", CvarFlags::archive);
+    console.register_command(
+        "r_cleardecals", "Remove every bullet hole",
+        [&](Console&, const std::vector<std::string>&) { bullet_decals.clear(); });
     console.register_cvar("cl_crosshairstyle", "4", "Crosshair style", CvarFlags::archive);
     console.register_cvar("cl_crosshair_t", "0", "T-style crosshair (hide top bar)",
                           CvarFlags::archive);
@@ -2926,17 +2939,27 @@ int main(int argc, char** argv) {
                 game_audio.shot(weapon.def().category, fire.origin, true);
                 // Draw effects along the spread/recoil-adjusted direction, not the raw view ray.
                 fire.direction = shot.direction;
-                Vec3 effect_end = fire.origin + fire.direction * 3000.0f;
-                Vec3 effect_normal{0.0f, 0.0f, 1.0f};
-                float nearest = 3000.0f;
-                for (const Aabb& box : world.boxes()) {
-                    const RayHit wall_hit = ray_vs_aabb(fire.origin, fire.direction, nearest, box);
-                    if (wall_hit.hit && wall_hit.t_enter < nearest) {
-                        nearest = wall_hit.t_enter;
-                        effect_normal = wall_hit.normal;
-                    }
+                const SurfaceHit surface =
+                    trace_surface(world, fire.origin, fire.direction, 3000.0f);
+                const Vec3 effect_end = surface.position;
+                const Vec3 effect_normal = surface.normal;
+                if (surface.hit && !weapon.def().melee) {
+                    bullet_decals.add(surface, decal_radius_for_damage(weapon.def().damage), now);
+                    game_audio.play_at("impact", effect_end, 0.55f, 1800.0f);
                 }
-                effect_end = fire.origin + fire.direction * nearest;
+                if (!weapon.def().melee && console.get_bool("r_muzzleflash", true)) {
+                    const Vec3 shot_right = normalized(cross(fire.direction, {0.0f, 0.0f, 1.0f}));
+                    const Vec3 shot_up = normalized(cross(shot_right, fire.direction));
+                    MuzzleFlash flash;
+                    flash.position =
+                        first_person_muzzle(fire.origin, fire.direction, shot_right, shot_up);
+                    flash.forward = fire.direction;
+                    flash.size = weapon.def().category == WeaponCategory::pistol ? 1.6f : 2.4f;
+                    flash.spin = static_cast<float>(sim_tick % 7u) * 0.9f;
+                    flash.time = now;
+                    flash.first_person = true;
+                    muzzle_flashes.push_back(flash);
+                }
                 if (console.get_bool("r_drawtracers_firstperson", true)) {
                     tracers.push_back(
                         {fire.origin + fire.direction * 24.0f, effect_end, 0.10f, 0.10f});
@@ -3290,6 +3313,16 @@ int main(int argc, char** argv) {
             append_tracer(effect_mesh, tracer, camera_forward, camera_right, camera_up);
         }
         grenades.append_render(effect_mesh, camera_right, camera_up);
+        for (const BulletDecal& decal : bullet_decals.decals()) {
+            append_decal(effect_mesh, decal);
+        }
+        std::erase_if(muzzle_flashes, [&](const MuzzleFlash& flash) {
+            return now - flash.time > kMuzzleFlashSeconds;
+        });
+        for (const MuzzleFlash& flash : muzzle_flashes) {
+            append_muzzle_flash(effect_mesh, flash, static_cast<float>(now - flash.time),
+                                camera_right, camera_up);
+        }
         for (const Particle& particle : particles) {
             const float fade =
                 std::clamp(particle.life / std::max(particle.max_life, 0.001f), 0.0f, 1.0f);
@@ -3312,8 +3345,32 @@ int main(int argc, char** argv) {
                 game_audio.movement(player.player_id, interpolated.position, interpolated.velocity,
                                     interpolated.grounded, interpolated.ducking > 0.5f,
                                     static_cast<float>(frame_time));
-                game_audio.remote_ammo(player.player_id, player.active_weapon, player.ammo,
-                                       interpolated.position);
+                if (game_audio.remote_ammo(player.player_id, player.active_weapon, player.ammo,
+                                           interpolated.position) &&
+                    !weapon_def(player.active_weapon).melee) {
+                    // Their shot: flash at the gun, a tracer and a hole where it lands. Cosmetic
+                    // only (the server decides hits); spread is not known, so this is the aim line.
+                    const float yaw = interpolated.yaw_degrees * (kPi / 180.0f);
+                    const float pitch = interpolated.pitch_degrees * (kPi / 180.0f);
+                    const Vec3 aim{std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw),
+                                   std::sin(pitch)};
+                    const float eye = 64.0f - 18.0f * interpolated.ducking;
+                    const Vec3 muzzle =
+                        interpolated.position + Vec3{0.0f, 0.0f, eye - 6.0f} + aim * 26.0f;
+                    if (console.get_bool("r_muzzleflash", true)) {
+                        muzzle_flashes.push_back({muzzle, aim, 7.0f,
+                                                  static_cast<float>(player.ammo % 7u) * 0.9f, now,
+                                                  false});
+                    }
+                    const SurfaceHit surface = trace_surface(world, muzzle, aim, 4000.0f);
+                    tracers.push_back({muzzle, surface.position, 0.10f, 0.10f});
+                    if (surface.hit) {
+                        bullet_decals.add(
+                            surface,
+                            decal_radius_for_damage(weapon_def(player.active_weapon).damage), now);
+                        game_audio.play_at("impact", surface.position, 0.45f, 1800.0f);
+                    }
+                }
                 RemoteAnimation& animation = remote_anims[player.player_id];
                 maps::AnimationContext animation_context;
                 animation_context.horizontal_speed = length_2d(interpolated.velocity);

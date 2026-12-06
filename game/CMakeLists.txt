@@ -48,6 +48,16 @@ target_link_libraries(os_game_rules PUBLIC os_core)
 os_set_warnings(os_game_rules)
 add_library(OpenStrike::GameRules ALIAS os_game_rules)
 
+# Bullet impact presentation data (decals, flashes, surface traces). No renderer: tested on
+# every platform.
+add_library(os_game_fx STATIC
+    client/impacts.cpp
+)
+target_include_directories(os_game_fx PUBLIC ${PROJECT_SOURCE_DIR})
+target_compile_features(os_game_fx PUBLIC cxx_std_26)
+target_link_libraries(os_game_fx PUBLIC os_weapons os_sim os_core)
+os_set_warnings(os_game_fx)
+
 add_library(os_game_bots STATIC
     bots/bots.cpp
 )

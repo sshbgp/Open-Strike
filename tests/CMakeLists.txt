@@ -30,6 +30,7 @@ set(OS_TEST_SOURCES
     networking/shot_security_tests.cpp
     networking/grenade_server_tests.cpp
     networking/server_cfg_tests.cpp
+    game/impact_tests.cpp
     game/match_tests.cpp
     ui/hud_layout_tests.cpp
     editor/wrench_document_tests.cpp
@@ -41,7 +42,7 @@ set(OS_TEST_SOURCES
     bots/bot_tests.cpp
     audio/audio_tests.cpp
 )
-set(OS_TEST_LIBS os_mapdoc os_game_rules os_server os_net os_weapons os_sim os_input)
+set(OS_TEST_LIBS os_game_fx os_mapdoc os_game_rules os_server os_net os_weapons os_sim os_input)
 if(WIN32)
     list(APPEND OS_TEST_LIBS os_audio os_game_bots os_wrench_core)
 else()

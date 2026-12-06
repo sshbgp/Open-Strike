@@ -232,6 +232,9 @@ std::vector<SynthClip> synthesize_default_sounds() {
         high_pass(hiss, 1500.0f);
         clips.push_back({"smoke_pop", concat(click(63u, 0.06f, 400.0f, 1.0f, 60.0f), hiss, 0.0f)});
     }
+    // Bullet hitting a hard surface: a sharp crack with a short gritty tail.
+    clips.push_back({"impact", concat(click(81u, 0.025f, 3200.0f, 1.0f, 220.0f),
+                                      click(83u, 0.07f, 900.0f, 0.8f, 70.0f), 0.0f)});
     clips.push_back({"grenade_bounce", click(67u, 0.07f, 1100.0f, 0.5f, 70.0f)});
     clips.push_back({"grenade_throw", click(71u, 0.12f, 300.0f, 1.0f, 30.0f)});
     clips.push_back({"ui_click", click(21u, 0.035f, 3000.0f, 0.15f, 160.0f)});

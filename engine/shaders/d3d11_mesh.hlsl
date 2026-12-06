@@ -216,6 +216,9 @@ float3 perturb_normal(float3 normal, float3 world, float2 uv, float layer) {
 }
 
 float4 MeshPS(VSOut input) : SV_TARGET {
+    if (input.material < -0.5) {
+        return float4(tonemap(input.color), 1.0); // emissive effects (muzzle flash): unlit
+    }
     float3 normal = perturb_normal(normalize(input.normal), input.world, input.uv, input.material);
     float3 sun = sun_direction_normalized();
     float ndotl = max(dot(normal, sun), 0.0);

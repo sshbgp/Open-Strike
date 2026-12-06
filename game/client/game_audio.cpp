@@ -119,14 +119,16 @@ void GameAudio::movement(std::uint32_t id, const Vec3& position, const Vec3& vel
     local ? play(name, gain) : play_at(name, position, gain, kFootstepRange);
 }
 
-void GameAudio::remote_ammo(std::uint32_t id, std::uint8_t weapon, std::uint16_t ammo,
+bool GameAudio::remote_ammo(std::uint32_t id, std::uint8_t weapon, std::uint16_t ammo,
                             const Vec3& position) {
     Track& track = tracks_[id];
-    if (weapon == track.weapon && ammo < track.ammo && is_valid_weapon(weapon)) {
+    const bool fired = weapon == track.weapon && ammo < track.ammo && is_valid_weapon(weapon);
+    if (fired) {
         shot(weapon_def(weapon).category, position, false);
     }
     track.weapon = weapon;
     track.ammo = ammo;
+    return fired;
 }
 
 } // namespace ose::client

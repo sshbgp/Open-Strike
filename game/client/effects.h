@@ -5,6 +5,7 @@
 #include "engine/console/console.h"
 #include "engine/renderer/renderer.h"
 #include "engine/weapons/combat.h"
+#include "game/client/impacts.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/skinned_gltf.h"
 
@@ -41,6 +42,15 @@ void append_effect_line(RenderMesh& mesh, const Vec3& a, const Vec3& b, const Ve
                         float thickness, const Vec3& camera_forward, const Vec3& camera_right);
 void append_effect_wire_box(RenderMesh& mesh, const Aabb& box, const Vec3& color,
                             const Vec3& camera_forward, const Vec3& camera_right);
+// Material value that the mesh shader draws unlit at full brightness (flashes, glows).
+inline constexpr float kEmissiveMaterial = -1.0f;
+
+// Bullet hole lying on its surface: a dark hole inside a lighter scorch ring.
+void append_decal(RenderMesh& mesh, const BulletDecal& decal);
+// Muzzle flash star facing the camera; `age` in seconds since the shot.
+void append_muzzle_flash(RenderMesh& mesh, const MuzzleFlash& flash, float age,
+                         const Vec3& camera_right, const Vec3& camera_up);
+
 void append_tracer(RenderMesh& mesh, const Tracer& tracer, const Vec3& camera_forward,
                    const Vec3& camera_right, const Vec3& camera_up);
 struct ViewmodelBob {
