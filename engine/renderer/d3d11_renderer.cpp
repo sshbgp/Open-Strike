@@ -937,11 +937,19 @@ struct Renderer::Impl {
             error = "CreateDepthStencilState failed";
             return false;
         }
+        return create_material_sampler(error);
+    }
+
+    // Default 8x anisotropic (16x measured ~0.2 ms dearer for no visible gain).
+    int texture_filtering = 4;
+    bool create_material_sampler(std::string& error) {
+        release(material_sampler);
         D3D11_SAMPLER_DESC sampler{};
-        // 8x anisotropic (16x measured ~0.2 ms dearer for no visible gain): floors and walls stay
-        // sharp at grazing angles (cheap on any GPU).
-        sampler.Filter = D3D11_FILTER_ANISOTROPIC;
-        sampler.MaxAnisotropy = 8;
+        sampler.Filter = texture_filtering == 0   ? D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT
+                         : texture_filtering == 1 ? D3D11_FILTER_MIN_MAG_MIP_LINEAR
+                                                  : D3D11_FILTER_ANISOTROPIC;
+        sampler.MaxAnisotropy =
+            texture_filtering >= 2 ? (1u << static_cast<uint32_t>(texture_filtering - 1)) : 1u;
         sampler.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
         sampler.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
         sampler.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
@@ -1627,6 +1635,19 @@ void Renderer::set_sun(const RenderSun& sun) {
     if (impl_)
         impl_->sun = sun;
 }
+void Renderer::set_texture_filtering(int mode) {
+    if (!impl_)
+        return;
+    const int clamped = std::clamp(mode, 0, 5);
+    if (clamped == impl_->texture_filtering && impl_->material_sampler != nullptr)
+        return;
+    impl_->texture_filtering = clamped;
+    std::string error;
+    if (!impl_->create_material_sampler(error)) {
+        log::error("{}", error);
+    }
+}
+
 void Renderer::set_shadow_quality(int quality) {
     if (!impl_)
         return;

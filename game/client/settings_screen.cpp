@@ -169,7 +169,7 @@ void draw_settings_screen(SettingsContext& ctx) {
     const auto combo_row = [&](const char* label, const char* description, const char* cvar,
                                int value, const char* const* items, int count) {
         row(label, description, [&, value] {
-            int selected = value;
+            int selected = std::clamp(value, 0, count - 1); // old configs may hold wider values
             const std::string id = std::string{"##"} + label;
             ImGui::SetNextItemWidth(-1.0f);
             if (ImGui::Combo(id.c_str(), &selected, items, count)) {
@@ -228,44 +228,82 @@ void draw_settings_screen(SettingsContext& ctx) {
     }
     std::sort(refresh_rates.begin(), refresh_rates.end(), [](int a, int b) { return a > b; });
 
+    // Game tab (CS2): HUD, radar and viewmodel, above the crosshair editor.
+    const auto draw_game_hud_and_viewmodel = [&] {
+        section("HUD");
+        if (start_table("##hud_table")) {
+            bool_row("FPS Counter", "Show the current frame rate.", "cl_showfps");
+            float_row("Radar Map Zoom", "How much of the map the radar shows.", "cl_radar_scale",
+                      console.get_float("cl_radar_scale", 0.7f), 0.25f, 1.0f, 2, 0);
+            float_row("HUD Safe Zone X", "Horizontal HUD inset.", "safezonex",
+                      console.get_float("safezonex", 1.0f), 0.5f, 1.0f, 2, 0);
+            float_row("HUD Safe Zone Y", "Vertical HUD inset.", "safezoney",
+                      console.get_float("safezoney", 1.0f), 0.5f, 1.0f, 2, 0);
+            ImGui::EndTable();
+        }
+        section("VIEWMODEL");
+        if (start_table("##viewmodel_table")) {
+            static constexpr const char* positions[] = {"Desktop", "Couch", "Classic"};
+            row("Viewmodel Position", "Preset for viewmodel FOV and offsets.", [&] {
+                // The preset is not stored: show which preset the current values match.
+                const float fov = console.get_float("viewmodel_fov", 68.0f);
+                const float x = console.get_float("viewmodel_offset_x", 2.5f);
+                const int selected = fov == 60.0f && x == 1.0f   ? 0
+                                     : fov == 54.0f && x == 0.0f ? 1
+                                     : fov == 68.0f && x == 2.5f ? 2
+                                                                 : -1;
+                ImGui::SetNextItemWidth(-1.0f);
+                if (ImGui::BeginCombo("##vm_preset",
+                                      selected < 0 ? "Custom" : positions[selected])) {
+                    for (int i = 0; i < 3; ++i) {
+                        if (ImGui::Selectable(positions[i], i == selected)) {
+                            (void)console.set_cvar("viewmodel_presetpos", std::to_string(i + 1));
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+            });
+            bool_row("Left-Handed Viewmodel", "Hold weapons in the left hand.",
+                     "cl_prefer_lefthanded");
+            float_row("Viewmodel FOV", "Viewmodel field of view.", "viewmodel_fov",
+                      console.get_float("viewmodel_fov", 68.0f), 54.0f, 68.0f, 0, 0);
+            float_row("Viewmodel Offset X", "Right (+) / left (-).", "viewmodel_offset_x",
+                      console.get_float("viewmodel_offset_x", 2.5f), -2.5f, 2.5f, 1, 0);
+            float_row("Viewmodel Offset Y", "Forward (+) / back (-).", "viewmodel_offset_y",
+                      console.get_float("viewmodel_offset_y", 0.0f), -2.0f, 2.0f, 1, 0);
+            float_row("Viewmodel Offset Z", "Up (+) / down (-).", "viewmodel_offset_z",
+                      console.get_float("viewmodel_offset_z", -1.5f), -2.0f, 2.0f, 1, 0);
+            ImGui::EndTable();
+        }
+    };
+
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
     ImGui::BeginChild("##settings_rail", {rail_width, settings_body_height}, false);
     ImGui::TextDisabled("CATEGORIES");
     ImGui::Spacing();
-    if (settings_category_button(0, "Video", settings_category == 0)) {
-        settings_category = 0;
-        settings_feedback.clear();
-    }
-    if (settings_category_button(1, "Advanced", settings_category == 1)) {
-        settings_category = 1;
-        settings_feedback.clear();
-    }
-    if (settings_category_button(2, "Audio", settings_category == 2)) {
-        settings_category = 2;
-        settings_feedback.clear();
-    }
-    if (settings_category_button(3, "Crosshair", settings_category == 3)) {
-        settings_category = 3;
-        settings_feedback.clear();
-    }
-    if (settings_category_button(4, "Input", settings_category == 4)) {
-        settings_category = 4;
-        settings_feedback.clear();
+    // CS2 order: Game, Audio, Video, Advanced Video, Keyboard / Mouse (ids kept stable).
+    static constexpr std::array<std::pair<int, const char*>, 5> kTabs{
+        {{3, "Game"}, {2, "Audio"}, {0, "Video"}, {1, "Advanced Video"}, {4, "Keyboard / Mouse"}}};
+    for (const auto& [id, label] : kTabs) {
+        if (settings_category_button(id, label, settings_category == id)) {
+            settings_category = id;
+            settings_feedback.clear();
+        }
     }
     ImGui::EndChild();
 
     ImGui::SameLine(0.0f, 18.0f);
     ImGui::BeginChild("##settings_body", {0.0f, settings_body_height}, false);
     const char* category_title = settings_category == 0   ? "VIDEO"
-                                 : settings_category == 1 ? "ADVANCED"
+                                 : settings_category == 1 ? "ADVANCED VIDEO"
                                  : settings_category == 2 ? "AUDIO"
-                                 : settings_category == 3 ? "CROSSHAIR"
-                                                          : "INPUT";
+                                 : settings_category == 3 ? "GAME"
+                                                          : "KEYBOARD / MOUSE";
     const char* category_description =
         settings_category == 0   ? "Display mode, resolution and frame pacing."
         : settings_category == 1 ? "Quality, lighting and graphics features."
-        : settings_category == 2 ? "Output and voice settings."
-        : settings_category == 3 ? "Crosshair style, colour and outline."
+        : settings_category == 2 ? "Volume."
+        : settings_category == 3 ? "HUD, radar, viewmodel and crosshair."
                                  : "Mouse, sensitivity and key bindings.";
     ImGui::SetWindowFontScale(1.45f);
     ImGui::TextColored(kCs2SelectedNavColor, "%s", category_title);
@@ -360,58 +398,35 @@ void draw_settings_screen(SettingsContext& ctx) {
             ImGui::EndTable();
         }
 
-        section("HUD");
-        if (start_table("##hud_table")) {
-            bool_row("FPS Counter", "Show the current frame rate.", "cl_showfps");
-            float_row("Radar Scale", "Size of the radar.", "cl_radar_scale",
-                      console.get_float("cl_radar_scale", 1.0f), 0.5f, 2.0f, 2, 0);
-            float_row("HUD Safe Zone X", "Horizontal HUD inset.", "safezonex",
-                      console.get_float("safezonex", 1.0f), 0.5f, 1.0f, 2, 0);
-            float_row("HUD Safe Zone Y", "Vertical HUD inset.", "safezoney",
-                      console.get_float("safezoney", 1.0f), 0.5f, 1.0f, 2, 0);
-            ImGui::EndTable();
-        }
     } else if (settings_category == 1) {
         section("PRESET");
         {
             static constexpr const char* preset_names[] = {"Very Low", "Low", "Medium", "High",
                                                            "Very High"};
-            static constexpr std::array<std::array<int, 13>, 5> preset_values = {{
-                {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-                {0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0},
-                {1, 2, 2, 1, 2, 1, 1, 0, 0, 0, 1, 1, 1},
-                {2, 3, 2, 2, 4, 2, 2, 1, 1, 0, 1, 1, 1},
-                {4, 3, 2, 2, 5, 2, 2, 3, 1, 0, 2, 1, 1},
+            // Only options the renderer really has: anti-aliasing, shadow quality, dynamic
+            // shadows, texture filtering, particle detail, shadows on/off.
+            static constexpr std::array<std::array<int, 6>, 5> preset_values = {{
+                {0, 0, 0, 0, 0, 0},
+                {0, 1, 1, 1, 1, 1},
+                {1, 2, 1, 2, 1, 1},
+                {2, 3, 1, 4, 2, 1},
+                {3, 3, 1, 5, 2, 1},
             }};
-            const auto preset_matches = [&](const std::array<int, 13>& values) {
+            const auto preset_matches = [&](const std::array<int, 6>& values) {
                 return console.get_int("r_anti_aliasing", 1) == values[0] &&
                        console.get_int("r_shadow_quality", 3) == values[1] &&
-                       console.get_int("r_dynamic_shadows", 2) == values[2] &&
-                       console.get_int("r_model_texture_detail", 2) == values[3] &&
-                       console.get_int("r_texture_filtering", 4) == values[4] &&
-                       console.get_int("r_shader_detail", 2) == values[5] &&
-                       console.get_int("r_particle_detail", 2) == values[6] &&
-                       console.get_int("r_ambient_occlusion", 0) == values[7] &&
-                       console.get_int("r_hdr", 1) == values[8] &&
-                       console.get_int("r_fsr", 0) == values[9] &&
-                       console.get_int("r_reflex", 1) == values[10] &&
-                       console.get_bool("r_boost_player_contrast") == (values[11] != 0) &&
-                       console.get_bool("r_shadows") == (values[12] != 0);
+                       std::min(console.get_int("r_dynamic_shadows", 1), 1) == values[2] &&
+                       console.get_int("r_texture_filtering", 4) == values[3] &&
+                       console.get_int("r_particle_detail", 2) == values[4] &&
+                       console.get_bool("r_shadows") == (values[5] != 0);
             };
-            const auto apply_preset = [&](const std::array<int, 13>& values) {
+            const auto apply_preset = [&](const std::array<int, 6>& values) {
                 (void)console.set_cvar("r_anti_aliasing", std::to_string(values[0]));
                 (void)console.set_cvar("r_shadow_quality", std::to_string(values[1]));
                 (void)console.set_cvar("r_dynamic_shadows", std::to_string(values[2]));
-                (void)console.set_cvar("r_model_texture_detail", std::to_string(values[3]));
-                (void)console.set_cvar("r_texture_filtering", std::to_string(values[4]));
-                (void)console.set_cvar("r_shader_detail", std::to_string(values[5]));
-                (void)console.set_cvar("r_particle_detail", std::to_string(values[6]));
-                (void)console.set_cvar("r_ambient_occlusion", std::to_string(values[7]));
-                (void)console.set_cvar("r_hdr", std::to_string(values[8]));
-                (void)console.set_cvar("r_fsr", std::to_string(values[9]));
-                (void)console.set_cvar("r_reflex", std::to_string(values[10]));
-                (void)console.set_cvar("r_boost_player_contrast", std::to_string(values[11]));
-                (void)console.set_cvar("r_shadows", std::to_string(values[12]));
+                (void)console.set_cvar("r_texture_filtering", std::to_string(values[3]));
+                (void)console.set_cvar("r_particle_detail", std::to_string(values[4]));
+                (void)console.set_cvar("r_shadows", std::to_string(values[5]));
                 settings_feedback = "Graphics preset applied.";
             };
             const float button_spacing = ImGui::GetStyle().ItemSpacing.x;
@@ -437,56 +452,29 @@ void draw_settings_screen(SettingsContext& ctx) {
 
         section("QUALITY");
         if (start_table("##advanced_quality_table")) {
-            static constexpr const char* aa_modes[] = {"None", "CMAA2", "2x MSAA", "4x MSAA",
-                                                       "8x MSAA"};
-            combo_row("Anti-Aliasing", "Smooths geometric edges.", "r_anti_aliasing",
+            static constexpr const char* aa_modes[] = {"None", "2x MSAA", "4x MSAA", "8x MSAA"};
+            combo_row("Multisampling Anti-Aliasing", "Smooths geometric edges.", "r_anti_aliasing",
                       console.get_int("r_anti_aliasing", 1), aa_modes,
                       static_cast<int>(std::size(aa_modes)));
             static constexpr const char* shadow_quality_modes[] = {"Low", "Medium", "High",
-                                                                   "Ultra"};
+                                                                   "Very High"};
             combo_row("Global Shadow Quality", "Shadow resolution and filtering.",
                       "r_shadow_quality", console.get_int("r_shadow_quality", 3),
                       shadow_quality_modes, static_cast<int>(std::size(shadow_quality_modes)));
-            static constexpr const char* dynamic_shadow_modes[] = {"Off", "Sun Only", "All"};
-            combo_row("Dynamic Shadows", "Which objects cast moving shadows.", "r_dynamic_shadows",
-                      console.get_int("r_dynamic_shadows", 2), dynamic_shadow_modes,
+            static constexpr const char* dynamic_shadow_modes[] = {"Off", "On"};
+            combo_row("Dynamic Shadows", "Sun shadows from players and props.", "r_dynamic_shadows",
+                      std::min(console.get_int("r_dynamic_shadows", 1), 1), dynamic_shadow_modes,
                       static_cast<int>(std::size(dynamic_shadow_modes)));
-            static constexpr const char* detail_modes[] = {"Low", "Medium", "High"};
-            combo_row("Model / Texture Detail", "Model and texture quality.",
-                      "r_model_texture_detail", console.get_int("r_model_texture_detail", 2),
-                      detail_modes, static_cast<int>(std::size(detail_modes)));
             static constexpr const char* filtering_modes[] = {"Bilinear",       "Trilinear",
                                                               "Anisotropic 2x", "Anisotropic 4x",
                                                               "Anisotropic 8x", "Anisotropic 16x"};
-            combo_row("Texture Filtering", "Texture sampling quality.", "r_texture_filtering",
+            combo_row("Texture Filtering Mode", "Texture sampling quality.", "r_texture_filtering",
                       console.get_int("r_texture_filtering", 4), filtering_modes,
                       static_cast<int>(std::size(filtering_modes)));
-            combo_row("Shader Detail", "Shader complexity and effects.", "r_shader_detail",
-                      console.get_int("r_shader_detail", 2), detail_modes,
-                      static_cast<int>(std::size(detail_modes)));
-            combo_row("Particle Detail", "Particle count and quality.", "r_particle_detail",
+            static constexpr const char* detail_modes[] = {"Low", "Medium", "High"};
+            combo_row("Particle Detail", "Impact sparks and effect particles.", "r_particle_detail",
                       console.get_int("r_particle_detail", 2), detail_modes,
                       static_cast<int>(std::size(detail_modes)));
-            static constexpr const char* ao_modes[] = {"Off", "Low", "Medium", "High"};
-            combo_row("Ambient Occlusion", "Contact shadows in creases.", "r_ambient_occlusion",
-                      console.get_int("r_ambient_occlusion", 0), ao_modes,
-                      static_cast<int>(std::size(ao_modes)));
-            static constexpr const char* hdr_modes[] = {"Performance", "Quality"};
-            combo_row("High Dynamic Range", "HDR rendering quality.", "r_hdr",
-                      console.get_int("r_hdr", 1), hdr_modes,
-                      static_cast<int>(std::size(hdr_modes)));
-            static constexpr const char* fsr_modes[] = {"Disabled", "Quality", "Balanced",
-                                                        "Performance"};
-            combo_row("FidelityFX Super Resolution", "AMD upscaling mode.", "r_fsr",
-                      console.get_int("r_fsr", 0), fsr_modes,
-                      static_cast<int>(std::size(fsr_modes)));
-            static constexpr const char* reflex_modes[] = {"Off", "Enabled", "Enabled + Boost"};
-            combo_row("NVIDIA Reflex Low Latency", "Reduce input latency.", "r_reflex",
-                      console.get_int("r_reflex", 1), reflex_modes,
-                      static_cast<int>(std::size(reflex_modes)));
-            bool_row("Boost Player Contrast", "Improve player visibility against the environment.",
-                     "r_boost_player_contrast");
-            bool_row("Render Shadows", "Enable dynamic shadow rendering.", "r_shadows");
             ImGui::EndTable();
         }
 
@@ -495,17 +483,11 @@ void draw_settings_screen(SettingsContext& ctx) {
         if (start_table("##audio_output_table")) {
             float_row("Master Volume", "Overall game volume.", "volume",
                       console.get_float("volume", 1.0f), 0.0f, 1.0f, 2, 0);
-            float_row("Music Volume", "Menu and match music.", "snd_musicvolume",
-                      console.get_float("snd_musicvolume", 1.0f), 0.0f, 1.0f, 2, 0);
             bool_row("Mute All Audio", "Silence all game output.", "snd_mute");
             ImGui::EndTable();
         }
-        section("VOICE");
-        if (start_table("##audio_voice_table")) {
-            bool_row("Voice Chat", "Enable incoming and outgoing voice.", "voice_modenable");
-            ImGui::EndTable();
-        }
     } else if (settings_category == 3) {
+        draw_game_hud_and_viewmodel();
         const int crosshair_style = console.get_int("cl_crosshairstyle", 4);
         const ImU32 crosshair_color =
             IM_COL32(std::clamp(console.get_int("cl_crosshaircolor_r", 80), 0, 255),
@@ -693,7 +675,7 @@ void draw_settings_screen(SettingsContext& ctx) {
             set_default("fps_max", "400");
             set_default("fps_max_ui", "200");
             set_default("cl_showfps", "0");
-            set_default("cl_radar_scale", "1.0");
+            set_default("cl_radar_scale", "0.7");
             set_default("safezonex", "1.0");
             set_default("safezoney", "1.0");
             current_display_mode = DisplayMode::windowed;
@@ -704,21 +686,12 @@ void draw_settings_screen(SettingsContext& ctx) {
             set_default("r_anti_aliasing", "1");
             set_default("r_shadow_quality", "3");
             set_default("r_dynamic_shadows", "2");
-            set_default("r_model_texture_detail", "2");
             set_default("r_texture_filtering", "4");
-            set_default("r_shader_detail", "2");
             set_default("r_particle_detail", "2");
-            set_default("r_ambient_occlusion", "0");
-            set_default("r_hdr", "1");
-            set_default("r_fsr", "0");
-            set_default("r_reflex", "1");
-            set_default("r_boost_player_contrast", "1");
             set_default("r_shadows", "1");
         } else if (settings_category == 2) {
             set_default("volume", "1.0");
-            set_default("snd_musicvolume", "1.0");
             set_default("snd_mute", "0");
-            set_default("voice_modenable", "1");
         } else if (settings_category == 3) {
             set_default("cl_crosshairstyle", "4");
             set_default("cl_crosshairsize", "5");

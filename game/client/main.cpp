@@ -177,7 +177,7 @@ int main(int argc, char** argv) {
         } else if (arg == "--height" && i + 1 < argc) {
             window_height = std::max(240, std::atoi(argv[++i]));
         } else if (arg == "--sensitivity" && i + 1 < argc) {
-            mouse_sensitivity = std::clamp(static_cast<float>(std::atof(argv[++i])), 0.0001f, 2.0f);
+            mouse_sensitivity = std::clamp(static_cast<float>(std::atof(argv[++i])), 0.0001f, 8.0f);
         } else if (arg == "--windowed") {
             initial_display_mode = DisplayMode::windowed;
         } else if (arg == "--fullscreen") {
@@ -222,7 +222,7 @@ int main(int argc, char** argv) {
     int menu_tab = 0;
     std::array<int, 4> menu_card{};
     int menu_map = 0;
-    int settings_category = 0;
+    int settings_category = 3; // opens on Game, like CS2
     std::string settings_feedback;
     char menu_address[128]{"127.0.0.1:27015"};
     std::string menu_status;
@@ -1384,34 +1384,23 @@ int main(int argc, char** argv) {
                           "0 none, 1 CMAA2, 2 2x MSAA, 3 4x MSAA, 4 8x MSAA", CvarFlags::archive);
     console.register_cvar("r_shadow_quality", "3", "0 low, 1 medium, 2 high, 3 ultra",
                           CvarFlags::archive);
-    console.register_cvar("r_dynamic_shadows", "2", "0 off, 1 sun only, 2 all", CvarFlags::archive);
+    console.register_cvar("r_dynamic_shadows", "1", "Dynamic sun shadows (0 off, 1 on)",
+                          CvarFlags::archive);
     console.register_cvar("r_shadows", "1", "Directional shadow enable", CvarFlags::archive);
     console.register_cvar("r_sun_intensity", "1.15", "Sun intensity", CvarFlags::archive);
     console.register_cvar("r_sun_azimuth", "-128", "Sun azimuth degrees", CvarFlags::archive);
     console.register_cvar("r_sun_elevation", "55", "Sun elevation degrees", CvarFlags::archive);
     console.register_cvar("r_shadow_softness", "1.25", "Shadow PCF softness", CvarFlags::archive);
     console.register_cvar("r_shadow_strength", "0.72", "Shadow strength", CvarFlags::archive);
-    console.register_cvar("r_model_texture_detail", "2", "0 low, 1 medium, 2 high",
+    console.register_cvar("r_texture_filtering", "4",
+                          "0 bilinear, 1 trilinear, 2-5 anisotropic 2x/4x/8x/16x",
                           CvarFlags::archive);
-    console.register_cvar("r_texture_filtering", "4", "0 bilinear .. 6 anisotropic 16x",
-                          CvarFlags::archive);
-    console.register_cvar("r_shader_detail", "2", "0 low, 1 medium, 2 high", CvarFlags::archive);
     console.register_cvar("r_particle_detail", "2", "0 low, 1 medium, 2 high", CvarFlags::archive);
-    console.register_cvar("r_ambient_occlusion", "0", "0 off, 1 low, 2 medium, 3 high",
-                          CvarFlags::archive);
-    console.register_cvar("r_hdr", "1", "0 performance, 1 quality", CvarFlags::archive);
-    console.register_cvar("r_fsr", "0", "0 off, 1 quality, 2 balanced, 3 performance",
-                          CvarFlags::archive);
-    console.register_cvar("r_reflex", "1", "0 off, 1 on, 2 on + boost", CvarFlags::archive);
-    console.register_cvar("r_boost_player_contrast", "1", "Boost player contrast",
-                          CvarFlags::archive);
     console.register_cvar("volume", "1.0", "Master volume", CvarFlags::archive);
     console.register_cvar("snd_mute", "0", "Mute all audio", CvarFlags::archive);
-    console.register_cvar("snd_musicvolume", "1.0", "Music volume", CvarFlags::archive);
     GameAudio game_audio;
     game_audio.init();
     double next_bomb_beep = 0.0;
-    console.register_cvar("voice_modenable", "1", "Voice chat enabled", CvarFlags::archive);
     console.register_cvar("net_graph", "0", "Network graph: ping, loss, choke, tick (0 off, 1 on)",
                           CvarFlags::archive);
     // CS2 names are the real settings. The underscored names are old Open-Strike spellings kept
@@ -1465,7 +1454,8 @@ int main(int argc, char** argv) {
                           CvarRange{true, 0.5f, true, 1.0f});
     console.register_cvar("safezoney", "1.0", "HUD vertical safe zone", CvarFlags::archive, {},
                           CvarRange{true, 0.5f, true, 1.0f});
-    console.register_cvar("cl_radar_scale", "1.0", "Radar scale", CvarFlags::archive);
+    console.register_cvar("cl_radar_scale", "0.7", "Radar map zoom (larger shows more of the map)",
+                          CvarFlags::archive, {}, CvarRange{true, 0.25f, true, 1.0f});
 
     const auto add_cvar = [&](std::string name, std::string value, std::string help,
                               CvarFlags flags = CvarFlags::archive) {
@@ -3022,7 +3012,10 @@ int main(int argc, char** argv) {
                 }
                 std::uint32_t spark_seed = static_cast<std::uint32_t>(sim_tick * 747796405u) ^
                                            static_cast<std::uint32_t>(tracers.size() * 2891336453u);
-                for (int i = 0; i < 8; ++i) {
+                // r_particle_detail 0/1/2: 3/5/8 sparks per impact.
+                const int spark_count =
+                    std::array{3, 5, 8}[std::clamp(console.get_int("r_particle_detail", 2), 0, 2)];
+                for (int i = 0; i < spark_count; ++i) {
                     spark_seed = spark_seed * 1664525u + 1013904223u;
                     const float rand_a = static_cast<float>(spark_seed >> 8u) / 16777216.0f - 0.5f;
                     spark_seed = spark_seed * 1664525u + 1013904223u;
@@ -3114,6 +3107,7 @@ int main(int argc, char** argv) {
         }
         renderer.set_sun(sun);
         renderer.set_shadow_quality(console.get_int("r_shadow_quality", 3));
+        renderer.set_texture_filtering(console.get_int("r_texture_filtering", 4));
         const int aa_mode = console.get_int("r_anti_aliasing", 2);
         renderer.set_msaa_samples(aa_mode == 0 ? 1 : (aa_mode == 1 ? 2 : (aa_mode == 2 ? 4 : 8)));
         renderer.set_vsync(console.get_bool("vsync"));
@@ -3773,6 +3767,7 @@ int main(int argc, char** argv) {
             hud.player_x = state.position.x;
             hud.player_y = state.position.y;
             hud.player_yaw = yaw_degrees;
+            hud.radar_scale = console.get_float("cl_radar_scale", 0.7f);
             std::vector<ui::RadarRect> radar_geometry;
             radar_geometry.reserve(world.boxes().size());
             for (const Aabb& box : world.boxes()) {

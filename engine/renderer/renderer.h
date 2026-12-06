@@ -118,6 +118,8 @@ class Renderer {
     void set_sun(const RenderSun& sun);
     void set_shadow_quality(int quality); // 0 low, 1 medium, 2 high, 3 ultra
     void set_msaa_samples(int samples);   // 1, 2, 4, 8 where supported
+    // 0 bilinear, 1 trilinear, 2..5 anisotropic 2x/4x/8x/16x (CS2's Texture Filtering Mode).
+    void set_texture_filtering(int mode);
     void set_vsync(bool enabled);
     void set_viewmodel(const RenderViewmodel& viewmodel);
     void set_world_boxes(std::span<const RenderBox> boxes);

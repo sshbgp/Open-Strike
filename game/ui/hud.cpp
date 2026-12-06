@@ -136,7 +136,8 @@ void draw_radar(ImDrawList* draw, const HudState& state, const Rect& r, float sc
     panel(draw, r, scale, IM_COL32(10, 16, 14, 222));
     const ImVec2 center{r.x + r.w * 0.5f, r.y + r.h * 0.5f};
     const float half = std::min(r.w, r.h) * 0.5f - 4.0f * scale;
-    constexpr float kRange = 1600.0f; // world units from centre to edge
+    // World units from centre to edge: 1600 at the default cl_radar_scale 0.7.
+    const float kRange = 1600.0f * std::clamp(state.radar_scale, 0.25f, 1.0f) / 0.7f;
     const float k = half / kRange;
     // Rotate so the player always looks "up" on the radar.
     const float yaw = state.player_yaw * 0.01745329252f;

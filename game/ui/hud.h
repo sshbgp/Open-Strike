@@ -61,6 +61,7 @@ struct RadarBlip {
 };
 
 struct HudState {
+    float radar_scale = 0.7f; // cl_radar_scale: map zoom, larger shows more (CS2 0.25-1.0)
     bool networked = false;
     bool practice = false;
     int health = 100;

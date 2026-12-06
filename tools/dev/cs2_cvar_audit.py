@@ -59,6 +59,9 @@ OLD_NAMES = {
     "cl_crosshaircolor_a": "cl_crosshairalpha",
 }
 
+# Read only by the settings screen on purpose (a readout, not an engine setting).
+DISPLAY_ONLY = {"dpi"}
+
 CALL = re.compile(
     r'(?:register_cvar|add_cvar)\(\s*"(?P<name>[A-Za-z0-9_+]+)"\s*,\s*'
     r'(?:"(?P<default>[^"]*)"|(?P<expr>[^,]+))(?P<rest>.*?)\);',
@@ -120,10 +123,14 @@ def main():
             if "CvarFlags::hidden" not in rest:
                 problems.append(f"{where} {old}: not a CS2 name; keep it hidden, use {new}")
     # A cvar nothing reads (no other mention, no change callback) is fake: it lies to players.
+    # The settings screen only shows and sets values; it does not count as using them.
     sources = "\n".join(p.read_text(encoding="utf-8")
-                        for d in ("game", "server", "engine") for p in (ROOT / d).rglob("*.cpp"))
+                        for d in ("game", "server", "engine") for p in (ROOT / d).rglob("*.cpp")
+                        if p.name != "settings_screen.cpp")
     for name, entries in found.items():
         has_callback = any("[" in rest and "](" in rest for _, rest, _ in entries)
+        if name in DISPLAY_ONLY:
+            continue
         if sources.count(f'"{name}"') <= len(entries) and not has_callback:
             problems.append(f"{entries[0][2]} {name}: registered but never read (fake setting)")
     for problem in problems:

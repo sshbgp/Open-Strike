@@ -207,3 +207,13 @@ Add a row there whenever a CS2 setting is added or changed.
   Removed 2026-12-06 (did nothing): host_timescale, sv_showimpacts*, sv_showlagcompensation,
   sv_grenade_trajectory, mp_friendlyfire, mp_overtime_*, mp_warmuptime, mp_buy_anywhere and other
   placeholders, plus the record/playdemo/screenshot/jpeg stubs. Each returns when it is built.
+
+## Settings menu (CS2 layout, real options only)
+
+Tabs in CS2 order: Game (HUD, radar map zoom, viewmodel position/hand/FOV/offsets, crosshair),
+Audio, Video (display, frame rate), Advanced Video, Keyboard / Mouse. Every option changes the
+game; options CS2 has that Open-Strike has no system for yet are not shown (FidelityFX, Reflex,
+HDR modes, ambient occlusion, shader / model detail, voice, music). Advanced Video:
+multisampling (none, 2x, 4x, 8x), global shadow quality, dynamic shadows, texture filtering
+(bilinear .. anisotropic 16x, applied to the renderer's sampler), particle detail (impact
+sparks 3/5/8). `cl_radar_scale` is the radar map zoom (0.25-1.0, default 0.7).
