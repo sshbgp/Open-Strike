@@ -65,6 +65,8 @@ Full instructions and troubleshooting: [docs/building.md](docs/building.md).
 | [docs/3d-production-architecture.md](docs/3d-production-architecture.md) | Blender → Wrench → game for 3D art, animated viewmodels, design policy |
 | [docs/asset-completeness-report.md](docs/asset-completeness-report.md) | Per-asset status (what is really finished) |
 | [docs/asset-pipeline.md](docs/asset-pipeline.md) | Blender → Wrench → game workflow, Blender add-on, conventions, status, roadmap |
+| [docs/weapon-gold-standard.md](docs/weapon-gold-standard.md) | **Weapon modelling standard** (AK-47 template): reference photo → JSON trace → outline gate → export; one-command `tools/dev/weapon_pipeline.sh`; camera feel |
+| [docs/weapon-references.md](docs/weapon-references.md) | Real-gun references, trace JSON format, per-weapon status |
 | [docs/console.md](docs/console.md) | Developer console, config files, key bindings |
 | [docs/console-reference.md](docs/console-reference.md) | Every command and cvar (generated) |
 | [docs/tools.md](docs/tools.md) | Movement lab, shooting lab, network simulator, net client |

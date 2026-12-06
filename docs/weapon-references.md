@@ -45,8 +45,10 @@ and photo references per gun (side view at known scale) for the detail pass.
 
 ## Traced models (assets/source/weapons/<id>.json → .blend → glb)
 
-Every roster gun except the AK-47 is now built from a side-view reference, not from generic boxes.
-The AK-47 keeps its dedicated pipeline (`tools/blender/build_ak47.py`), and its trace is kept as a reference.
+Every roster gun is built from a side-view reference, not from generic boxes. The AK-47 is the
+finished gold standard (docs/weapon-gold-standard.md): its trace feeds `tools/blender/build_ak47.py`,
+which keeps the AK rig and animation clips. Parts may also use `studs` (rivets), `mirror`
+(copy at -y) and `taper` (width change along the gun).
 
 - `tools/dev/commons_refs.py <id> "<words>"` finds landscape, freely licensed side photos on Wikimedia Commons.
   The photos are modelling references only and are never shipped. Each spec's `reference` field records the file and its licence.

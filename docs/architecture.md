@@ -123,6 +123,10 @@ white-out. `main()` applies detonations: HE damages bots and the player, flashes
 player and bots (`Bot::blind_until`), and bots cannot see through smoke (`TickContext::smokes`).
 That local path is used offline only.
 
+`game/client/camera_feel.h` holds the render-only view feel: aim punch (the view follows
+`view_recoil_tracking` of the spray recoil), a per-shot kick by weapon class, explosion shake and
+the ejected shell launch. It never changes aim; hits still come from yaw/pitch plus weapon recoil.
+
 Online, the server owns grenades (added in protocol v11; the current protocol is v20, `server/simulation/game_server.cpp`):
 - **Buying:** `BuyRequest` items 250–252 buy HE, flash and smoke. Item 248 is a molotov (terrorists, $400), 247 an incendiary (counter-terrorists, $600) and 246 a decoy (either team, $50). Prices and carry limits are in `engine/weapons/grenade.h` (1 HE, 2 flashes, 1 smoke, 1 molotov, 1 incendiary, 1 decoy). Item 253 buys a defuse kit ($400, counter-terrorists only). Item 254 buys kevlar ($650, body only). Item 249 buys kevlar and a helmet ($1000, or $350 if kevlar is already worn). Headshots ignore armor without the helmet. Armor breaking, or dying, removes the helmet. `team_request` (protocol v17) joins terrorist, counter-terrorist or spectator. A dead player or spectator follows a living teammate in first person; mouse 1 cycles the target and mouse 2 switches to a free camera or a top-down overview. The HUD reads SPECTATING. Leaving a live team drops the bomb and can end the round. `disconnect` (protocol v18) removes the player immediately: the bomb and both guns drop, and an emptied live team loses. Offline competitive (`start_mode competitive`) runs that same server on 127.0.0.1. Its bots walk to plant or defuse; they do not shoot.
 - **Throwing:** `ThrowRequest` carries only the type, aim, lob flag and input tick. Like a shot, it waits for that input tick and is thrown from the server's eye and velocity at that tick. The server checks a carried grenade, life, live round, a 0.9 s throw cooldown and the aim; after a throw, gun fire is blocked for 0.5 s.
