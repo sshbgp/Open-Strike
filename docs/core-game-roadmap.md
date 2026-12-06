@@ -72,6 +72,7 @@ Priority runs P0 (next) to P3 (later). Each milestone lists what it needs (Needs
 **M2.3 Draw / switch / reload timing (P1)**
 - Tasks: `deploy_seconds` per weapon on the server; firing is blocked until deployed; quick-switch behaviour.
 - Tests: server tests that firing is rejected during deploy.
+- Status (2026-12-06): **done.** `WeaponDef::deploy_seconds` (catalog defaults: knife 0.5 s, pistol 0.8 s, rifle/shotgun 1.0 s, sniper 1.25 s; editable in `.osweapon` and the Weapon Maker; part of the catalog hash). `Weapon::deploy` runs on every equip: switch, buy, drop and spawn. It cancels a reload and never shortens a pending wait, so quick-switching cannot skip an AWP bolt cycle. The client's `LocalLoadout` predicts the same draw. Tests: `Weapon.Deploy*`, `Weapon.CatalogDrawTimesByClass`, `LocalLoadout.SwitchPredictsTheServerDrawTime`, `ShotSecurity.SwitchedWeaponCannotFireUntilDrawn`, `ShotSecurity.QuickSwitchDoesNotSkipTheBoltCycle`.
 - Done when: switching takes the configured time and the client predicts it.
 
 **M2.4 Skeleton-attached hitboxes (P1)**

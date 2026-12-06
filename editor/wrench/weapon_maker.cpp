@@ -78,6 +78,7 @@ void draw_weapon_maker(WeaponMakerContext& ctx) {
         ImGui::InputInt("Magazine", &weapon.magazine);
         ImGui::InputInt("Reserve", &weapon.reserve);
         ImGui::DragFloat("Reload (s)", &weapon.reload_seconds, 0.05f, 0.1f, 10.0f);
+        ImGui::DragFloat("Deploy (s)", &weapon.deploy_seconds, 0.05f, 0.0f, 5.0f);
         ImGui::DragFloat("Armor penetration", &weapon.armor_penetration, 0.01f, 0.0f, 1.0f);
         ImGui::DragFloat("First-shot spread", &weapon.first_shot_spread, 0.01f, 0.0f, 20.0f);
         ImGui::DragFloat("Spread per shot", &weapon.spread_per_shot, 0.01f, 0.0f, 20.0f);

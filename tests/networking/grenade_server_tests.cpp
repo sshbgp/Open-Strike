@@ -69,6 +69,7 @@ struct Arena {
         connect(game, b);
         game.tick(0.0);
         step();
+        step(168); // the spawn pistol is drawn
     }
     [[nodiscard]] const ClientSession& A() const {
         return game.sessions()[0];

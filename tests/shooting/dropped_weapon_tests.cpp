@@ -67,3 +67,25 @@ TEST(LocalLoadout, DropKeepsAmmoAndKnifeStays) {
     EXPECT_EQ(loadout.state().ammo_in_mag, 7);
     EXPECT_EQ(loadout.state().reserve_ammo, 30);
 }
+
+TEST(LocalLoadout, SwitchPredictsTheServerDrawTime) {
+    ose::client::LocalLoadout loadout;
+    loadout.reset_defaults(1);
+    loadout.tick(0.0); // spawn draw
+    ose::FireContext ctx;
+    ose::ShotEvent event;
+    loadout.tick(10.0);
+    ASSERT_TRUE(loadout.weapon().try_fire(loadout.state(), 10.0, ctx, event));
+
+    ASSERT_TRUE(loadout.select(ose::WeaponSlot::melee));
+    loadout.tick(20.0); // the draw starts on the tick after the switch
+    const double draw = loadout.weapon().def().deploy_seconds;
+    EXPECT_FALSE(loadout.weapon().try_fire(loadout.state(), 20.0 + draw * 0.5, ctx, event));
+    EXPECT_TRUE(loadout.weapon().try_fire(loadout.state(), 20.0 + draw, ctx, event));
+
+    // Mirroring a server switch also starts the draw.
+    loadout.sync_from_server(loadout.in(ose::WeaponSlot::secondary), ose::kNoWeapon,
+                             loadout.in(ose::WeaponSlot::secondary));
+    loadout.tick(30.0);
+    EXPECT_FALSE(loadout.weapon().try_fire(loadout.state(), 30.1, ctx, event));
+}

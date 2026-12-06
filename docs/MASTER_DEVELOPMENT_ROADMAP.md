@@ -76,7 +76,7 @@ Priorities:
 1. Bomb entity: carrier in the snapshot, dropped on death, pick-up, drop key.
 2. Timed plant (hold use, about 3 s, cancel on move or release).
 3. Timed defuse (10 s, 5 s with a kit) and a defuse-kit purchase.
-4. Weapon deploy time (M2.3).
+4. ~~Weapon deploy time (M2.3).~~ Done 2026-12-06; see `core-game-roadmap.md` M2.3.
 5. Kevlar-only versus Kevlar+helmet.
 6. Team and spectate packet; server spectator state; spectator HUD (M6.1).
 7. Disconnect packet.
@@ -221,7 +221,7 @@ Then optimise:
 | 10 | Input queue depth control | P1 | 1 |
 | 11 | Bomb entity (carry, drop, pick up) | P1 | 2 |
 | 12 | Timed plant, timed defuse, defuse kit | P1 | 2 |
-| 13 | Weapon deploy time | P1 | 2 |
+| 13 | ~~Weapon deploy time~~ (done) | P1 | 2 |
 | 14 | Offline competitive mode on `game::Match` | P1 | 2 |
 | 15 | Server-side grenades (HE, flash, smoke): HE/flash/smoke simulated on the server, smoke has no server effect yet | P1 | 3 |
 | 16 | Authored spray patterns plus pattern editor | P1 | 4 |

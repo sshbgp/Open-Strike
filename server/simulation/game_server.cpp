@@ -511,6 +511,7 @@ void GameServer::give_weapon(ClientSession& session, WeaponId id, bool make_acti
     weapons_[id].reset(session.weapon_states[index]);
     if (make_active) {
         session.active_slot = slot;
+        weapons_[id].deploy(session.weapon_states[index], server_time_);
     }
 }
 
@@ -532,6 +533,7 @@ void GameServer::drop_weapon(ClientSession& session, WeaponSlot slot) {
              {WeaponSlot::primary, WeaponSlot::secondary, WeaponSlot::melee}) {
             if (session.weapon_in(next) != kNoWeapon) {
                 session.active_slot = next;
+                active_weapon(session).deploy(active_weapon_state(session), server_time_);
                 break;
             }
         }
@@ -575,6 +577,7 @@ void GameServer::handle_select_weapon(ClientSession& session,
         // Switching cancels an in-progress reload on the weapon being put away.
         active_weapon_state(session).reloading = false;
         session.active_slot = slot;
+        active_weapon(session).deploy(active_weapon_state(session), server_time_);
         reset_scope(session);
     }
 }

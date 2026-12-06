@@ -87,6 +87,12 @@ void Weapon::tick(WeaponState& state, double now_seconds) {
     }
 }
 
+void Weapon::deploy(WeaponState& state, double now_seconds) const {
+    state.reloading = false;
+    state.next_fire_time =
+        std::max(state.next_fire_time, now_seconds + static_cast<double>(def_.deploy_seconds));
+}
+
 bool Weapon::start_reload(WeaponState& state, double now_seconds) {
     if (def_.melee || state.reloading || state.ammo_in_mag >= def_.magazine ||
         state.reserve_ammo <= 0) {

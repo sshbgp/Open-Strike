@@ -108,6 +108,7 @@ struct WeaponDef {
     int magazine = 30;
     int reserve = 90;
     float reload_seconds = 2.5f;
+    float deploy_seconds = 1.0f; // after equipping, the weapon cannot fire for this long
     float range = 8192.0f;
 
     // 0 = no armour penetration, 1 = ignores most armour.

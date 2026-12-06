@@ -63,6 +63,9 @@ void deliver(GameServer& game, const Endpoint& from, const std::vector<uint8_t>&
     return cmd;
 }
 
+// Ticks to wait after spawning or equipping a weapon before it can fire (slowest draw + margin).
+constexpr int kDrawTicks = 168;
+
 // Two players: A (attacker, spawns at the origin facing +X) and B (defender) at `b_spawn`.
 // step() simulates one input tick for both; shots resolve in the following step().
 struct Duel {
@@ -78,6 +81,7 @@ struct Duel {
         (void)connect(game, b);
         game.tick(0.0); // warmup -> live
         step();
+        step(false, kDrawTicks); // the spawn pistol is drawn
     }
     static GameServerConfig make(Vec3 b_spawn, uint64_t secret = 0x5EED) {
         GameServerConfig config = config_for(2);
@@ -108,6 +112,7 @@ struct Duel {
     }
     void buy_a(const char* id) {
         deliver(game, a, serialize_buy_request({1, *find_weapon(id)}));
+        step(false, kDrawTicks); // bought weapons are equipped and drawn
     }
     // A shot on A's latest input tick, aimed at `target` from A's eye unless overridden.
     ShotRequest shot_at(Vec3 target) {
@@ -298,10 +303,12 @@ TEST(ShotSecurity, ZoomIgnoredWithoutScopeAndDuringReloadAndAfterSwitch) {
     EXPECT_FALSE(duel.A().scoped);
     duel.step(true); // ...so the scope starts on the next one
     EXPECT_TRUE(duel.A().scoped);
-    // Switching restarted the scope: a shot right now is not settled.
-    ASSERT_TRUE(duel.fire(duel.shot_at(chest(duel.B()))));
-    EXPECT_FALSE(duel.A().last_shot_scoped);
+    // Switching back starts the AWP's draw: it cannot fire at all yet (deploy time, which is
+    // longer than the scope-in time).
+    EXPECT_FALSE(duel.fire(duel.shot_at(chest(duel.B()))));
 
+    duel.step(false, 200); // drawn: one shot away from B, so there is something to reload
+    ASSERT_TRUE(duel.fire(duel.shot_at(duel.a_eye() + Vec3{0.0f, 1000.0f, 0.0f})));
     duel.step(false, 200);
     deliver(duel.game, duel.a, serialize_reload_request({1}));
     duel.step(false);
@@ -443,7 +450,7 @@ TEST(ShotSecurity, DeadPlayerCannotShoot) {
     Duel duel{Duel::make({300.0f, 0.0f, 0.0f})};
     // B (defender) kills A with an AWP to the chest.
     deliver(duel.game, duel.b, serialize_buy_request({1, *find_weapon("awp")}));
-    duel.step();
+    duel.step(false, kDrawTicks);
     ShotRequest kill;
     kill.sequence = 1;
     kill.client_tick = duel.tick_b;
@@ -658,4 +665,35 @@ TEST(ShotSecurityLoopback, ClientRefusesServerWithDifferentWeapons) {
     EXPECT_TRUE(client.incompatible());
     EXPECT_FALSE(client.welcome_received());
     EXPECT_NE(client.last_error().find("weapon"), std::string::npos);
+}
+
+// Weapon deploy time: the server refuses shots until a newly equipped weapon is drawn.
+TEST(ShotSecurity, SwitchedWeaponCannotFireUntilDrawn) {
+    Duel duel{Duel::make({600.0f, 0.0f, 0.0f})};
+    const Vec3 away = duel.a_eye() + Vec3{0.0f, 1000.0f, 0.0f};
+    deliver(duel.game, duel.a, serialize_select_weapon({1, 2})); // knife
+    duel.step();
+    deliver(duel.game, duel.a, serialize_select_weapon({2, 1})); // pistol again
+    duel.step();
+    const uint64_t rejected = duel.A().shots_rejected;
+    EXPECT_FALSE(duel.fire(duel.shot_at(away)));
+    EXPECT_EQ(duel.A().shots_rejected, rejected + 1);
+    const int draw_ticks =
+        static_cast<int>(std::ceil(weapon_def(duel.A().active_weapon_id()).deploy_seconds * 128.0));
+    duel.step(false, draw_ticks);
+    EXPECT_TRUE(duel.fire(duel.shot_at(away)));
+}
+
+TEST(ShotSecurity, QuickSwitchDoesNotSkipTheBoltCycle) {
+    Duel duel{Duel::make({600.0f, 0.0f, 0.0f})};
+    duel.buy_a("awp");
+    const Vec3 away = duel.a_eye() + Vec3{0.0f, 1000.0f, 0.0f};
+    ASSERT_TRUE(duel.fire(duel.shot_at(away)));
+    const double next_fire = duel.a_weapon().next_fire_time;
+    deliver(duel.game, duel.a, serialize_select_weapon({1, 1})); // pistol
+    duel.step();
+    deliver(duel.game, duel.a, serialize_select_weapon({2, 0})); // AWP
+    duel.step();
+    EXPECT_GE(duel.a_weapon().next_fire_time, next_fire);
+    EXPECT_FALSE(duel.fire(duel.shot_at(away)));
 }

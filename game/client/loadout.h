@@ -38,6 +38,7 @@ class LocalLoadout {
         arsenal_[id].reset(states_[index(slot)]);
         if (make_active) {
             active_ = slot;
+            deploy_pending_ = true;
         }
     }
 
@@ -77,6 +78,7 @@ class LocalLoadout {
         if (slot != active_) {
             state().reloading = false;
             active_ = slot;
+            deploy_pending_ = true;
         }
         return true;
     }
@@ -92,8 +94,12 @@ class LocalLoadout {
             const WeaponSlot slot = weapon_def(active).slot;
             if (slots_[index(slot)] != active) {
                 give(active, false);
+                deploy_pending_ = true;
             }
-            active_ = slot;
+            if (active_ != slot) {
+                active_ = slot;
+                deploy_pending_ = true; // predict the server's draw time
+            }
         }
     }
 
@@ -128,7 +134,12 @@ class LocalLoadout {
     [[nodiscard]] const WeaponState& state() const {
         return states_[index(active_)];
     }
+    // Advances every weapon; a weapon equipped since the last tick starts its draw now.
     void tick(double now) {
+        if (deploy_pending_) {
+            deploy_pending_ = false;
+            weapon().deploy(state(), now);
+        }
         for (std::size_t i = 0; i < slots_.size(); ++i) {
             if (is_valid_weapon(slots_[i])) {
                 arsenal_[slots_[i]].tick(states_[i], now);
@@ -157,6 +168,7 @@ class LocalLoadout {
     std::array<WeaponState, 3> states_{};
     uint8_t team_ = 2;
     WeaponSlot active_ = WeaponSlot::secondary;
+    bool deploy_pending_ = false; // equipped since the last tick(); the draw starts there
 };
 
 } // namespace ose::client

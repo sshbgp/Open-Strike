@@ -96,6 +96,13 @@ void send_still_input(GameServer& game, const Endpoint& from, uint32_t tick) {
 
 } // namespace
 
+// Idles the server past the slowest weapon draw (spawn pistol or a just-bought gun).
+static void wait_for_draw(GameServer& game) {
+    for (int i = 0; i < 168; ++i) {
+        game.tick(0.0);
+    }
+}
+
 TEST(GameServer, HandshakeAssignsStablePlayerId) {
     GameServer game{test_config(), test_rules(), CollisionWorld{}};
     const Endpoint endpoint{"127.0.0.1", 5000};
@@ -246,6 +253,7 @@ TEST(GameServer, ServerShotAppliesDamageWithRewind) {
 
     ASSERT_EQ(welcome_from(connect(game, a, 0.0)).player_id, 1u);
     ASSERT_EQ(welcome_from(connect(game, b, 0.0)).player_id, 2u);
+    wait_for_draw(game);
 
     // A stands still; B strafes on +Y. A's shot rewinds to tick 1 when B was at y~0.
     deliver(game, a, serialize_input_command(input_command(1, 1, {0.0f, 0.0f, 0.0f})), 0.0);
@@ -303,6 +311,7 @@ TEST(GameServer, ShotStopsAtAuthoritativeMapWall) {
     BuyRequest buy{1, *find_weapon("rifle")};
     deliver(game, a, serialize_buy_request(buy), 0.0);
     ASSERT_EQ(game.sessions().front().active_slot, WeaponSlot::primary);
+    wait_for_draw(game);
     send_still_input(game, a, 1);
 
     ShotRequest shot;
@@ -332,6 +341,7 @@ TEST(GameServer, ServerAppliesSpreadToAirborneShots) {
     const Endpoint b{"127.0.0.1", 9181};
     (void)connect(game, a, 0.0);
     (void)connect(game, b, 0.0);
+    wait_for_draw(game);
 
     for (uint32_t i = 1; i <= 8; ++i) {
         InputCommand jump = input_command(i, i, {0.0f, 0.0f, 0.0f});
@@ -610,6 +620,7 @@ TEST(GameServer, BuyRifleFireAndReload) {
     EXPECT_EQ(game.sessions().front().active_weapon_id(), rifle);
     EXPECT_EQ(game.match().find_player(1)->money, 5000 - weapon_def(rifle).price);
     EXPECT_EQ(primary_state(game).ammo_in_mag, 30);
+    wait_for_draw(game);
     send_still_input(game, endpoint, 1);
 
     ShotRequest shot;
@@ -676,6 +687,7 @@ TEST(GameServer, BuyRulesSwitchingAndShotgunPellets) {
     deliver(game, attacker, serialize_select_weapon({2, 0}), 0.0);
     game.tick(0.0);
     EXPECT_EQ(a.active_slot, WeaponSlot::primary);
+    wait_for_draw(game);
     send_still_input(game, attacker, 1);
 
     // A point-blank blast lands several pellets; their damage sums on the target.

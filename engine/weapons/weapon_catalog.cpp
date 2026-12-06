@@ -87,6 +87,11 @@ struct Spec {
     def.zoom_fov = s.zoom_fov;
     def.recoil_recovery_per_second = s.category == WeaponCategory::pistol ? 12.0f : 8.0f;
 
+    // Draw time by class (own tuning): light weapons come out faster, the sniper slowest.
+    def.deploy_seconds = s.category == WeaponCategory::melee    ? 0.5f
+                         : s.category == WeaponCategory::pistol ? 0.8f
+                         : s.category == WeaponCategory::sniper ? 1.25f
+                                                                : 1.0f;
     switch (s.category) {
     case WeaponCategory::melee:
         def.slot = WeaponSlot::melee;
@@ -242,6 +247,7 @@ uint32_t weapon_catalog_hash() {
         value(d.magazine);
         value(d.reserve);
         value(d.reload_seconds);
+        value(d.deploy_seconds);
         value(d.range);
         value(d.armor_penetration);
         value(d.hit_multipliers);

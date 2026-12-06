@@ -154,7 +154,7 @@ wrench.exe --compile  assets\maps\my_map.wmap assets\maps\my_map.osmap
 ## Weapon Maker
 
 **Tools > Weapon Maker** edits `.osweapon` files: damage, fire rate, magazine and
-reserve, reload time, accuracy and spread, recoil recovery, penetration, hit-group
+reserve, reload time, deploy (draw) time, accuracy and spread, recoil recovery, penetration, hit-group
 multipliers, pellets and a visual recoil-pattern editor. The game reads weapon data
 from the catalog; Weapon Maker does not hot-reload a running game yet.
 

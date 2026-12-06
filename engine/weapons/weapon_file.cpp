@@ -30,6 +30,7 @@ bool save_weapon(const std::string& path, const WeaponDef& weapon, std::string& 
         root["magazine"] = weapon.magazine;
         root["reserve"] = weapon.reserve;
         root["reload_seconds"] = weapon.reload_seconds;
+        root["deploy_seconds"] = weapon.deploy_seconds;
         root["range"] = weapon.range;
         root["armor_penetration"] = weapon.armor_penetration;
         root["first_shot_spread"] = weapon.first_shot_spread;
@@ -117,6 +118,8 @@ bool load_weapon(const std::string& path, WeaponDef& weapon, std::string& error)
         parsed.magazine = root.value("magazine", parsed.magazine);
         parsed.reserve = root.value("reserve", parsed.reserve);
         parsed.reload_seconds = root.value("reload_seconds", parsed.reload_seconds);
+        parsed.deploy_seconds =
+            std::clamp(root.value("deploy_seconds", parsed.deploy_seconds), 0.0f, 5.0f);
         parsed.range = root.value("range", parsed.range);
         parsed.armor_penetration = root.value("armor_penetration", parsed.armor_penetration);
         parsed.first_shot_spread = root.value("first_shot_spread", parsed.first_shot_spread);

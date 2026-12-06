@@ -1,4 +1,5 @@
 #include "engine/weapons/weapon.h"
+#include "engine/weapons/weapon_catalog.h"
 
 #include <gtest/gtest.h>
 
@@ -207,4 +208,49 @@ TEST(Weapon, RotateDirectionYawAndPitch) {
     EXPECT_NEAR(pitched.x, 0.0f, 1.0e-4f);
     EXPECT_NEAR(pitched.y, 0.0f, 1.0e-4f);
     EXPECT_NEAR(pitched.z, 1.0f, 1.0e-4f);
+}
+
+TEST(Weapon, DeployBlocksFiringUntilDrawn) {
+    WeaponDef def = clean_rifle();
+    def.deploy_seconds = 1.0f;
+    Weapon weapon{def};
+    WeaponState state;
+    weapon.reset(state);
+    const FireContext ctx = aim_forward();
+    ShotEvent event;
+
+    weapon.deploy(state, 5.0);
+    weapon.tick(state, 5.5);
+    EXPECT_FALSE(weapon.try_fire(state, 5.5, ctx, event));
+    EXPECT_EQ(state.ammo_in_mag, 30) << "a blocked shot costs nothing";
+    weapon.tick(state, 6.0);
+    EXPECT_TRUE(weapon.try_fire(state, 6.0, ctx, event));
+}
+
+TEST(Weapon, DeployCancelsReloadAndNeverShortensAWait) {
+    WeaponDef def = clean_rifle();
+    def.deploy_seconds = 0.5f;
+    def.rpm = 30.0f; // 2 s between shots, like a slow bolt
+    Weapon weapon{def};
+    WeaponState state;
+    weapon.reset(state);
+    const FireContext ctx = aim_forward();
+    ShotEvent event;
+
+    weapon.tick(state, 0.0);
+    ASSERT_TRUE(weapon.try_fire(state, 0.0, ctx, event)); // next shot at 2.0
+    weapon.deploy(state, 0.1);                            // quick switch away and back
+    EXPECT_DOUBLE_EQ(state.next_fire_time, 2.0) << "switching cannot skip the bolt cycle";
+
+    ASSERT_TRUE(weapon.start_reload(state, 3.0));
+    weapon.deploy(state, 3.1);
+    EXPECT_FALSE(state.reloading);
+    EXPECT_DOUBLE_EQ(state.next_fire_time, 3.6);
+}
+
+TEST(Weapon, CatalogDrawTimesByClass) {
+    EXPECT_FLOAT_EQ(weapon_def(*find_weapon("m9_bayonet")).deploy_seconds, 0.5f);
+    EXPECT_FLOAT_EQ(weapon_def(*find_weapon("glock17")).deploy_seconds, 0.8f);
+    EXPECT_FLOAT_EQ(weapon_def(*find_weapon("rifle")).deploy_seconds, 1.0f);
+    EXPECT_FLOAT_EQ(weapon_def(*find_weapon("awp")).deploy_seconds, 1.25f);
 }

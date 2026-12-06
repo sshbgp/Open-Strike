@@ -62,6 +62,9 @@ class Weapon {
     void tick(WeaponState& state, double now_seconds);
 
     [[nodiscard]] bool start_reload(WeaponState& state, double now_seconds);
+    // The weapon was just equipped: no firing before now + deploy_seconds, and any reload on it is
+    // cancelled. Never shortens a pending wait (switching away and back keeps a bolt cycle).
+    void deploy(WeaponState& state, double now_seconds) const;
 
     // Attempts a shot. Returns false when on cooldown, reloading or empty.
     // A successful shot fills `event`; hit resolution is a separate step.
