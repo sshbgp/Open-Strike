@@ -16,6 +16,7 @@ from PIL import Image, ImageFilter
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 MIRROR = r"C:\Users\siR\OpenStrikeBuild"
+BLENDER = "/mnt/c/Users/siR/OpenStrikeBuild/blender/blender-5.3.0-windows-x64/blender.exe"
 
 
 def main():
@@ -45,8 +46,12 @@ for o in bpy.data.objects:
 sc.render.filepath = r'{render}'; bpy.ops.render.render(write_still=True)
 result = {{'ok': 1}}
 """
-    subprocess.run([sys.executable, os.path.join(ROOT, "tools", "blender", "blender_bridge.py"), "-c", code],
-                   check=True, capture_output=True)
+    if os.environ.get("OS_HEADLESS"):  # background Blender: no live session needed, runs in parallel
+        subprocess.run([BLENDER, "-b", "--python-expr", code.replace("result = {'ok': 1}", "")],
+                       check=True, capture_output=True, stdin=subprocess.DEVNULL)
+    else:
+        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "blender", "blender_bridge.py"), "-c", code],
+                       check=True, capture_output=True)
     mask = Image.open("/mnt/c/Users/siR/OpenStrikeBuild/review/" + f"overlay_{wid}.png").split()[-1]
     edge = mask.point(lambda a: 255 if a > 128 else 0).filter(ImageFilter.FIND_EDGES).filter(ImageFilter.MaxFilter(3))
     out = photo.copy()

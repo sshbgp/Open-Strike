@@ -31,6 +31,7 @@ set(OS_TEST_SOURCES
     networking/grenade_server_tests.cpp
     networking/server_cfg_tests.cpp
     game/impact_tests.cpp
+    game/camera_feel_tests.cpp
     game/match_tests.cpp
     ui/hud_layout_tests.cpp
     editor/wrench_document_tests.cpp

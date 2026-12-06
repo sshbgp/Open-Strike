@@ -22,6 +22,7 @@
 #include "game/client/effects.h"
 #include "game/client/game_audio.h"
 #include "game/client/grenades.h"
+#include "game/client/camera_feel.h"
 #include "game/client/loadout.h"
 #include "game/client/main_menu.h"
 #include "game/client/meshes.h"
@@ -534,6 +535,7 @@ int main(int argc, char** argv) {
     double viewmodel_fire_seen = -10.0;    // last shot already sent to the viewmodel animator
     bool viewmodel_was_reloading = false;
     std::string viewmodel_pending_play; // set by the viewmodel_play console command
+    CameraShake camera_shake;           // explosions
     float viewmodel_sway_x = 0.0f;      // lags behind mouse look
     float viewmodel_sway_y = 0.0f;
     maps::ViewmodelAnimator viewmodel_animator;
@@ -1435,6 +1437,9 @@ int main(int argc, char** argv) {
     console.register_cvar("fov", "90",
                           "World FOV: horizontal degrees on 4:3, wider screens see more (cheat)",
                           CvarFlags::cheat, {}, CvarRange{true, 60.0f, true, 120.0f});
+    console.register_cvar("view_recoil_tracking", "0.45",
+                          "How much of the recoil the view follows (rest lands above the crosshair)",
+                          CvarFlags::cheat, {}, CvarRange{true, 0.0f, true, 1.0f});
     console.register_cvar("zoom_sensitivity_ratio", "1.0",
                           "Scoped mouse sensitivity multiplier (CS2 default 1.0)",
                           CvarFlags::archive, {}, CvarRange{true, 0.001f, true, 10.0f});
@@ -3202,6 +3207,22 @@ int main(int argc, char** argv) {
             }
             if (shot_fired) {
                 viewmodel_last_fire = now;
+                if (!weapon.def().melee && console.get_bool("r_drawviewmodel", true)) {
+                    // Spent case flies out to the right of the gun (render only).
+                    const float y = yaw_degrees * (kPi / 180.0f);
+                    const float p = pitch_degrees * (kPi / 180.0f);
+                    const Vec3 fwd{std::cos(p) * std::cos(y), std::cos(p) * std::sin(y), std::sin(p)};
+                    const Vec3 right{std::sin(y), -std::cos(y), 0.0f};
+                    const float jitter = static_cast<float>(weapon_state.shots_fired % 7) / 7.0f - 0.5f;
+                    const ShellLaunch launch = shell_casing(fire.origin, fwd, right, jitter);
+                    Particle shell;
+                    shell.position = launch.position;
+                    shell.velocity = launch.velocity;
+                    shell.color = {0.85f, 0.62f, 0.25f}; // brass
+                    shell.life = shell.max_life = 0.7f;
+                    shell.size = 0.22f;
+                    particles.push_back(shell);
+                }
                 game_audio.shot(weapon.def(), fire.origin, true);
                 // Draw effects along the spread/recoil-adjusted direction, not the raw view ray.
                 fire.direction = shot.direction;
@@ -3258,6 +3279,19 @@ int main(int argc, char** argv) {
         camera.position = state.position + Vec3{0.0f, 0.0f, movement.eye_height(state)};
         camera.yaw_degrees = yaw_degrees;
         camera.pitch_degrees = pitch_degrees;
+        {
+            // Render-only feel: aim punch, shot kick and explosion shake. Aim stays yaw/pitch.
+            const WeaponState& feel_state = loadout.state();
+            const ViewOffset punch = aim_punch(feel_state.recoil_yaw, feel_state.recoil_pitch,
+                                               console.get_float("view_recoil_tracking", 0.45f));
+            camera_shake.update(static_cast<float>(frame_time));
+            const ViewOffset shake = camera_shake.offset();
+            camera.yaw_degrees += punch.yaw_degrees + shake.yaw_degrees;
+            camera.pitch_degrees +=
+                punch.pitch_degrees + shake.pitch_degrees +
+                shot_kick_degrees(loadout.weapon().def().category,
+                                  static_cast<float>(now - viewmodel_last_fire));
+        }
         camera.fov_degrees =
             source_vertical_fov(std::clamp(console.get_float("fov", 90.0f), 60.0f, 120.0f));
         if (scoped) {
@@ -3585,6 +3619,7 @@ int main(int argc, char** argv) {
             const Vec3 centre = blast.position + Vec3{0.0f, 0.0f, 8.0f};
             pending_noises.push_back(blast.position); // bots turn towards the bang
             if (blast.type == GrenadeType::he) {
+                camera_shake.add(explosion_shake_degrees(length(camera.position - centre)), 0.7f);
                 for (std::size_t i = 0; i < bot_manager.bots().size(); ++i) {
                     const bots::Bot& bot = bot_manager.bots()[i];
                     const Vec3 chest = bot.move.position + Vec3{0.0f, 0.0f, 40.0f};

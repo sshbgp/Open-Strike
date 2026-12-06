@@ -3,6 +3,12 @@
 Every roster weapon is built to the same standard as the AK-47
 (`assets/source/weapons/ak47.json`). A weapon is done only when every gate below passes.
 
+## Fast path (one command)
+`tools/dev/weapon_pipeline.sh <id>` does steps 3 and 4 headless: traces the .blend, exports the
+glbs while the outline check renders in parallel, copies only changed files back, runs `ai-test`.
+No live Blender needed; about 25 s for the AK (was several minutes of manual steps).
+Edit the JSON, rerun, read `/tmp/claude-1000/overlay_<id>/overlay_*.png`.
+
 ## 1. Reference
 - Find a clean **studio side photo of the real gun**: plain background, both sides if possible, no perspective.
   Museum collections are best; the AK used the Swedish Army Museum photo on Wikimedia Commons.
@@ -47,3 +53,13 @@ Every roster weapon is built to the same standard as the AK-47
 ## Budgets
 - World model: about 17k triangles (AK: 16.9k).
 - Viewmodel: about 25k with the arms.
+
+## Camera feel (all weapons, `game/client/camera_feel.h`)
+Render-only; the aim still comes from the player's own yaw and pitch plus the weapon's recoil.
+- **Aim punch:** the view follows `view_recoil_tracking` (default 0.45) of the spray recoil, so the
+  player sees the climb they must pull against.
+- **Shot kick:** a short upward snap on each shot, scaled by weapon class
+  (sniper > shotgun > heavy > rifle > pistol).
+- **Shell casings:** a brass case flies out to the right on every shot (render only).
+- **Explosion shake:** HE blasts shake the view, fading with distance (none past 600 units) and over 0.7 s.
+  A weaker bang never overrides a stronger one that is still running.
