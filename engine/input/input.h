@@ -33,7 +33,8 @@ enum class InputAction : int {
     slot_grenade,
     inspect,
     zoom,
-    drop, // G: drop the held weapon
+    drop,         // G: drop the held weapon
+    quick_switch, // Q: CS `lastinv`, back to the previous weapon
     count,
 };
 
@@ -73,6 +74,7 @@ struct InputFrame {
     ButtonState inspect;        // F (look at weapon)
     ButtonState zoom;           // right mouse (scope)
     ButtonState drop;           // G (drop weapon)
+    ButtonState quick_switch;   // Q (lastinv)
     ButtonState scoreboard;     // Tab
     ButtonState console;        // ~ / grave
 

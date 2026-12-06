@@ -1274,7 +1274,6 @@ int main(int argc, char** argv) {
     console.set_config_path(config_path.string());
     console.register_default_commands();
     console.print("Open-Strike console. Type help, cvarlist or find <text>.", ConsoleColor::info);
-    console.print("Development mode: sv_cheats defaults to 1.", ConsoleColor::info);
 
     console.register_cvar(
         "sensitivity", std::format("{:.2f}", mouse_sensitivity), "CS2 sensitivity multiplier",
@@ -1307,9 +1306,13 @@ int main(int argc, char** argv) {
     console.register_cvar("m_rawinput", "1", "Raw relative mouse input (always on)");
     console.register_cvar("m_customaccel", "0", "Mouse acceleration (always off)");
 
+    // CS2 locks the world FOV at 90 for players; changing it is a cheat (fov_cs_debug there).
     console.register_cvar("fov", "90",
-                          "World FOV: horizontal degrees on 4:3, wider screens see more",
-                          CvarFlags::archive);
+                          "World FOV: horizontal degrees on 4:3, wider screens see more (cheat)",
+                          CvarFlags::cheat, {}, CvarRange{true, 60.0f, true, 120.0f});
+    console.register_cvar("zoom_sensitivity_ratio", "1.0",
+                          "Scoped mouse sensitivity multiplier (CS2 default 1.0)",
+                          CvarFlags::archive, {}, CvarRange{true, 0.001f, true, 10.0f});
     // CS2 defaults and player ranges (no sv_cheats needed): fov 54-68, x -2.5..2.5, y/z -2..2.
     console.register_cvar("viewmodel_fov", "68", "Viewmodel FOV (54-68, same 4:3 rule as fov)",
                           CvarFlags::archive, {}, CvarRange{true, 54.0f, true, 68.0f});
@@ -1412,17 +1415,21 @@ int main(int argc, char** argv) {
     double next_bomb_beep = 0.0;
     console.register_cvar("voice_modenable", "1", "Voice chat enabled", CvarFlags::archive);
     console.register_cvar("net_graph", "0", "Network graph (stored setting)", CvarFlags::archive);
-    console.register_cvar("cl_crosshairsize", "5", "Legacy CS:GO crosshair size",
-                          CvarFlags::hidden);
-    console.register_cvar("cl_crosshaircolor", "1", "Legacy CS:GO crosshair colour",
-                          CvarFlags::hidden);
-    console.register_cvar("cl_crosshairgap", "0", "Legacy CS:GO crosshair gap", CvarFlags::hidden);
-    console.register_cvar("cl_crosshairthickness", "0.5", "Legacy CS:GO crosshair thickness",
-                          CvarFlags::hidden);
-    console.register_cvar("cl_crosshair_length", "5", "CS2 crosshair length", CvarFlags::archive);
-    console.register_cvar("cl_crosshair_gap", "0", "CS2 crosshair gap", CvarFlags::archive);
-    console.register_cvar("cl_crosshair_thickness", "0.5", "CS2 crosshair thickness",
+    // CS2 names are the real settings. The underscored names are old Open-Strike spellings kept
+    // hidden so existing configs still load; they are moved to the CS2 names after loading.
+    console.register_cvar("cl_crosshairsize", "5", "Crosshair line length", CvarFlags::archive);
+    console.register_cvar("cl_crosshaircolor", "1", "Crosshair colour preset", CvarFlags::archive);
+    console.register_cvar("cl_crosshairgap", "0", "Crosshair gap", CvarFlags::archive);
+    console.register_cvar("cl_crosshairthickness", "0.5", "Crosshair thickness",
                           CvarFlags::archive);
+    console.register_cvar("cl_crosshair_length", "5", "Old name of cl_crosshairsize",
+                          CvarFlags::hidden);
+    console.register_cvar("cl_crosshair_gap", "0", "Old name of cl_crosshairgap",
+                          CvarFlags::hidden);
+    console.register_cvar("cl_crosshair_thickness", "0.5", "Old name of cl_crosshairthickness",
+                          CvarFlags::hidden);
+    console.register_cvar("cl_crosshaircolor_a", "200", "Old name of cl_crosshairalpha",
+                          CvarFlags::hidden);
     console.register_cvar("hud_scaling", "1.0", "HUD scale", CvarFlags::archive, {},
                           CvarRange{true, 0.5f, true, 1.5f});
     console.register_cvar("r_drawtracers_firstperson", "1", "Draw first-person tracers",
@@ -1446,7 +1453,8 @@ int main(int argc, char** argv) {
     console.register_cvar("cl_crosshaircolor_r", "80", "Crosshair red", CvarFlags::archive);
     console.register_cvar("cl_crosshaircolor_g", "255", "Crosshair green", CvarFlags::archive);
     console.register_cvar("cl_crosshaircolor_b", "120", "Crosshair blue", CvarFlags::archive);
-    console.register_cvar("cl_crosshaircolor_a", "230", "Crosshair alpha", CvarFlags::archive);
+    console.register_cvar("cl_crosshairalpha", "200", "Crosshair alpha (0-255)", CvarFlags::archive,
+                          {}, CvarRange{true, 0.0f, true, 255.0f});
     console.register_cvar("cl_crosshairoutline_r", "0", "Crosshair outline red",
                           CvarFlags::archive);
     console.register_cvar("cl_crosshairoutline_g", "0", "Crosshair outline green",
@@ -2086,6 +2094,15 @@ int main(int argc, char** argv) {
     console.register_command(
         "slot2", "Secondary weapon",
         [&](Console&, const std::vector<std::string>&) { select_slot(WeaponSlot::secondary); });
+    console.register_command("lastinv", "Switch to the previously held weapon (quick switch)",
+                             [&](Console&, const std::vector<std::string>&) {
+                                 WeaponSlot slot = loadout.active_slot();
+                                 // Holding a grenade: back to the gun in hand, as in CS.
+                                 if (grenades.equipped || loadout.last_slot(slot)) {
+                                     grenades.equipped = false;
+                                     select_slot(slot);
+                                 }
+                             });
     console.register_command(
         "throw", "Throw a grenade: throw <he|flash|smoke>",
         [&](Console& c, const std::vector<std::string>& args) {
@@ -2241,6 +2258,9 @@ int main(int argc, char** argv) {
         !config_error.empty()) {
         log::warn("Config load failed: {}", config_error);
     }
+    // Configs saved before sv_cheats stopped being archived carry `sv_cheats 1`; like CS, the
+    // saved config never turns cheats on. autoexec.cfg (written by the player) still may.
+    (void)console.set_cvar("sv_cheats", "0", true);
     std::string autoexec_error;
     if (!console.exec_file(autoexec_path.string(), autoexec_error, true) &&
         !autoexec_error.empty()) {
@@ -2255,9 +2275,10 @@ int main(int argc, char** argv) {
             }
         }
     };
-    migrate_crosshair("cl_crosshairsize", "cl_crosshair_length", "5");
-    migrate_crosshair("cl_crosshairgap", "cl_crosshair_gap", "0");
-    migrate_crosshair("cl_crosshairthickness", "cl_crosshair_thickness", "0.5");
+    migrate_crosshair("cl_crosshair_length", "cl_crosshairsize", "5");
+    migrate_crosshair("cl_crosshair_gap", "cl_crosshairgap", "0");
+    migrate_crosshair("cl_crosshair_thickness", "cl_crosshairthickness", "0.5");
+    migrate_crosshair("cl_crosshaircolor_a", "cl_crosshairalpha", "200");
     for (const std::string& command : startup_commands) {
         console.print("] " + command, ConsoleColor::command);
         (void)console.execute(command);
@@ -2439,8 +2460,10 @@ int main(int argc, char** argv) {
         if (!scoped) {
             scope_start_tick = kNoScopeTick;
         }
-        const float zoom_scale = scoped_sensitivity_scale(
-            scoped, zoom_fov, std::clamp(console.get_float("fov", 90.0f), 60.0f, 120.0f));
+        const float zoom_scale =
+            scoped_sensitivity_scale(scoped, zoom_fov,
+                                     std::clamp(console.get_float("fov", 90.0f), 60.0f, 120.0f)) *
+            (scoped ? console.get_float("zoom_sensitivity_ratio", 1.0f) : 1.0f);
         const float yaw_start = yaw_degrees;
         const LookDelta look =
             look_delta_from_mouse(frame.mouse_dx * zoom_scale, frame.mouse_dy * zoom_scale,
@@ -2789,6 +2812,9 @@ int main(int argc, char** argv) {
             if (frame.slot_melee.pressed) {
                 (void)network->send_select_weapon(2);
             }
+            if (frame.quick_switch.pressed) {
+                (void)console.execute("lastinv");
+            }
             loadout.sync_from_server(network->active_weapon(), network->primary_weapon(),
                                      network->secondary_weapon());
             const float health_now = network->health();
@@ -2817,6 +2843,9 @@ int main(int argc, char** argv) {
             if (frame.slot_melee.pressed) {
                 grenades.equipped = false;
                 (void)loadout.select(WeaponSlot::melee);
+            }
+            if (frame.quick_switch.pressed) {
+                (void)console.execute("lastinv");
             }
             if (frame.slot_grenade.pressed && session_has_combat()) {
                 grenades.press_slot();
@@ -2892,6 +2921,7 @@ int main(int argc, char** argv) {
             // and its damage result wins; see docs/implementation/STAGE_1_SHOT_SECURITY.md.
             fire.rng_seed =
                 static_cast<uint64_t>(now * 1000.0) ^ (sim_tick * 0x9E3779B97F4A7C15ULL);
+            fire.trigger_pressed = frame.fire.pressed;
 
             bool shot_fired = false;
             ShotEvent shot;
@@ -3812,9 +3842,9 @@ int main(int argc, char** argv) {
             hud.hud_scale = console.get_float("hud_scaling", 1.0f);
             hud.scoped = scoped;
             hud.crosshair.style = console.get_int("cl_crosshairstyle", 2);
-            hud.crosshair.size = console.get_float("cl_crosshair_length", 5.0f);
-            hud.crosshair.gap = console.get_float("cl_crosshair_gap", 0.0f);
-            hud.crosshair.thickness = console.get_float("cl_crosshair_thickness", 0.5f);
+            hud.crosshair.size = console.get_float("cl_crosshairsize", 5.0f);
+            hud.crosshair.gap = console.get_float("cl_crosshairgap", 0.0f);
+            hud.crosshair.thickness = console.get_float("cl_crosshairthickness", 0.5f);
             hud.crosshair.t_style = console.get_bool("cl_crosshair_t");
             hud.crosshair.dot = console.get_bool("cl_crosshairdot");
             hud.crosshair.outline = console.get_bool("cl_crosshair_drawoutline", true);
@@ -3824,8 +3854,8 @@ int main(int argc, char** argv) {
                 std::clamp(console.get_int("cl_crosshaircolor_g", 255), 0, 255));
             hud.crosshair.blue = static_cast<uint8_t>(
                 std::clamp(console.get_int("cl_crosshaircolor_b", 120), 0, 255));
-            hud.crosshair.alpha = static_cast<uint8_t>(
-                std::clamp(console.get_int("cl_crosshaircolor_a", 230), 0, 255));
+            hud.crosshair.alpha =
+                static_cast<uint8_t>(std::clamp(console.get_int("cl_crosshairalpha", 200), 0, 255));
             hud.crosshair.outline_red = static_cast<uint8_t>(
                 std::clamp(console.get_int("cl_crosshairoutline_r", 0), 0, 255));
             hud.crosshair.outline_green = static_cast<uint8_t>(

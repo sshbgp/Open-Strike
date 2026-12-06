@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""CS2 parity audit for console variables.
+
+Reads every register_cvar / add_cvar call in the game and server sources and checks the ones
+listed in REFERENCE against CS2: the name must exist, the default must match and, when given,
+the range (CvarRange) must match. Exits 1 on any mismatch so CI catches a drifted setting.
+
+Values come from community references (cited per entry); only values two sources agree on, or
+that a sourced CS2 config shows, are listed. Run: python3 tools/dev/cs2_cvar_audit.py
+"""
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+# name: (default, min, max, source). min/max None = no range check.
+REFERENCE = {
+    # Viewmodel (totalcsgo.com / csdb.gg command pages; Classic preset = CS2 default).
+    "viewmodel_fov": ("68", 54, 68, "totalcsgo viewmodel_fov"),
+    "viewmodel_offset_x": ("2.5", -2.5, 2.5, "totalcsgo viewmodel_offset_x"),
+    "viewmodel_offset_y": ("0", -2, 2, "skin.club viewmodel guide"),
+    "viewmodel_offset_z": ("-1.5", -2, 2, "totalcsgo viewmodel_offset_z"),
+    "cl_prefer_lefthanded": ("0", None, None, "CS2 is right-handed by default"),
+    "cl_righthand": ("1", None, None, "CS:GO name, right-handed by default"),
+    # Mouse.
+    "zoom_sensitivity_ratio": ("1.0", None, None, "csdb.gg zoom_sensitivity_ratio"),
+    "m_yaw": ("0.022", None, None, "Source default"),
+    "m_pitch": ("0.022", None, None, "Source default"),
+    # World FOV is fixed at 90 for players in CS2.
+    "fov": ("90", None, None, "CS2 locks fov at 90 (fov_cs_debug needs sv_cheats)"),
+    "sv_cheats": ("0", None, None, "Source default"),
+    # Crosshair (CS2 names).
+    "cl_crosshairsize": ("5", None, None, "totalcsgo cl_crosshairsize"),
+    "cl_crosshairalpha": ("200", 0, 255, "csdb.gg cl_crosshairalpha"),
+    # Movement (CS2 server defaults, see docs/movement.md).
+    "sv_gravity": ("800", None, None, "CS2 default"),
+    "sv_maxspeed": ("320", None, None, "CS2 default"),
+    "sv_accelerate": ("5.5", None, None, "CS2 default"),
+    "sv_airaccelerate": ("12", None, None, "CS2 default"),
+    "sv_friction": ("5.2", None, None, "CS2 default"),
+    "sv_autobunnyhopping": ("0", None, None, "CS2 competitive"),
+    "sv_enablebunnyhopping": ("0", None, None, "CS2 competitive"),
+    # Competitive rules (gamemode_competitive.cfg values, emeraldhost / steamanalyst guides).
+    "mp_freezetime": ("15", None, None, "gamemode_competitive"),
+    "mp_roundtime": ("1.92", None, None, "gamemode_competitive"),
+    "mp_buytime": ("20", None, None, "gamemode_competitive"),
+    "mp_maxrounds": ("24", None, None, "gamemode_competitive (MR12)"),
+    "mp_startmoney": ("800", None, None, "gamemode_competitive"),
+    "mp_c4timer": ("40", None, None, "gamemode_competitive"),
+    "mp_maxmoney": ("16000", None, None, "gamemode_competitive"),
+    "mp_overtime_maxrounds": ("6", None, None, "csdb.gg mp_overtime_maxrounds"),
+    "mp_overtime_startmoney": ("10000", None, None, "csdb.gg mp_overtime_startmoney"),
+}
+
+# Names CS2 does not have, allowed only as hidden aliases of the CS2 name.
+OLD_NAMES = {
+    "cl_crosshair_length": "cl_crosshairsize",
+    "cl_crosshair_gap": "cl_crosshairgap",
+    "cl_crosshair_thickness": "cl_crosshairthickness",
+    "cl_crosshaircolor_a": "cl_crosshairalpha",
+}
+
+CALL = re.compile(
+    r'(?:register_cvar|add_cvar)\(\s*"(?P<name>[A-Za-z0-9_+]+)"\s*,\s*'
+    r'(?:"(?P<default>[^"]*)"|(?P<expr>[^,]+))(?P<rest>.*?)\);',
+    re.S,
+)
+RANGE = re.compile(r"CvarRange\{true,\s*(-?[\d.]+)f?,\s*true,\s*(-?[\d.]+)f?\}")
+
+
+def same_number(a, b):
+    try:
+        return abs(float(a) - float(b)) < 1e-6
+    except ValueError:
+        return a == b
+
+
+def registrations():
+    found = {}
+    for path in [p for d in ("game", "server", "engine") for p in (ROOT / d).rglob("*.cpp")]:
+        text = path.read_text(encoding="utf-8")
+        for m in CALL.finditer(text):
+            line = text.count("\n", 0, m.start()) + 1
+            found.setdefault(m.group("name"), []).append(
+                (m.group("default"), m.group("rest"), f"{path.relative_to(ROOT)}:{line}")
+            )
+    return found
+
+
+def main():
+    found = registrations()
+    problems = []
+    for name, (default, lo, hi, source) in REFERENCE.items():
+        if name not in found:
+            problems.append(f"{name}: missing (CS2 has it; {source})")
+            continue
+        for value, rest, where in found[name]:
+            if value is None:
+                # Computed default (settings / MatchConfig): checked through the shipped cfg or a
+                # unit test, not here. Listed so it is never silently assumed correct.
+                print(f"not checked (computed default): {where} {name}")
+                continue
+            if not same_number(value, default):
+                problems.append(f"{where} {name}: default {value}, CS2 {default} ({source})")
+            if lo is not None:
+                r = RANGE.search(rest)
+                if not r or not same_number(r.group(1), lo) or not same_number(r.group(2), hi):
+                    got = f"{r.group(1)}..{r.group(2)}" if r else "none"
+                    problems.append(f"{where} {name}: range {got}, CS2 {lo}..{hi} ({source})")
+    # The server's match rules come from the shipped competitive cfg: check it the same way.
+    cfg = ROOT / "cfg/gamemode_competitive.cfg"
+    for number, line in enumerate(cfg.read_text(encoding="utf-8").splitlines(), 1):
+        parts = line.split("//")[0].split()
+        if len(parts) >= 2 and parts[0] in REFERENCE:
+            want = REFERENCE[parts[0]][0]
+            if not same_number(parts[1].strip('"'), want):
+                problems.append(f"cfg/gamemode_competitive.cfg:{number} {parts[0]}: "
+                                f"{parts[1]}, CS2 {want}")
+    for old, new in OLD_NAMES.items():
+        for _, rest, where in found.get(old, []):
+            if "CvarFlags::hidden" not in rest:
+                problems.append(f"{where} {old}: not a CS2 name; keep it hidden, use {new}")
+    for problem in problems:
+        print("CS2 MISMATCH", problem)
+    print(f"cs2_cvar_audit: {len(REFERENCE)} reference cvars, {len(problems)} mismatches")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

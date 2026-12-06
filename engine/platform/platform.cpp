@@ -53,6 +53,7 @@ void apply_default_bindings(std::array<int, SDL_SCANCODE_COUNT>& bindings) {
     bind(SDL_SCANCODE_4, InputAction::slot_grenade);
     bind(SDL_SCANCODE_F, InputAction::inspect);
     bind(SDL_SCANCODE_G, InputAction::drop);
+    bind(SDL_SCANCODE_Q, InputAction::quick_switch);
     bind(SDL_SCANCODE_TAB, InputAction::scoreboard);
     bind(SDL_SCANCODE_GRAVE, InputAction::console);
 }
@@ -293,6 +294,7 @@ bool Platform::poll(InputFrame& frame) {
     frame.inspect = impl_->button(static_cast<int>(InputAction::inspect));
     frame.zoom = impl_->button(static_cast<int>(InputAction::zoom));
     frame.drop = impl_->button(static_cast<int>(InputAction::drop));
+    frame.quick_switch = impl_->button(static_cast<int>(InputAction::quick_switch));
     frame.scoreboard = impl_->button(static_cast<int>(InputAction::scoreboard));
     frame.console = impl_->button(static_cast<int>(InputAction::console));
     frame.quit = impl_->quit;

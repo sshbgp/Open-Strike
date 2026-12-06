@@ -101,6 +101,7 @@ bool load_weapon(const std::string& path, WeaponDef& weapon, std::string& error)
         if (category >= 0 && category < static_cast<int>(WeaponCategory::count)) {
             parsed.category = static_cast<WeaponCategory>(category);
         }
+        parsed.automatic = parsed.category != WeaponCategory::pistol; // fire mode follows class
         const int slot = root.value("slot", static_cast<int>(parsed.slot));
         if (slot >= 0 && slot < static_cast<int>(WeaponSlot::count)) {
             parsed.slot = static_cast<WeaponSlot>(slot);

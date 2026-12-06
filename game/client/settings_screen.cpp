@@ -509,7 +509,7 @@ void draw_settings_screen(SettingsContext& ctx) {
             IM_COL32(std::clamp(console.get_int("cl_crosshaircolor_r", 80), 0, 255),
                      std::clamp(console.get_int("cl_crosshaircolor_g", 255), 0, 255),
                      std::clamp(console.get_int("cl_crosshaircolor_b", 120), 0, 255),
-                     std::clamp(console.get_int("cl_crosshaircolor_a", 230), 0, 255));
+                     std::clamp(console.get_int("cl_crosshairalpha", 200), 0, 255));
         const ImU32 crosshair_outline_color =
             IM_COL32(std::clamp(console.get_int("cl_crosshairoutline_r", 0), 0, 255),
                      std::clamp(console.get_int("cl_crosshairoutline_g", 0), 0, 255),
@@ -532,9 +532,9 @@ void draw_settings_screen(SettingsContext& ctx) {
             draw->AddLine({preview_center.x, preview_min.y}, {preview_center.x, preview_max.y},
                           IM_COL32(255, 255, 255, 12), 1.0f);
             draw_crosshair_preview(draw, preview_center, 4.0f, crosshair_style,
-                                   console.get_float("cl_crosshair_length", 5.0f),
-                                   console.get_float("cl_crosshair_gap", 0.0f),
-                                   console.get_float("cl_crosshair_thickness", 0.5f),
+                                   console.get_float("cl_crosshairsize", 5.0f),
+                                   console.get_float("cl_crosshairgap", 0.0f),
+                                   console.get_float("cl_crosshairthickness", 0.5f),
                                    console.get_bool("cl_crosshair_t"),
                                    console.get_bool("cl_crosshairdot"),
                                    console.get_bool("cl_crosshair_drawoutline", true),
@@ -559,12 +559,12 @@ void draw_settings_screen(SettingsContext& ctx) {
                                            std::to_string(style_values[style_index]));
                 }
             });
-            float_row("Length", "Crosshair line length.", "cl_crosshair_length",
-                      console.get_float("cl_crosshair_length", 5.0f), 0.0f, 20.0f, 1, 0);
-            float_row("Gap", "Space between lines.", "cl_crosshair_gap",
-                      console.get_float("cl_crosshair_gap", 0.0f), -10.0f, 20.0f, 1, 0);
-            float_row("Thickness", "Crosshair line thickness.", "cl_crosshair_thickness",
-                      console.get_float("cl_crosshair_thickness", 0.5f), 0.0f, 8.0f, 1, 0);
+            float_row("Length", "Crosshair line length.", "cl_crosshairsize",
+                      console.get_float("cl_crosshairsize", 5.0f), 0.0f, 20.0f, 1, 0);
+            float_row("Gap", "Space between lines.", "cl_crosshairgap",
+                      console.get_float("cl_crosshairgap", 0.0f), -10.0f, 20.0f, 1, 0);
+            float_row("Thickness", "Crosshair line thickness.", "cl_crosshairthickness",
+                      console.get_float("cl_crosshairthickness", 0.5f), 0.0f, 8.0f, 1, 0);
             bool_row("T-Style", "Hide the top crosshair line.", "cl_crosshair_t");
             bool_row("Center Dot", "Draw a centre dot.", "cl_crosshairdot");
             bool_row("Outline", "Draw a dark outline.", "cl_crosshair_drawoutline");
@@ -573,7 +573,7 @@ void draw_settings_screen(SettingsContext& ctx) {
                     static_cast<float>(console.get_int("cl_crosshaircolor_r", 80)) / 255.0f,
                     static_cast<float>(console.get_int("cl_crosshaircolor_g", 255)) / 255.0f,
                     static_cast<float>(console.get_int("cl_crosshaircolor_b", 120)) / 255.0f,
-                    static_cast<float>(console.get_int("cl_crosshaircolor_a", 230)) / 255.0f};
+                    static_cast<float>(console.get_int("cl_crosshairalpha", 200)) / 255.0f};
                 ImGui::SetNextItemWidth(-1.0f);
                 if (ImGui::ColorEdit4("##crosshair_colour", color, ImGuiColorEditFlags_NoInputs)) {
                     (void)console.set_cvar("cl_crosshaircolor_r",
@@ -582,7 +582,7 @@ void draw_settings_screen(SettingsContext& ctx) {
                                            std::to_string(static_cast<int>(color[1] * 255.0f)));
                     (void)console.set_cvar("cl_crosshaircolor_b",
                                            std::to_string(static_cast<int>(color[2] * 255.0f)));
-                    (void)console.set_cvar("cl_crosshaircolor_a",
+                    (void)console.set_cvar("cl_crosshairalpha",
                                            std::to_string(static_cast<int>(color[3] * 255.0f)));
                 }
             });
@@ -719,16 +719,16 @@ void draw_settings_screen(SettingsContext& ctx) {
             set_default("voice_modenable", "1");
         } else if (settings_category == 3) {
             set_default("cl_crosshairstyle", "4");
-            set_default("cl_crosshair_length", "5");
-            set_default("cl_crosshair_gap", "0");
-            set_default("cl_crosshair_thickness", "0.5");
+            set_default("cl_crosshairsize", "5");
+            set_default("cl_crosshairgap", "0");
+            set_default("cl_crosshairthickness", "0.5");
             set_default("cl_crosshair_t", "0");
             set_default("cl_crosshairdot", "0");
             set_default("cl_crosshair_drawoutline", "1");
             set_default("cl_crosshaircolor_r", "80");
             set_default("cl_crosshaircolor_g", "255");
             set_default("cl_crosshaircolor_b", "120");
-            set_default("cl_crosshaircolor_a", "230");
+            set_default("cl_crosshairalpha", "200");
             set_default("cl_crosshairoutline_r", "0");
             set_default("cl_crosshairoutline_g", "0");
             set_default("cl_crosshairoutline_b", "0");

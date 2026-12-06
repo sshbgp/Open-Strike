@@ -216,3 +216,24 @@ TEST(Scope, UnscopedSniperShotsAreInaccurate) {
     ASSERT_TRUE(rifle.try_fire(d, 10.0, context, r2));
     EXPECT_FLOAT_EQ(r1.spread_degrees, r2.spread_degrees);
 }
+
+TEST(WeaponCatalog, PistolsAreSemiAutoTapOnly) {
+    for (const ose::WeaponDef& def : ose::weapon_catalog()) {
+        EXPECT_EQ(def.automatic, def.category != ose::WeaponCategory::pistol) << def.id;
+    }
+    ose::Weapon glock(ose::weapon_def(*ose::find_weapon("glock17")));
+    ose::WeaponState state;
+    glock.reset(state);
+    ose::FireContext press;
+    ose::ShotEvent event;
+    ASSERT_TRUE(glock.try_fire(state, 10.0, press, event));
+    ose::FireContext held = press;
+    held.trigger_pressed = false; // still holding: no second shot, however long it waits
+    EXPECT_FALSE(glock.try_fire(state, 11.0, held, event));
+    EXPECT_TRUE(glock.try_fire(state, 11.0, press, event)); // a new tap fires
+
+    ose::Weapon rifle(ose::weapon_def(*ose::find_weapon("rifle")));
+    rifle.reset(state);
+    ASSERT_TRUE(rifle.try_fire(state, 10.0, press, event));
+    EXPECT_TRUE(rifle.try_fire(state, 11.0, held, event)); // automatic keeps firing
+}

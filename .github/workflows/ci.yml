@@ -60,6 +60,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: CS2 parity audit (console defaults and ranges)
+        run: python3 tools/dev/cs2_cvar_audit.py
       - name: Install cppcheck
         run: sudo apt-get update && sudo apt-get install -y cppcheck
       - name: Static analysis

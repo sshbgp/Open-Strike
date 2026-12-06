@@ -121,6 +121,9 @@ constexpr float kUnscopedInaccuracyDegrees = 4.0f;
 
 bool Weapon::try_fire(WeaponState& state, double now_seconds, const FireContext& context,
                       ShotEvent& event) {
+    if (!def_.automatic && !context.trigger_pressed) {
+        return false;
+    }
     if (now_seconds + 1.0e-9 < state.next_fire_time) {
         return false;
     }

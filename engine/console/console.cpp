@@ -382,7 +382,7 @@ bool Console::has_command(std::string_view name) const {
 }
 
 bool Console::cheats_enabled() const {
-    return get_int("sv_cheats", 1) != 0;
+    return get_int("sv_cheats", 0) != 0;
 }
 
 void Console::print(std::string line, ConsoleColor color) {
@@ -478,8 +478,8 @@ bool Console::execute(std::string_view line) {
 }
 
 void Console::register_default_commands() {
-    register_cvar("sv_cheats", "1", "Enable cheat-protected commands (development default: 1)",
-                  CvarFlags::archive);
+    // CS: off by default and never saved; turn on per session with `sv_cheats 1`.
+    register_cvar("sv_cheats", "0", "Enable cheat-protected commands", CvarFlags::none);
     register_cvar("cl_showfps", "0", "Show the FPS counter (CS-style)", CvarFlags::archive);
     if (!has_command("help")) {
         register_command("help", "List commands or show help for one",

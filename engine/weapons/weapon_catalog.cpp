@@ -111,6 +111,7 @@ struct Spec {
     def.id = s.id;
     def.name = s.name;
     def.category = s.category;
+    def.automatic = s.category != WeaponCategory::pistol; // CS: every pistol is semi-auto
     def.team = s.team;
     def.price = s.price;
     def.kill_reward = s.kill_reward;

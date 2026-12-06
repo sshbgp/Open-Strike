@@ -35,6 +35,9 @@ struct FireContext {
     bool crouched = false;
     bool scoped = false; // only matters for weapons with a zoom FOV; unscoped shots get a penalty
     uint64_t rng_seed = 0;
+    // Semi-auto weapons fire only on the press itself, never while the trigger is held. The
+    // server has no trigger state (only shots), so it keeps the default and enforces fire rate.
+    bool trigger_pressed = true;
 };
 
 struct ShotEvent {

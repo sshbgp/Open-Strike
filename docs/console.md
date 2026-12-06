@@ -10,7 +10,8 @@ While it is open the mouse is released and gameplay input is paused.
   red = error. Engine log messages appear live.
 - Drag the title bar to move the window.
 
-Development builds start with `sv_cheats 1`; cheat-protected cvars respect `sv_cheats 0`.
+`sv_cheats` starts at 0 and is never saved (like CS); type `sv_cheats 1` per session for
+cheat-protected cvars and commands.
 
 The complete list of commands and cvars with defaults is in
 [console-reference.md](console-reference.md), generated from the source.

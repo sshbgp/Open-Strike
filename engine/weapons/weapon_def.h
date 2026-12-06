@@ -103,6 +103,7 @@ struct WeaponDef {
     float move_speed = 250.0f; // max ground speed while held (units/s), applied by movement
     float zoom_fov = 0.0f;     // > 0 for scoped weapons
     bool melee = false;        // melee weapons never use ammo
+    bool automatic = true;     // false = semi-auto: one shot per trigger press (pistols)
     int damage = 30;
     float rpm = 600.0f;
     int magazine = 30;

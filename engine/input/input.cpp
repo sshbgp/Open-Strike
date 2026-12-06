@@ -57,6 +57,8 @@ const char* input_action_name(InputAction action) {
         return "Zoom / Scope";
     case InputAction::drop:
         return "Drop Weapon";
+    case InputAction::quick_switch:
+        return "Last Weapon";
     case InputAction::scoreboard:
         return "Scoreboard";
     case InputAction::console:
@@ -107,6 +109,8 @@ const char* input_action_config_name(InputAction action) {
         return "+attack2";
     case InputAction::drop:
         return "drop";
+    case InputAction::quick_switch:
+        return "lastinv";
     case InputAction::scoreboard:
         return "+scoreboard";
     case InputAction::console:
@@ -170,6 +174,9 @@ std::optional<InputAction> input_action_from_config_name(std::string_view name) 
     }
     if (key == "attack2" || key == "+attack2") {
         return InputAction::zoom;
+    }
+    if (key == "lastinv") {
+        return InputAction::quick_switch;
     }
     if (key == "drop" || key == "+drop") {
         return InputAction::drop;

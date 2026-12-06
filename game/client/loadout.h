@@ -37,8 +37,7 @@ class LocalLoadout {
         slots_[index(slot)] = id;
         arsenal_[id].reset(states_[index(slot)]);
         if (make_active) {
-            active_ = slot;
-            deploy_pending_ = true;
+            set_active(slot);
         }
     }
 
@@ -77,10 +76,26 @@ class LocalLoadout {
         }
         if (slot != active_) {
             state().reloading = false;
-            active_ = slot;
-            deploy_pending_ = true;
+            set_active(slot);
         }
         return true;
+    }
+
+    // CS `lastinv` (quick switch): the slot held before the current one, if it still has a
+    // weapon; otherwise the best other slot. Returns false when there is nothing else to hold.
+    [[nodiscard]] bool last_slot(WeaponSlot& slot) const {
+        if (previous_ != active_ && has(previous_)) {
+            slot = previous_;
+            return true;
+        }
+        for (const WeaponSlot next :
+             {WeaponSlot::primary, WeaponSlot::secondary, WeaponSlot::melee}) {
+            if (next != active_ && has(next)) {
+                slot = next;
+                return true;
+            }
+        }
+        return false;
     }
 
     // Mirrors the authoritative inventory. A slot whose weapon changed gets a fresh state.
@@ -97,8 +112,7 @@ class LocalLoadout {
                 deploy_pending_ = true;
             }
             if (active_ != slot) {
-                active_ = slot;
-                deploy_pending_ = true; // predict the server's draw time
+                set_active(slot); // predict the server's draw time
             }
         }
     }
@@ -148,6 +162,14 @@ class LocalLoadout {
     }
 
   private:
+    void set_active(WeaponSlot slot) {
+        if (slot != active_) {
+            previous_ = active_;
+        }
+        active_ = slot;
+        deploy_pending_ = true;
+    }
+
     [[nodiscard]] static constexpr std::size_t index(WeaponSlot slot) {
         return static_cast<std::size_t>(slot);
     }
@@ -168,6 +190,7 @@ class LocalLoadout {
     std::array<WeaponState, 3> states_{};
     uint8_t team_ = 2;
     WeaponSlot active_ = WeaponSlot::secondary;
+    WeaponSlot previous_ = WeaponSlot::melee;
     bool deploy_pending_ = false; // equipped since the last tick(); the draw starts there
 };
 
