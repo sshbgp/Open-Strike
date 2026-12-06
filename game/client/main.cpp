@@ -1310,23 +1310,38 @@ int main(int argc, char** argv) {
     console.register_cvar("fov", "90",
                           "World FOV: horizontal degrees on 4:3, wider screens see more",
                           CvarFlags::archive);
-    console.register_cvar("viewmodel_fov", "60", "Viewmodel FOV (54-68, same 4:3 rule as fov)",
-                          CvarFlags::archive);
-    console.register_cvar("viewmodel_offset_x", "1", "Viewmodel horizontal offset",
-                          CvarFlags::archive);
-    console.register_cvar("viewmodel_offset_y", "1", "Viewmodel depth offset", CvarFlags::archive);
-    console.register_cvar("viewmodel_offset_z", "-1", "Viewmodel vertical offset",
-                          CvarFlags::archive);
+    // CS2 defaults and player ranges (no sv_cheats needed): fov 54-68, x -2.5..2.5, y/z -2..2.
+    console.register_cvar("viewmodel_fov", "68", "Viewmodel FOV (54-68, same 4:3 rule as fov)",
+                          CvarFlags::archive, {}, CvarRange{true, 54.0f, true, 68.0f});
+    console.register_cvar("viewmodel_offset_x", "2.5", "Viewmodel offset right (-2.5..2.5)",
+                          CvarFlags::archive, {}, CvarRange{true, -2.5f, true, 2.5f});
+    console.register_cvar("viewmodel_offset_y", "0", "Viewmodel offset forward (-2..2)",
+                          CvarFlags::archive, {}, CvarRange{true, -2.0f, true, 2.0f});
+    console.register_cvar("viewmodel_offset_z", "-1.5", "Viewmodel offset up (-2..2)",
+                          CvarFlags::archive, {}, CvarRange{true, -2.0f, true, 2.0f});
     console.register_cvar("viewmodel_rot_x", "0", "Viewmodel X rotation", CvarFlags::archive);
     console.register_cvar("viewmodel_rot_y", "0", "Viewmodel Y rotation", CvarFlags::archive);
     console.register_cvar("viewmodel_rot_z", "0", "Viewmodel Z rotation", CvarFlags::archive);
     console.register_cvar("viewmodel_scale", "1.0", "Viewmodel scale", CvarFlags::archive);
     console.register_cvar("viewmodel_anim_rate", "1",
                           "Viewmodel animation playback speed (preview only, 0.05-2)");
-    console.register_cvar("cl_prefer_lefthanded", "0", "Prefer left-handed viewmodel",
-                          CvarFlags::archive);
-    console.register_cvar("cl_righthand", "1", "CS:GO-style right-hand viewmodel",
-                          CvarFlags::archive);
+    // One setting under both names (CS2 cl_prefer_lefthanded, CS:GO cl_righthand); right-handed
+    // by default. Each keeps the other in step so a saved config can never disagree.
+    const auto truthy = [](std::string_view v) { return std::atof(std::string{v}.c_str()) != 0.0; };
+    console.register_cvar("cl_prefer_lefthanded", "0", "Left-handed viewmodel (0 = right hand)",
+                          CvarFlags::archive, [&, truthy](std::string_view value) {
+                              const bool right = !truthy(value);
+                              if (console.get_bool("cl_righthand", true) != right) {
+                                  (void)console.set_cvar("cl_righthand", right ? "1" : "0");
+                              }
+                          });
+    console.register_cvar("cl_righthand", "1", "Right-handed viewmodel (CS:GO name)",
+                          CvarFlags::archive, [&, truthy](std::string_view value) {
+                              const bool left = !truthy(value);
+                              if (console.get_bool("cl_prefer_lefthanded", false) != left) {
+                                  (void)console.set_cvar("cl_prefer_lefthanded", left ? "1" : "0");
+                              }
+                          });
     console.register_cvar("r_drawviewmodel", "1", "Draw the first-person viewmodel",
                           CvarFlags::archive);
     console.register_cvar("r_drawhitboxes", "0", "Draw remote-player hitboxes", CvarFlags::archive);
@@ -1339,7 +1354,7 @@ int main(int argc, char** argv) {
                           CvarFlags::archive);
     // Not archived: the offsets it writes are, so a saved custom setup is never overwritten.
     console.register_cvar(
-        "viewmodel_presetpos", "1", "Viewmodel preset (1 Desktop, 2 Couch, 3 Classic)",
+        "viewmodel_presetpos", "3", "Viewmodel preset (1 Desktop, 2 Couch, 3 Classic)",
         CvarFlags::none,
         [&](std::string_view value) {
             struct Preset {
@@ -3106,16 +3121,15 @@ int main(int argc, char** argv) {
         renderer.set_msaa_samples(aa_mode == 0 ? 1 : (aa_mode == 1 ? 2 : (aa_mode == 2 ? 4 : 8)));
         renderer.set_vsync(console.get_bool("vsync"));
         RenderViewmodel viewmodel_render;
-        const bool left_handed =
-            console.get_bool("cl_prefer_lefthanded") || !console.get_bool("cl_righthand", true);
+        const bool left_handed = console.get_bool("cl_prefer_lefthanded", false);
         const float offset_x =
-            std::clamp(console.get_float("viewmodel_offset_x", 1.0f), -2.5f, 2.5f);
+            std::clamp(console.get_float("viewmodel_offset_x", 2.5f), -2.5f, 2.5f);
         const float offset_y =
-            std::clamp(console.get_float("viewmodel_offset_y", 1.0f), -2.0f, 2.0f);
+            std::clamp(console.get_float("viewmodel_offset_y", 0.0f), -2.0f, 2.0f);
         const float offset_z =
-            std::clamp(console.get_float("viewmodel_offset_z", -1.0f), -2.0f, 2.0f);
+            std::clamp(console.get_float("viewmodel_offset_z", -1.5f), -2.0f, 2.0f);
         viewmodel_render.fov_degrees = source_vertical_fov(
-            std::clamp(console.get_float("viewmodel_fov", 60.0f), 54.0f, 68.0f));
+            std::clamp(console.get_float("viewmodel_fov", 68.0f), 54.0f, 68.0f));
         viewmodel_render.mirrored = left_handed;
         const bool authored_viewmodel = viewmodel_authored[loadout.active_id()];
         if (authored_viewmodel) {
@@ -3127,9 +3141,10 @@ int main(int argc, char** argv) {
             const WeaponCategory held_category = loadout.weapon().def().category;
             const bool long_gun =
                 held_category != WeaponCategory::pistol && held_category != WeaponCategory::melee;
-            const float ox = (long_gun ? -10.0f : -5.0f) - (offset_x - 1.0f);
-            const float oy = (long_gun ? 8.0f : 4.0f) + (offset_y - 1.0f);
-            const float oz = (long_gun ? -2.0f : -1.0f) + (offset_z + 1.0f);
+            // Anchored so the default (2.5 / 0 / -1.5) gives the tuned look.
+            const float ox = (long_gun ? -10.0f : -5.0f) - (offset_x - 2.5f);
+            const float oy = (long_gun ? 8.0f : 4.0f) + offset_y;
+            const float oz = (long_gun ? -2.0f : -1.0f) + (offset_z + 1.5f);
             viewmodel_render.position = left_handed ? Vec3{-ox, oz, -oy} : Vec3{ox, oz, -oy};
         } else {
             viewmodel_render.position =

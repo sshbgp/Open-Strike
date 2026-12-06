@@ -26,6 +26,8 @@ Format: **Decision** - reason - where it lives.
   screens see more at the sides (hor+). `fov 90` is 73.74 deg vertical, 106.26 deg horizontal at 16:9,
   the CS:GO/CS2 convention (community measurements, e.g. mouse-sensitivity.com, Steam forums).
   They were fed to the projection as vertical FOV before, so the world was ~122 deg wide at 16:9.
+- Defaults are CS2's Classic values (68 / 2.5 0 -1.5), right-handed; offset limits x -2.5..2.5,
+  y/z -2..2 (totalcsgo.com, csdb.gg command pages).
 - Viewmodel offsets are world units (+x right, +y forward, +z up) like Source; presets
   `viewmodel_presetpos` 1 Desktop (60 / 1 1 -1), 2 Couch (54 / 0 0 -1.5, not verified), 3 Classic
   (68 / 2.5 0 -1.5). Authored rigs get a base placement (pistols/knives vs long guns) tuned by eye.
