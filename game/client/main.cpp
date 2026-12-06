@@ -160,6 +160,7 @@ int main(int argc, char** argv) {
     std::set<std::string> console_held, console_held_last; // console "+attack" etc.
     DroppedWeapons dropped_weapons;
     bool drop_requested = false;
+    bool throw_requested = false; // console/automation `throw` (online: sent on the next frame)
     std::vector<bool>
         bot_was_alive; // per bot, last frame // "drop" console command, handled with the G key
     bool force_buy_menu = false;
@@ -2014,10 +2015,10 @@ int main(int argc, char** argv) {
         "slot2", "Secondary weapon",
         [&](Console&, const std::vector<std::string>&) { select_slot(WeaponSlot::secondary); });
     console.register_command(
-        "throw", "Throw a grenade: throw <he|flash|smoke> (local play)",
+        "throw", "Throw a grenade: throw <he|flash|smoke>",
         [&](Console& c, const std::vector<std::string>& args) {
-            if (network || !local_alive) {
-                c.print("throw: local play only");
+            if (!local_alive) {
+                c.print("throw: dead");
                 return;
             }
             const std::string kind = args.size() < 2 ? "he" : args[1];
@@ -2025,6 +2026,10 @@ int main(int argc, char** argv) {
                                 : kind == "flash" ? GrenadeType::flash
                                                   : GrenadeType::he;
             grenades.equipped = true;
+            if (network) {
+                throw_requested = true; // the frame loop sends it with the current input tick
+                return;
+            }
             const float yaw = yaw_degrees * (kPi / 180.0f);
             const float pitch = pitch_degrees * (kPi / 180.0f);
             (void)grenades.try_throw(
@@ -2058,6 +2063,29 @@ int main(int argc, char** argv) {
     console.register_command(
         "drop", "Drop the current weapon",
         [&](Console&, const std::vector<std::string>&) { drop_requested = true; });
+    console.register_command("buy", "Buy online: buy <weapon id|armor|he|flash|smoke>",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 if (!network || args.size() < 2) {
+                                     c.print("buy: online only (offline use give)");
+                                     return;
+                                 }
+                                 const std::string& item = args[1];
+                                 int code =
+                                     item == "armor" ? net::kBuyBodyArmor
+                                     : item == "he"  ? net::kBuyGrenadeFirst
+                                     : item == "flash"
+                                         ? net::kBuyGrenadeFirst + 1
+                                         : (item == "smoke" ? net::kBuyGrenadeFirst + 2 : -1);
+                                 if (code < 0) {
+                                     const auto weapon = find_weapon(item);
+                                     if (!weapon) {
+                                         c.print("Unknown item " + item, ConsoleColor::warning);
+                                         return;
+                                     }
+                                     code = static_cast<int>(*weapon);
+                                 }
+                                 (void)network->send_buy(static_cast<uint8_t>(code));
+                             });
     console.register_command("buymenu", "Open the buy menu",
                              [&](Console&, const std::vector<std::string>&) {
                                  buy_menu_open = !buy_menu_open;
@@ -2205,6 +2233,7 @@ int main(int argc, char** argv) {
     const auto control_handler = [&](const std::string& line) -> std::string {
         if (line == "state") {
             const WeaponState& w = loadout.state();
+            const net::PlayerSnapshot* me = network ? network->local_player() : nullptr;
             const maps::SkinnedModel* rig = viewmodel_rig();
             const int clip = viewmodel_animator.clip();
             const std::string clip_name =
@@ -2212,12 +2241,16 @@ int main(int argc, char** argv) {
                     ? rig->clips[static_cast<std::size_t>(clip)].name
                     : "";
             return std::format(
-                R"({{"ok":true,"map":{},"pos":[{:.2f},{:.2f},{:.2f}],"vel":[{:.2f},{:.2f},{:.2f}],"grounded":{},"yaw":{:.2f},"pitch":{:.2f},"health":{:.0f},"weapon":{},"ammo":{},"reserve":{},"viewmodel_clip":{},"viewmodel_time":{:.3f},"dropped":[{}]}})",
+                R"({{"ok":true,"map":{},"pos":[{:.2f},{:.2f},{:.2f}],"vel":[{:.2f},{:.2f},{:.2f}],"grounded":{},"yaw":{:.2f},"pitch":{:.2f},"health":{:.0f},"weapon":{},"ammo":{},"reserve":{},"viewmodel_clip":{},"viewmodel_time":{:.3f},"dropped":[{}],"grenades":[{},{},{}],"server_grenades":{},"flash":{:.2f},"armor":{:.0f},"money":{}}})",
                 net::json_quote(map_path), state.position.x, state.position.y, state.position.z,
                 state.velocity.x, state.velocity.y, state.velocity.z,
                 state.grounded ? "true" : "false", yaw_degrees, pitch_degrees, local_health,
                 net::json_quote(weapon_def(loadout.active_id()).id), w.ammo_in_mag, w.reserve_ammo,
-                net::json_quote(clip_name), viewmodel_animator.time(), dropped_json());
+                net::json_quote(clip_name), viewmodel_animator.time(), dropped_json(),
+                me != nullptr ? me->grenades[0] : 0, me != nullptr ? me->grenades[1] : 0,
+                me != nullptr ? me->grenades[2] : 0,
+                network ? network->latest_grenades().size() : 0, grenades.flash,
+                network ? network->armor() : 0.0f, network ? network->money() : 0);
         }
         std::size_t before = console.output().size();
         const bool ok = console.execute(line);
@@ -2747,7 +2780,8 @@ int main(int argc, char** argv) {
             game_audio.play("reload_out", 0.6f);
         }
         if (grenades.equipped && !buy_menu_open) {
-            if (frame.fire.pressed && local_alive && !main_menu_open) {
+            if ((frame.fire.pressed || std::exchange(throw_requested, false)) && local_alive &&
+                !main_menu_open) {
                 const float yaw_rad = yaw_degrees * (kPi / 180.0f);
                 const float pitch_rad = pitch_degrees * (kPi / 180.0f);
                 const Vec3 forward{std::cos(pitch_rad) * std::cos(yaw_rad),

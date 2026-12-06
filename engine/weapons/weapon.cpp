@@ -79,8 +79,15 @@ void Weapon::tick(WeaponState& state, double now_seconds) {
         std::max(0.0f, state.current_spread - def_.spread_recovery_per_second * fdt);
 
     const float recoil_recovery = def_.recoil_recovery_per_second * fdt;
+    const float kick_before = std::abs(state.recoil_yaw) + std::abs(state.recoil_pitch);
     state.recoil_yaw = move_toward_zero(state.recoil_yaw, recoil_recovery);
     state.recoil_pitch = move_toward_zero(state.recoil_pitch, recoil_recovery);
+    // The pattern position recovers with the aim: half-recovered aim resumes mid-pattern.
+    if (kick_before > 0.0f && state.shot_in_burst > 0) {
+        const float kick_after = std::abs(state.recoil_yaw) + std::abs(state.recoil_pitch);
+        state.shot_in_burst = static_cast<int>(
+            std::ceil(static_cast<float>(state.shot_in_burst) * kick_after / kick_before));
+    }
 
     if (now_seconds - state.last_shot_time > kBurstResetSeconds) {
         state.shot_in_burst = 0;
@@ -132,8 +139,9 @@ bool Weapon::try_fire(WeaponState& state, double now_seconds, const FireContext&
 
     RecoilSample recoil{};
     if (!def_.recoil_pattern.empty()) {
+        // Past the end of the pattern the last kick repeats; it never restarts at shot 1.
         const auto index =
-            static_cast<std::size_t>(state.shot_in_burst) % def_.recoil_pattern.size();
+            std::min(static_cast<std::size_t>(state.shot_in_burst), def_.recoil_pattern.size() - 1);
         recoil = def_.recoil_pattern[index];
     }
     state.recoil_yaw += recoil.yaw_degrees;

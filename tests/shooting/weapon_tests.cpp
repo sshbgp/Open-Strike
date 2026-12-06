@@ -105,6 +105,63 @@ TEST(Weapon, RecoilPatternAccumulatesUpward) {
     EXPECT_GT(third.direction.z, second.direction.z);
 }
 
+TEST(Weapon, RecoilPatternHoldsItsLastKickPastTheEnd) {
+    WeaponDef def = clean_rifle();
+    def.recoil_pattern = {{0.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, 2.0f}};
+    Weapon weapon{def};
+    WeaponState state;
+    weapon.reset(state);
+    ShotEvent event;
+    float previous_pitch = 0.0f;
+    for (int i = 0; i < 6; ++i) {
+        const double now = 0.1 * i;
+        weapon.tick(state, now);
+        ASSERT_TRUE(weapon.try_fire(state, now, aim_forward(), event));
+        if (i >= 3) { // shots 4-6 keep kicking by the last sample instead of wrapping to 0
+            EXPECT_NEAR(event.recoil_pitch_degrees - previous_pitch, 2.0f, 1.0e-4f) << i;
+        }
+        previous_pitch = event.recoil_pitch_degrees;
+    }
+}
+
+TEST(Weapon, RecoveredAimRestartsThePattern) {
+    WeaponDef def = clean_rifle();
+    def.recoil_recovery_per_second = 20.0f;
+    def.recoil_pattern = {{0.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 3.0f}, {0.0f, 3.0f}};
+    Weapon weapon{def};
+    WeaponState state;
+    weapon.reset(state);
+    ShotEvent event;
+    // Taps 0.3 s apart (under the 0.35 s burst reset): 1 degree recovers fully between taps.
+    for (int i = 0; i < 4; ++i) {
+        const double now = 0.3 * i;
+        weapon.tick(state, now);
+        ASSERT_TRUE(weapon.try_fire(state, now, aim_forward(), event));
+        EXPECT_NEAR(event.recoil_pitch_degrees, 1.0f, 1.0e-4f) << "tap " << i;
+    }
+}
+
+TEST(Weapon, PartlyRecoveredAimResumesMidPattern) {
+    WeaponDef def = clean_rifle();
+    def.recoil_recovery_per_second = 10.0f;
+    def.recoil_pattern = {{0.0f, 3.0f}, {0.0f, 3.0f}, {0.0f, 3.0f}, {0.0f, 3.0f}, {0.0f, 20.0f}};
+    Weapon weapon{def};
+    WeaponState state;
+    weapon.reset(state);
+    ShotEvent event;
+    for (int i = 0; i < 4; ++i) {
+        weapon.tick(state, 0.1 * i);
+        ASSERT_TRUE(weapon.try_fire(state, 0.1 * i, aim_forward(), event));
+    }
+    ASSERT_EQ(state.shot_in_burst, 4); // the next shot would kick 20 degrees
+    weapon.tick(state, 0.6);           // 0.3 s pause, inside the 0.35 s burst window
+    const float remaining = state.recoil_pitch;
+    ASSERT_GT(remaining, 3.0f); // only partly recovered
+    ASSERT_TRUE(weapon.try_fire(state, 0.6, aim_forward(), event));
+    // The pattern stepped back with the aim, so this is a 3 degree kick, not shot 5's 20.
+    EXPECT_NEAR(event.recoil_pitch_degrees - remaining, 3.0f, 1.0e-4f);
+}
+
 TEST(Weapon, SpreadIsDeterministicFromSeed) {
     WeaponDef def = clean_rifle();
     def.first_shot_spread = 2.0f;

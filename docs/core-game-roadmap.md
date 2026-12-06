@@ -63,6 +63,11 @@ Priority runs P0 (next) to P3 (later). Each milestone lists what it needs (Needs
   - The built-in rifle gets a hand-authored 30-shot pattern.
 - Tests: the pattern round-trips through the file; the server and the client produce the same view punch for the same shot index.
 - Done when: a 30-shot spray of the rifle reproduces its pattern within 0.05° (no random spread).
+- Done (2026-12-06): pattern playback rules in `Weapon` (`engine/weapons/weapon.cpp`). Past the last
+  sample the final kick repeats (no wrap to shot 1), and the pattern position recovers in proportion
+  to the aim, so taps spaced by full recovery always use the first kick and a half-recovered spray
+  resumes mid-pattern. Tests: `Weapon.RecoilPatternHoldsItsLastKickPastTheEnd`,
+  `Weapon.RecoveredAimRestartsThePattern`, `Weapon.PartlyRecoveredAimResumesMidPattern`.
 
 **M2.2 Accurate-speed rule and inaccuracy curves (P0)**
 - Tasks: inaccuracy interpolates from standing to running between 34% and 100% of max speed (the CS:GO model), with landing and ladder penalties.
