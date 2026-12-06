@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -68,8 +69,44 @@ struct SkinnedModel {
 [[nodiscard]] std::vector<std::array<float, 16>>
 sample_bone_world_matrices(const SkinnedModel& model, int clip, float time);
 
+// A clip applied on top of the base clip for masked joints only (e.g. fire/reload on the upper
+// body while the legs keep walking). Mixed per joint in local space, so the hierarchy stays intact.
+struct ClipLayer {
+    int clip = -1;
+    float time = 0.0f;
+    float weight = 0.0f;                    // 0 = base only, 1 = layer fully replaces masked joints
+    const std::vector<bool>* mask = nullptr; // one entry per joint
+};
+
+// Procedural aim applied after sampling (mannequin bone names): pitch bends spine, arms (with the
+// weapon) and neck to look up (+) or down (-).
+struct BodyPose {
+    float pitch_degrees = 0.0f;
+    float twist_degrees = 0.0f; // spine turns toward the aim (+ = left) while the hips stay put
+    float lean_degrees = 0.0f;  // whole upper body leans sideways (+ = left)
+    // Foot planting: given a foot (ankle) position in model space (glTF, metres, +Y up), returns
+    // the floor height there relative to the character's origin (model units). Empty = flat.
+    std::function<float(const std::array<float, 3>&)> ground;
+};
+
+// Spine (from spine_02 up), clavicles, arms, hands and fingers: the bones a weapon action drives.
+// Neck and head belong to the weapon pose (cheek weld, looking over the sights); fingers are
+// included for characters that have them.
+[[nodiscard]] std::vector<bool> upper_body_mask(const SkinnedModel& model);
+
+[[nodiscard]] std::vector<std::array<float, 16>>
+sample_skin_palette_layered(const SkinnedModel& model, int clip, float time, const ClipLayer& layer,
+                            const BodyPose& body = {});
+[[nodiscard]] std::vector<std::array<float, 16>>
+sample_bone_world_matrices_layered(const SkinnedModel& model, int clip, float time, const ClipLayer& layer,
+                                   const BodyPose& body = {});
+
 // Stable named-bone lookup. Returns -1 when the name is absent.
 [[nodiscard]] int find_joint(const SkinnedModel& model, std::string_view name);
+// Skin palette from joint world matrices in engine model space (as returned by
+// sample_bone_world_matrices*), e.g. a ragdoll's pose.
+[[nodiscard]] std::vector<std::array<float, 16>>
+skin_palette_from_world(const SkinnedModel& model, const std::vector<std::array<float, 16>>& world);
 
 // Linear matrix blend used to crossfade two sampled palettes.
 [[nodiscard]] std::vector<std::array<float, 16>>

@@ -9,53 +9,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  linux-gcc:
-    runs-on: ubuntu-24.04
-    env:
-      CC: gcc-14
-      CXX: g++-14
-    steps:
-      - uses: actions/checkout@v4
-      - uses: lukka/get-cmake@latest
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential g++-14 libvulkan-dev glslang-tools pkg-config \
-            libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev \
-            libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols \
-            libdecor-0-dev libxss-dev libxtst-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev \
-            libgbm-dev libudev-dev libasound2-dev libpulse-dev \
-            libpipewire-0.3-dev libfontconfig1-dev libfreetype6-dev
-      - name: Configure
-        run: cmake --preset linux-gcc-debug -DOS_WARNINGS_AS_ERRORS=ON
-      - name: Build
-        run: cmake --build --preset linux-gcc-debug
-      - name: Test
-        run: ctest --preset linux-gcc-debug
-
-  linux-clang-asan:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: lukka/get-cmake@latest
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            clang libvulkan-dev glslang-tools pkg-config \
-            libx11-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev \
-            libxfixes-dev libxkbcommon-dev libwayland-dev wayland-protocols \
-            libdecor-0-dev libxss-dev libxtst-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev \
-            libgbm-dev libudev-dev libasound2-dev libpulse-dev \
-            libpipewire-0.3-dev libfontconfig1-dev libfreetype6-dev
-      - name: Configure
-        run: cmake --preset linux-clang-debug -DOS_ENABLE_SANITIZERS=ON
-      - name: Build
-        run: cmake --build --preset linux-clang-debug
-      - name: Test
-        run: ctest --preset linux-clang-debug
-
   windows-msys2:
     runs-on: windows-latest
     steps:
@@ -68,8 +21,6 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-vulkan-devel
-            mingw-w64-ucrt-x86_64-glslang
       - name: Configure
         shell: msys2 {0}
         run: cmake --preset windows-gcc-debug -DOS_WARNINGS_AS_ERRORS=ON

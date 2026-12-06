@@ -4,10 +4,6 @@
 #include "engine/core/log.h"
 
 #include <SDL3/SDL.h>
-#if defined(OS_RENDERER_VULKAN)
-#include <SDL3/SDL_vulkan.h>
-#include <vulkan/vulkan.h>
-#endif
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -50,8 +46,13 @@ void apply_default_bindings(std::array<int, SDL_SCANCODE_COUNT>& bindings) {
     bind(SDL_SCANCODE_R, InputAction::reload);
     bind(SDL_SCANCODE_E, InputAction::use);
     bind(SDL_SCANCODE_B, InputAction::buy);
-    bind(SDL_SCANCODE_1, InputAction::buy_rifle);
-    bind(SDL_SCANCODE_2, InputAction::buy_armor);
+    bind(SDL_SCANCODE_T, InputAction::training);
+    bind(SDL_SCANCODE_1, InputAction::slot_primary);
+    bind(SDL_SCANCODE_2, InputAction::slot_secondary);
+    bind(SDL_SCANCODE_3, InputAction::slot_melee);
+    bind(SDL_SCANCODE_4, InputAction::slot_grenade);
+    bind(SDL_SCANCODE_F, InputAction::inspect);
+    bind(SDL_SCANCODE_G, InputAction::drop);
     bind(SDL_SCANCODE_TAB, InputAction::scoreboard);
     bind(SDL_SCANCODE_GRAVE, InputAction::console);
 }
@@ -113,7 +114,6 @@ void apply_default_bindings(std::array<int, SDL_SCANCODE_COUNT>& bindings) {
 struct Platform::Impl {
     SDL_Window* window = nullptr;
     bool initialized = false;
-    bool vulkan_loaded = false;
     bool relative_mouse = false;
     bool text_input = false;
     bool quit = false;
@@ -158,25 +158,7 @@ bool Platform::create(const PlatformConfig& config, std::string& error) {
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_WARP_MOTION, "0");
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_MODE_CENTER, "1");
 
-#if defined(OS_RENDERER_VULKAN)
-    if (config.vulkan) {
-        if (!SDL_Vulkan_LoadLibrary(nullptr)) {
-            error = std::string{"SDL_Vulkan_LoadLibrary failed: "} + SDL_GetError();
-            destroy();
-            return false;
-        }
-        impl_->vulkan_loaded = true;
-    }
-#endif
-
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-#if defined(OS_RENDERER_VULKAN)
-    if (config.vulkan) {
-        flags |= SDL_WINDOW_VULKAN;
-    }
-#else
-    (void)config.vulkan;
-#endif
 
     impl_->window = SDL_CreateWindow(config.title.c_str(), config.width, config.height, flags);
     if (impl_->window == nullptr) {
@@ -208,12 +190,6 @@ void Platform::destroy() {
         SDL_DestroyWindow(impl_->window);
         impl_->window = nullptr;
     }
-#if defined(OS_RENDERER_VULKAN)
-    if (impl_->vulkan_loaded) {
-        SDL_Vulkan_UnloadLibrary();
-        impl_->vulkan_loaded = false;
-    }
-#endif
     if (impl_->initialized) {
         SDL_Quit();
         impl_->initialized = false;
@@ -277,10 +253,11 @@ bool Platform::poll(InputFrame& frame) {
 
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
-            if (event.button.button != SDL_BUTTON_LEFT) {
+            if (event.button.button != SDL_BUTTON_LEFT && event.button.button != SDL_BUTTON_RIGHT) {
                 break;
             }
-            const auto a = static_cast<std::size_t>(InputAction::fire);
+            const auto a = static_cast<std::size_t>(event.button.button == SDL_BUTTON_LEFT ? InputAction::fire
+                                                                                          : InputAction::zoom);
             const bool is_down = event.button.down;
             if (is_down && !impl_->down[a]) {
                 impl_->pressed[a] = true;
@@ -308,71 +285,18 @@ bool Platform::poll(InputFrame& frame) {
     frame.reload = impl_->button(static_cast<int>(InputAction::reload));
     frame.use = impl_->button(static_cast<int>(InputAction::use));
     frame.buy = impl_->button(static_cast<int>(InputAction::buy));
-    frame.buy_rifle = impl_->button(static_cast<int>(InputAction::buy_rifle));
-    frame.buy_armor = impl_->button(static_cast<int>(InputAction::buy_armor));
+    frame.training = impl_->button(static_cast<int>(InputAction::training));
+    frame.slot_primary = impl_->button(static_cast<int>(InputAction::slot_primary));
+    frame.slot_secondary = impl_->button(static_cast<int>(InputAction::slot_secondary));
+    frame.slot_melee = impl_->button(static_cast<int>(InputAction::slot_melee));
+    frame.slot_grenade = impl_->button(static_cast<int>(InputAction::slot_grenade));
+    frame.inspect = impl_->button(static_cast<int>(InputAction::inspect));
+    frame.zoom = impl_->button(static_cast<int>(InputAction::zoom));
+    frame.drop = impl_->button(static_cast<int>(InputAction::drop));
     frame.scoreboard = impl_->button(static_cast<int>(InputAction::scoreboard));
     frame.console = impl_->button(static_cast<int>(InputAction::console));
     frame.quit = impl_->quit;
     return true;
-}
-
-std::vector<std::string> Platform::vulkan_instance_extensions() const {
-#if defined(OS_RENDERER_VULKAN)
-    std::vector<std::string> result;
-    if (!impl_ || impl_->window == nullptr) {
-        return result;
-    }
-
-    Uint32 count = 0;
-    char const* const* extensions = SDL_Vulkan_GetInstanceExtensions(&count);
-    if (extensions == nullptr) {
-        log::error("SDL_Vulkan_GetInstanceExtensions failed: {}", SDL_GetError());
-        return result;
-    }
-
-    result.reserve(count);
-    for (Uint32 i = 0; i < count; ++i) {
-        result.emplace_back(extensions[i]);
-    }
-    return result;
-#else
-    return {};
-#endif
-}
-
-bool Platform::create_vulkan_surface(void* instance, uint64_t* surface) const {
-#if defined(OS_RENDERER_VULKAN)
-    if (!impl_ || impl_->window == nullptr || surface == nullptr) {
-        return false;
-    }
-
-    VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
-    if (!SDL_Vulkan_CreateSurface(impl_->window, static_cast<VkInstance>(instance), nullptr,
-                                  &vk_surface)) {
-        log::error("SDL_Vulkan_CreateSurface failed: {}", SDL_GetError());
-        return false;
-    }
-
-    *surface = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(vk_surface));
-    return true;
-#else
-    (void)instance;
-    (void)surface;
-    return false;
-#endif
-}
-
-void Platform::destroy_vulkan_surface(void* instance, uint64_t surface) const {
-#if defined(OS_RENDERER_VULKAN)
-    if (!impl_ || impl_->window == nullptr || surface == 0) {
-        return;
-    }
-    const auto vk_surface = reinterpret_cast<VkSurfaceKHR>(static_cast<uintptr_t>(surface));
-    SDL_Vulkan_DestroySurface(static_cast<VkInstance>(instance), vk_surface, nullptr);
-#else
-    (void)instance;
-    (void)surface;
-#endif
 }
 
 const std::string& Platform::keyboard_layout_name() const {
@@ -684,6 +608,14 @@ void Platform::set_title(const std::string& title) {
     if (impl_ && impl_->window != nullptr) {
         SDL_SetWindowTitle(impl_->window, title.c_str());
     }
+}
+
+bool Platform::foreground() const {
+    if (!impl_ || impl_->window == nullptr) {
+        return false;
+    }
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(impl_->window);
+    return (flags & SDL_WINDOW_MINIMIZED) == 0 && (flags & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 
 bool Platform::valid() const {

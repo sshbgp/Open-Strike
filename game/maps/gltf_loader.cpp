@@ -1,5 +1,7 @@
 #include "game/maps/gltf_loader.h"
 
+#include "engine/renderer/material_layers.h"
+
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
 
@@ -43,6 +45,7 @@ void append_primitive(const cgltf_primitive& primitive, const cgltf_float* world
     const cgltf_accessor* positions = nullptr;
     const cgltf_accessor* normals = nullptr;
     const cgltf_accessor* uvs = nullptr;
+    const cgltf_accessor* colors = nullptr; // COLOR_0: lighting baked in Blender (AO), multiplies the tint
     for (cgltf_size i = 0; i < primitive.attributes_count; ++i) {
         const cgltf_attribute& attribute = primitive.attributes[i];
         if (attribute.type == cgltf_attribute_type_position) {
@@ -51,6 +54,8 @@ void append_primitive(const cgltf_primitive& primitive, const cgltf_float* world
             normals = attribute.data;
         } else if (attribute.type == cgltf_attribute_type_texcoord && attribute.index == 0) {
             uvs = attribute.data;
+        } else if (attribute.type == cgltf_attribute_type_color && attribute.index == 0) {
+            colors = attribute.data;
         }
     }
     if (positions == nullptr || positions->count == 0) {
@@ -59,6 +64,12 @@ void append_primitive(const cgltf_primitive& primitive, const cgltf_float* world
 
     const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
     const Vec3 color = material_color(primitive.material);
+    // Materials named "os_<layer>" (e.g. os_gravel) bind to the shared texture-array layer.
+    float layer = 0.0f;
+    if (primitive.material != nullptr && primitive.material->name != nullptr &&
+        std::string_view{primitive.material->name}.starts_with("os_")) {
+        layer = static_cast<float>(std::max(0, material_layer_index(primitive.material->name)));
+    }
     for (cgltf_size i = 0; i < positions->count; ++i) {
         std::array<cgltf_float, 3> position{};
         std::array<cgltf_float, 3> normal{0.0f, 1.0f, 0.0f};
@@ -77,8 +88,14 @@ void append_primitive(const cgltf_primitive& primitive, const cgltf_float* world
         vertex.position = to_engine(world_position);
         vertex.normal = to_engine(world_normal);
         vertex.color = color;
+        if (colors != nullptr) {
+            std::array<cgltf_float, 4> baked{1.0f, 1.0f, 1.0f, 1.0f};
+            cgltf_accessor_read_float(colors, i, baked.data(), 4);
+            vertex.color = {color.x * baked[0], color.y * baked[1], color.z * baked[2]};
+        }
         vertex.u = uv[0];
         vertex.v = uv[1];
+        vertex.material = layer;
         mesh.vertices.push_back(vertex);
     }
 

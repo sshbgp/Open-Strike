@@ -4,10 +4,13 @@
 #include "engine/networking/lag_compensation.h"
 #include "engine/networking/protocol.h"
 #include "engine/networking/udp_socket.h"
+#include "engine/weapons/dropped_weapons.h"
 #include "engine/weapons/combat.h"
 #include "engine/weapons/weapon.h"
+#include "engine/weapons/weapon_catalog.h"
 #include "game/rules/match.h"
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <span>
@@ -16,11 +19,6 @@
 #include <vector>
 
 namespace ose::server {
-
-enum class WeaponSlot : uint8_t {
-    pistol = 0,
-    rifle = 1,
-};
 
 struct SpawnPoint {
     Vec3 position{};
@@ -68,17 +66,25 @@ struct ClientSession {
     MovementInput last_input{};
     bool has_last_input = false;
     float last_yaw_degrees = 0.0f;
+    int8_t last_pitch_degrees = 0;
     uint32_t last_killer_id = 0;
     double last_seen = 0.0;
     float health = 100.0f;
     float armor = 0.0f;
     bool alive = true;
     game::Team team = game::Team::none;
-    WeaponSlot weapon_slot = WeaponSlot::pistol;
-    bool has_rifle = false;
+    // Inventory: one weapon per slot (kNoWeapon when empty), indexed by WeaponSlot.
+    std::array<WeaponId, 3> loadout{kNoWeapon, kNoWeapon, kNoWeapon};
+    std::array<WeaponState, 3> weapon_states{};
+    WeaponSlot active_slot = WeaponSlot::secondary;
     bool died_last_round = false;
-    WeaponState pistol_state{};
-    WeaponState rifle_state{};
+
+    [[nodiscard]] WeaponId weapon_in(WeaponSlot slot) const {
+        return loadout[static_cast<std::size_t>(slot)];
+    }
+    [[nodiscard]] WeaponId active_weapon_id() const {
+        return weapon_in(active_slot);
+    }
     std::deque<net::InputCommand> commands;
     // Maps processed command sequence -> server tick, for shot rewind.
     std::deque<std::pair<uint32_t, uint32_t>> command_ticks;
@@ -141,6 +147,9 @@ class GameServer {
     [[nodiscard]] const GameServerConfig& config() const {
         return config_;
     }
+    [[nodiscard]] const DroppedWeapons& dropped_weapons() const {
+        return dropped_;
+    }
     [[nodiscard]] const game::Match& match() const {
         return match_;
     }
@@ -148,12 +157,21 @@ class GameServer {
   private:
     [[nodiscard]] ClientSession* find_session(const net::Endpoint& endpoint);
     [[nodiscard]] ClientSession* find_or_create_session(const net::Endpoint& endpoint, double now);
+    // Stateless handshake cookie for `endpoint`, valid for its 10-second window and the next.
+    [[nodiscard]] uint64_t challenge_cookie(const net::Endpoint& endpoint, int64_t window) const;
+    [[nodiscard]] bool valid_cookie(const net::Endpoint& endpoint, uint64_t cookie, double now) const;
     void handle_input_command(ClientSession& session, const net::InputCommand& command, double now);
     void handle_shot(ClientSession& shooter, const net::ShotRequest& shot);
     void handle_buy(ClientSession& session, const net::BuyRequest& request);
     void handle_plant(ClientSession& session, const net::PlantRequest& request);
     void handle_defuse(ClientSession& session, const net::DefuseRequest& request);
     void handle_reload(ClientSession& session, const net::ReloadRequest& request);
+    void handle_select_weapon(ClientSession& session, const net::SelectWeaponRequest& request);
+    void give_weapon(ClientSession& session, WeaponId id, bool make_active);
+    // Throws the weapon in `slot` (never melee) into the world; switches away if it was held.
+    void drop_weapon(ClientSession& session, WeaponSlot slot);
+    void tick_dropped_weapons();
+    void give_default_loadout(ClientSession& session);
 
     [[nodiscard]] Weapon& active_weapon(ClientSession& session);
     [[nodiscard]] const Weapon& active_weapon(const ClientSession& session) const;
@@ -169,12 +187,13 @@ class GameServer {
     Movement movement_;
     CollisionWorld world_;
     net::LagCompensationHistory history_;
-    Weapon pistol_weapon_;
-    Weapon rifle_weapon_;
+    std::vector<Weapon> weapons_; // one per catalog entry
     game::Match match_;
 
     std::vector<ClientSession> sessions_;
+    DroppedWeapons dropped_;
     uint32_t next_player_id_ = 1;
+    std::array<uint64_t, 2> cookie_secret_{};
     std::size_t next_terrorist_spawn_ = 0;
     std::size_t next_counter_terrorist_spawn_ = 0;
     uint32_t last_round_number_ = 0;

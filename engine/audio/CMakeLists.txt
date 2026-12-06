@@ -1,5 +1,6 @@
 add_library(os_audio STATIC
     audio.cpp
+    sound_synth.cpp
 )
 
 target_include_directories(os_audio PUBLIC ${PROJECT_SOURCE_DIR})

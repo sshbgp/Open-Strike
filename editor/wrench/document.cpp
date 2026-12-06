@@ -1,5 +1,7 @@
 #include "editor/wrench/document.h"
 
+#include "editor/wrench/brush_geometry.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -189,6 +191,8 @@ const char* object_kind_name(ObjectKind kind) {
         return "light";
     case ObjectKind::prop_static:
         return "prop_static";
+    case ObjectKind::bot_spawn:
+        return "bot_spawn";
     }
     return "brush";
 }
@@ -224,6 +228,10 @@ bool object_kind_from_name(const std::string& name, ObjectKind& out) {
     }
     if (name == "prop_static") {
         out = ObjectKind::prop_static;
+        return true;
+    }
+    if (name == "bot_spawn") {
+        out = ObjectKind::bot_spawn;
         return true;
     }
     return false;
@@ -265,11 +273,14 @@ bool save_map(const std::string& path, const WrenchMap& map, std::string& error)
             item["h"] = object.h;
             item["slope_height"] = object.slope_height;
             item["planes"] = json::array();
-            for (const Plane& plane : object.planes) {
+            for (const Plane& plane : world_planes(object)) {
                 item["planes"].push_back({{"nx", plane.normal.x},
                                           {"ny", plane.normal.y},
                                           {"nz", plane.normal.z},
                                           {"distance", plane.distance}});
+            }
+            if (!object.faces.empty()) {
+                item["faces"] = faces_json(object.faces);
             }
             item["angle"] = object.angle;
             item["material"] = object.material;
@@ -356,8 +367,14 @@ bool load_map(const std::string& path, WrenchMap& map, std::string& error) {
                     object.planes.push_back(plane);
                 }
             }
-            if (object.planes.size() < 4) {
-                object.planes.clear();
+            std::vector<Plane> loaded;
+            loaded.swap(object.planes);
+            if (loaded.size() >= 4 && set_world_planes(object, loaded)) {
+                // Faces in the file are already parallel to its planes; attach after the shape.
+                object.faces = maps::parse_faces(item);
+                if (object.faces.size() != object.planes.size()) {
+                    object.faces.clear();
+                }
             }
             object.angle = number_or(item, "angle", 0.0f);
             object.material = item.value("material", "default");
@@ -488,121 +505,61 @@ std::vector<MapObject> subtract_brush(const MapObject& target, const MapObject& 
     return parts;
 }
 
-bool save_weapon(const std::string& path, const WeaponDef& weapon, std::string& error) {
-    try {
-        json root;
-        root["format"] = "openstrike-weapon";
-        root["version"] = 1;
-        root["id"] = weapon.id;
-        root["damage"] = weapon.damage;
-        root["rpm"] = weapon.rpm;
-        root["magazine"] = weapon.magazine;
-        root["reserve"] = weapon.reserve;
-        root["reload_seconds"] = weapon.reload_seconds;
-        root["range"] = weapon.range;
-        root["armor_penetration"] = weapon.armor_penetration;
-        root["first_shot_spread"] = weapon.first_shot_spread;
-        root["spread_per_shot"] = weapon.spread_per_shot;
-        root["max_spread"] = weapon.max_spread;
-        root["spread_recovery_per_second"] = weapon.spread_recovery_per_second;
-        root["moving_inaccuracy"] = weapon.moving_inaccuracy;
-        root["jumping_inaccuracy"] = weapon.jumping_inaccuracy;
-        root["crouch_accuracy_multiplier"] = weapon.crouch_accuracy_multiplier;
-        root["recoil_recovery_per_second"] = weapon.recoil_recovery_per_second;
-        root["penetration_power"] = weapon.penetration_power;
-        root["pellets"] = weapon.pellets;
-        root["viewmodel"] = weapon.viewmodel;
-        root["skin_name"] = weapon.skin_name;
-        root["skin_texture"] = weapon.skin_texture;
-        root["hit_multipliers"] = json::array();
-        for (const float multiplier : weapon.hit_multipliers) {
-            root["hit_multipliers"].push_back(multiplier);
-        }
-        root["recoil_pattern"] = json::array();
-        for (const RecoilSample& sample : weapon.recoil_pattern) {
-            root["recoil_pattern"].push_back(
-                {{"yaw", sample.yaw_degrees}, {"pitch", sample.pitch_degrees}});
-        }
 
-        if (!ensure_parent(path, error)) {
-            return false;
-        }
-        std::ofstream out{path, std::ios::binary | std::ios::trunc};
-        if (!out) {
-            error = "cannot open weapon for writing: " + path;
-            return false;
-        }
-        out << root.dump(2) << '\n';
-        return true;
-    } catch (const std::exception& ex) {
-        error = ex.what();
-        return false;
-    }
+
+Aabb object_box(const MapObject& object) {
+    return {{object.x, object.y, object.z},
+            {object.x + object.w, object.y + object.d, object.z + object.h}};
 }
 
-bool load_weapon(const std::string& path, WeaponDef& weapon, std::string& error) {
-    try {
-        std::ifstream in{path, std::ios::binary};
-        if (!in) {
-            error = "cannot open weapon for reading: " + path;
-            return false;
-        }
-        json root;
-        in >> root;
-        if (root.value("format", "") != "openstrike-weapon") {
-            error = "not an Open-Strike Wrench weapon";
-            return false;
-        }
-        if (root.value("version", 0) != 1) {
-            error = "unsupported Wrench weapon version";
-            return false;
-        }
+std::vector<Plane> world_planes(const MapObject& object) {
+    return object.planes.empty() ? std::vector<Plane>{}
+                                 : planes_to_world(object.planes, object_box(object));
+}
 
-        WeaponDef parsed;
-        parsed.id = root.value("id", "custom_weapon");
-        parsed.damage = root.value("damage", parsed.damage);
-        parsed.rpm = root.value("rpm", parsed.rpm);
-        parsed.magazine = root.value("magazine", parsed.magazine);
-        parsed.reserve = root.value("reserve", parsed.reserve);
-        parsed.reload_seconds = root.value("reload_seconds", parsed.reload_seconds);
-        parsed.range = root.value("range", parsed.range);
-        parsed.armor_penetration = root.value("armor_penetration", parsed.armor_penetration);
-        parsed.first_shot_spread = root.value("first_shot_spread", parsed.first_shot_spread);
-        parsed.spread_per_shot = root.value("spread_per_shot", parsed.spread_per_shot);
-        parsed.max_spread = root.value("max_spread", parsed.max_spread);
-        parsed.spread_recovery_per_second =
-            root.value("spread_recovery_per_second", parsed.spread_recovery_per_second);
-        parsed.moving_inaccuracy = root.value("moving_inaccuracy", parsed.moving_inaccuracy);
-        parsed.jumping_inaccuracy = root.value("jumping_inaccuracy", parsed.jumping_inaccuracy);
-        parsed.crouch_accuracy_multiplier =
-            root.value("crouch_accuracy_multiplier", parsed.crouch_accuracy_multiplier);
-        parsed.recoil_recovery_per_second =
-            root.value("recoil_recovery_per_second", parsed.recoil_recovery_per_second);
-        parsed.penetration_power = root.value("penetration_power", parsed.penetration_power);
-        parsed.pellets = root.value("pellets", parsed.pellets);
-        parsed.viewmodel = root.value("viewmodel", parsed.viewmodel);
-        parsed.skin_name = root.value("skin_name", parsed.skin_name);
-        parsed.skin_texture = root.value("skin_texture", parsed.skin_texture);
-
-        if (const auto it = root.find("hit_multipliers"); it != root.end() && it->is_array()) {
-            for (std::size_t i = 0; i < parsed.hit_multipliers.size() && i < it->size(); ++i) {
-                parsed.hit_multipliers[i] = (*it)[i].get<float>();
-            }
-        }
-        if (const auto it = root.find("recoil_pattern"); it != root.end() && it->is_array()) {
-            parsed.recoil_pattern.clear();
-            for (const json& sample : *it) {
-                parsed.recoil_pattern.push_back(
-                    {sample.value("yaw", 0.0f), sample.value("pitch", 0.0f)});
-            }
-        }
-
-        weapon = std::move(parsed);
-        return true;
-    } catch (const std::exception& ex) {
-        error = ex.what();
+bool set_world_planes(MapObject& object, const std::vector<Plane>& planes) {
+    const std::optional<Aabb> bounds = convex_bounds(planes);
+    if (!bounds) {
         return false;
     }
+    // Plane order changes when shapes are rebuilt; keep each face's texture by matching normals.
+    if (!object.faces.empty()) {
+        const std::vector<Plane> old_planes = world_planes(object);
+        std::vector<maps::FaceTexture> faces(planes.size());
+        for (std::size_t i = 0; i < planes.size(); ++i) {
+            float best = 0.99f;
+            for (std::size_t j = 0; j < old_planes.size() && j < object.faces.size(); ++j) {
+                const float match = dot(planes[i].normal, old_planes[j].normal);
+                if (match > best) {
+                    best = match;
+                    faces[i] = object.faces[j];
+                }
+            }
+        }
+        object.faces = std::move(faces);
+    }
+    object.x = bounds->min.x;
+    object.y = bounds->min.y;
+    object.z = bounds->min.z;
+    object.w = bounds->max.x - bounds->min.x;
+    object.d = bounds->max.y - bounds->min.y;
+    object.h = bounds->max.z - bounds->min.z;
+    object.slope_height = 0.0f;
+    object.planes = planes_to_local(planes, *bounds);
+    return true;
+}
+
+nlohmann::json faces_json(const std::vector<maps::FaceTexture>& faces) {
+    nlohmann::json values = nlohmann::json::array();
+    for (const maps::FaceTexture& face : faces) {
+        values.push_back({{"material", face.material},
+                          {"offset_u", face.offset_u},
+                          {"offset_v", face.offset_v},
+                          {"scale_u", face.scale_u},
+                          {"scale_v", face.scale_v},
+                          {"rotation", face.rotation}});
+    }
+    return values;
 }
 
 } // namespace ose::editor

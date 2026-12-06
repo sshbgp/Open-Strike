@@ -72,6 +72,9 @@ class CollisionWorld {
     [[nodiscard]] const std::vector<ConvexBrush>& convex_brushes() const {
         return convex_;
     }
+    // Highest solid surface under (x, y) at or below `from_z` (a vertical probe), or the world
+    // ground height if nothing is hit. Used to plant feet on stairs and slopes.
+    [[nodiscard]] float floor_height(float x, float y, float from_z) const;
 
     struct MoveResult {
         bool hit_x = false;

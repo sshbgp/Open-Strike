@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "briscard": {
+      "command": "python3",
+      "args": ["tools/briscard/briscard_mcp.py"]
+    }
+  }
+}

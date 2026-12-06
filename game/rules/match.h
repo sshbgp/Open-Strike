@@ -106,7 +106,8 @@ class Match {
 
     bool plant_bomb(uint32_t player_id, const Vec3& position);
     bool defuse_bomb(uint32_t player_id);
-    void on_player_killed(uint32_t killer_id, uint32_t victim_id);
+    // `kill_reward` < 0 uses MatchConfig::kill_reward (weapon-specific rewards otherwise).
+    void on_player_killed(uint32_t killer_id, uint32_t victim_id, int kill_reward = -1);
 
     [[nodiscard]] RoundPhase phase() const {
         return phase_;

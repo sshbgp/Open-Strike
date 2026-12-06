@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cmath>
 #include "engine/networking/predicting_client.h"
 
 #include <utility>
@@ -17,12 +19,14 @@ PredictingClient::PredictingClient(uint32_t player_id, MovementRules rules, Coll
     : player_id_(player_id), movement_(with_tick_seconds(rules, tick_seconds)),
       world_(std::move(world)) {}
 
-InputCommand PredictingClient::make_command(const MovementInput& input, float yaw_degrees) {
+InputCommand PredictingClient::make_command(const MovementInput& input, float yaw_degrees,
+                                            float pitch_degrees) {
     InputCommand command;
     command.sequence = next_sequence_++;
     command.client_tick = client_tick_++;
     command.movement = input;
     command.yaw_degrees = yaw_degrees;
+    command.pitch_degrees = static_cast<int8_t>(std::lround(std::clamp(pitch_degrees, -89.0f, 89.0f)));
     return command;
 }
 

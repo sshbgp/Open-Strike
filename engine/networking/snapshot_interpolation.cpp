@@ -49,6 +49,7 @@ InterpolatedPlayer SnapshotInterpolator::interpolate_player(uint32_t player_id,
         result.velocity = player->velocity;
         result.ducking = player->ducking;
         result.yaw_degrees = player->yaw_degrees;
+        result.pitch_degrees = player->pitch_degrees;
         result.grounded = player->grounded;
         return result;
     }
@@ -63,6 +64,7 @@ InterpolatedPlayer SnapshotInterpolator::interpolate_player(uint32_t player_id,
         result.velocity = player->velocity;
         result.ducking = player->ducking;
         result.yaw_degrees = player->yaw_degrees;
+        result.pitch_degrees = player->pitch_degrees;
         result.grounded = player->grounded;
         return result;
     }
@@ -90,6 +92,7 @@ InterpolatedPlayer SnapshotInterpolator::interpolate_player(uint32_t player_id,
     result.ducking = a->ducking + (b->ducking - a->ducking) * t;
     const float yaw_delta = std::remainder(b->yaw_degrees - a->yaw_degrees, 360.0f);
     result.yaw_degrees = a->yaw_degrees + yaw_delta * t;
+    result.pitch_degrees = a->pitch_degrees + (b->pitch_degrees - a->pitch_degrees) * t;
     result.grounded = a->grounded;
     return result;
 }

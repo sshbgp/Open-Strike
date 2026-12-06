@@ -41,10 +41,22 @@ const char* input_action_name(InputAction action) {
         return "Use";
     case InputAction::buy:
         return "Buy menu";
-    case InputAction::buy_rifle:
-        return "Buy rifle";
-    case InputAction::buy_armor:
-        return "Buy armour";
+    case InputAction::training:
+        return "Training panel";
+    case InputAction::slot_primary:
+        return "Primary weapon";
+    case InputAction::slot_secondary:
+        return "Secondary weapon";
+    case InputAction::slot_melee:
+        return "Knife";
+    case InputAction::slot_grenade:
+        return "Grenade";
+    case InputAction::inspect:
+        return "Inspect Weapon";
+    case InputAction::zoom:
+        return "Zoom / Scope";
+    case InputAction::drop:
+        return "Drop Weapon";
     case InputAction::scoreboard:
         return "Scoreboard";
     case InputAction::console:
@@ -79,10 +91,22 @@ const char* input_action_config_name(InputAction action) {
         return "+use";
     case InputAction::buy:
         return "+buy";
-    case InputAction::buy_rifle:
-        return "+buy_rifle";
-    case InputAction::buy_armor:
-        return "+buy_armor";
+    case InputAction::training:
+        return "+training";
+    case InputAction::slot_primary:
+        return "slot1";
+    case InputAction::slot_secondary:
+        return "slot2";
+    case InputAction::slot_melee:
+        return "slot3";
+    case InputAction::slot_grenade:
+        return "slot4";
+    case InputAction::inspect:
+        return "+lookatweapon";
+    case InputAction::zoom:
+        return "+attack2";
+    case InputAction::drop:
+        return "drop";
     case InputAction::scoreboard:
         return "+scoreboard";
     case InputAction::console:
@@ -125,14 +149,33 @@ std::optional<InputAction> input_action_from_config_name(std::string_view name) 
     if (key == "use" || key == "+use") {
         return InputAction::use;
     }
+    if (key == "+training" || key == "training" || key == "aim_menu") {
+        return InputAction::training;
+    }
     if (key == "buy" || key == "buymenu" || key == "+buy") {
         return InputAction::buy;
     }
-    if (key == "buy_rifle" || key == "buyrifle" || key == "+buy_rifle") {
-        return InputAction::buy_rifle;
+    // Legacy "+buy_rifle"/"+buy_armor" binds map onto the slot keys they occupied.
+    if (key == "slot1" || key == "buy_rifle" || key == "buyrifle" || key == "+buy_rifle") {
+        return InputAction::slot_primary;
     }
-    if (key == "buy_armor" || key == "buyarmor" || key == "+buy_armor") {
-        return InputAction::buy_armor;
+    if (key == "slot2" || key == "buy_armor" || key == "buyarmor" || key == "+buy_armor") {
+        return InputAction::slot_secondary;
+    }
+    if (key == "slot3") {
+        return InputAction::slot_melee;
+    }
+    if (key == "slot4") {
+        return InputAction::slot_grenade;
+    }
+    if (key == "attack2" || key == "+attack2") {
+        return InputAction::zoom;
+    }
+    if (key == "drop" || key == "+drop") {
+        return InputAction::drop;
+    }
+    if (key == "lookatweapon" || key == "+lookatweapon") {
+        return InputAction::inspect;
     }
     if (key == "scoreboard" || key == "+scoreboard") {
         return InputAction::scoreboard;
@@ -162,6 +205,23 @@ Vec3 wish_dir_from_input(const InputFrame& frame, float yaw_degrees) {
 
     const Vec3 wish = forward * axis_y + right * axis_x;
     return normalized_2d(wish);
+}
+
+ButtonState* button_by_name(InputFrame& frame, std::string_view name) {
+    if (name == "attack") return &frame.fire;
+    if (name == "attack2") return &frame.zoom;
+    if (name == "forward") return &frame.forward;
+    if (name == "back") return &frame.back;
+    if (name == "moveleft") return &frame.left;
+    if (name == "moveright") return &frame.right;
+    if (name == "jump") return &frame.jump;
+    if (name == "duck") return &frame.crouch;
+    if (name == "walk") return &frame.walk;
+    if (name == "reload") return &frame.reload;
+    if (name == "use") return &frame.use;
+    if (name == "inspect") return &frame.inspect;
+    if (name == "drop") return &frame.drop;
+    return nullptr;
 }
 
 } // namespace ose

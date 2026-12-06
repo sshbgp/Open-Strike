@@ -55,14 +55,22 @@ struct RenderSkinnedModel {
     std::vector<std::uint32_t> indices;
 };
 
+// World-weapon model slots: 0 is "none", catalog weapon N uses slot N + 1.
+inline constexpr int kMaxWorldWeaponModels = 64;
+
+// Skinned character model slots (e.g. 0 attackers, 1 defenders).
+inline constexpr int kMaxSkinnedModels = 4;
+
 struct RenderSkinnedPlayer {
     Vec3 position{};
     Vec3 tint{1.0f, 1.0f, 1.0f};
     float yaw_degrees = 0.0f;
     float scale = 1.0f;
     std::vector<std::array<float, 16>> joints;
-    // 0 = no world weapon, 1 = rifle, 2 = pistol. The transform is the complete
-    // weapon-to-world matrix produced from the character hand/socket palette.
+    int model = 0; // skinned model slot, see set_skinned_model
+    // 0 = no world weapon, otherwise weapon catalog id + 1 (see set_world_weapon_model). The
+    // transform is the complete weapon-to-world matrix produced from the character hand/socket
+    // palette.
     int weapon_slot = 0;
     std::array<float, 16> weapon_transform{1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
                                            0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
@@ -117,9 +125,16 @@ class Renderer {
     void set_world_chunks(std::span<const RenderChunk> chunks);
     void set_effect_mesh(const RenderMesh& mesh);
     void set_viewmodel_mesh(const RenderMesh& mesh);
-    void set_skinned_model(const RenderSkinnedModel& model);
+    // Animated first-person model (arms + weapon rig). When set and joints are supplied it is
+    // drawn instead of the static viewmodel mesh. Joint matrices are column-major and map the
+    // model's bind space to viewmodel space (same space as set_viewmodel_mesh vertices).
+    void set_viewmodel_skinned(const RenderSkinnedModel& model);
+    void set_viewmodel_joints(std::span<const std::array<float, 16>> joints);
+    void set_skinned_model(const RenderSkinnedModel& model, int slot = 0);
     void set_skinned_players(std::span<const RenderSkinnedPlayer> players);
     void set_world_weapon_model(int slot, const RenderMesh& mesh);
+    // Blurs the rendered scene behind the UI (0 = off, 1 = full). `darken` dims the blur.
+    void set_backdrop_blur(float strength, float darken = 0.0f);
     void set_scene_visible(bool visible);
     void set_viewmodel_visible(bool visible);
     [[nodiscard]] bool draw(float r, float g, float b);

@@ -105,4 +105,59 @@ TEST_F(WmapLoaderTest, ReportsMissingFile) {
     EXPECT_NE(error.find("cannot open"), std::string::npos);
 }
 
+TEST_F(WmapLoaderTest, LoadsPracticeBotSpawnsWithoutBombsites) {
+    write(R"({
+  "format": "openstrike-wmap",
+  "version": 2,
+  "name": "aim_test",
+  "objects": [
+    {"kind": "brush", "x": -100, "y": -100, "z": -8, "w": 200, "d": 200, "h": 8},
+    {"kind": "terrorist_spawn", "x": 0, "y": 0, "z": 0},
+    {"kind": "counter_terrorist_spawn", "x": 0, "y": 32, "z": 0},
+    {"kind": "bot_spawn", "x": 64, "y": 8, "z": 128, "angle": 180, "property": "strafe"},
+    {"kind": "bot_spawn", "x": 96, "y": -8, "z": 0},
+    {"kind": "bot_spawn", "x": 96, "y": 40, "z": 0, "property": "teleport"}
+  ]
+})");
+    ose::maps::RuntimeMap map;
+    std::string error;
+
+    ASSERT_TRUE(ose::maps::load_runtime_map(path_.string(), map, error)) << error;
+    ASSERT_EQ(map.bot_spawns.size(), 3u);
+    EXPECT_FLOAT_EQ(map.bot_spawns[0].position.z, 128.0f);
+    EXPECT_FLOAT_EQ(map.bot_spawns[0].angle, 180.0f);
+    EXPECT_EQ(map.bot_spawns[0].motion, "strafe");
+    EXPECT_EQ(map.bot_spawns[1].motion, "static");
+    EXPECT_EQ(map.bot_spawns[2].motion, "static"); // unknown motion falls back to static
+    for (const std::string& issue : ose::maps::validate_runtime_map(map)) {
+        EXPECT_EQ(issue.find("bombsite"), std::string::npos) << issue;
+    }
+}
+
+TEST(WmapValidation, OnlyPracticeMapsSkipBombsites) {
+    ose::maps::RuntimeMap map;
+    map.brushes.push_back({});
+    map.brushes.back().box = {{0.0f, 0.0f, 0.0f}, {64.0f, 64.0f, 8.0f}};
+    map.terrorist_spawns.push_back({});
+    map.counter_terrorist_spawns.push_back({});
+
+    const auto has_bombsite_issue = [&] {
+        for (const std::string& issue : ose::maps::validate_runtime_map(map)) {
+            if (issue.find("bombsite") != std::string::npos) {
+                return true;
+            }
+        }
+        return false;
+    };
+    map.name = "de_test";
+    EXPECT_TRUE(has_bombsite_issue());
+    map.name = "wrench_map"; // unprefixed maps are still validated as competitive
+    EXPECT_TRUE(has_bombsite_issue());
+    map.name = "aim_test";
+    EXPECT_FALSE(has_bombsite_issue());
+    map.name = "custom_range";
+    map.bot_spawns.push_back({});
+    EXPECT_FALSE(has_bombsite_issue());
+}
+
 } // namespace

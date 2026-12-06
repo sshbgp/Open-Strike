@@ -1,5 +1,7 @@
 #include "game/maps/map_geometry.h"
 
+#include "engine/renderer/material_layers.h"
+
 #include "game/maps/gltf_loader.h"
 
 #include <algorithm>
@@ -172,7 +174,15 @@ std::size_t append_convex_brush(GeometryMesh& mesh, const RuntimeMap& map, const
         if (points.size() < 3) {
             continue;
         }
-        append_polygon(mesh, map, points, brush.planes[i].normal, material);
+        const FaceTexture texture = i < brush.faces.size() ? brush.faces[i] : FaceTexture{};
+        const std::size_t face_first = mesh.vertices.size();
+        append_polygon(mesh, map, points, brush.planes[i].normal,
+                       texture.material.empty() ? material : material_info(texture.material));
+        for (std::size_t v = face_first; v < mesh.vertices.size(); ++v) {
+            const auto [u, w] = face_uv(mesh.vertices[v].position, brush.planes[i].normal, texture);
+            mesh.vertices[v].u = u;
+            mesh.vertices[v].v = w;
+        }
         ++faces;
     }
     return faces;
@@ -260,6 +270,9 @@ MaterialInfo material_info(std::string_view name) {
     if (key == "dev_orange") {
         return {{0.86f, 0.47f, 0.16f}, 1.0f, 9};
     }
+    if (const int layer = material_layer_index(key); layer >= static_cast<int>(kPhotoMaterialFirst)) {
+        return {{0.78f, 0.78f, 0.78f}, 1.0f, layer}; // photographic texture supplies the colour
+    }
     return {{0.52f, 0.53f, 0.55f}, 1.0f};
 }
 
@@ -331,6 +344,11 @@ std::vector<GeometryChunk> build_map_chunks(const RuntimeMap& map) {
     std::vector<GeometryChunk> chunks;
     chunks.reserve(map.brushes.size() + map.props.size());
     for (const MapBrush& brush : map.brushes) {
+        // Collision-only brushes (art comes from props built in Blender).
+        if (brush.material == "clip" || brush.material == "nodraw" ||
+            brush.material == "playerclip") {
+            continue;
+        }
         GeometryChunk chunk;
         chunk.bounds = brush.box;
         append_brush(chunk.mesh, map, brush);
@@ -372,6 +390,31 @@ GeometryMesh build_map_geometry(const RuntimeMap& map) {
         }
     }
     return mesh;
+}
+
+
+std::pair<float, float> face_uv(const Vec3& point, const Vec3& normal, const FaceTexture& texture) {
+    // World-aligned planar projection on the dominant axis, so neighbouring brushes line up.
+    const Vec3 n{std::abs(normal.x), std::abs(normal.y), std::abs(normal.z)};
+    float u = 0.0f;
+    float v = 0.0f;
+    if (n.z >= n.x && n.z >= n.y) {
+        u = point.x;
+        v = -point.y;
+    } else if (n.x >= n.y) {
+        u = point.y;
+        v = -point.z;
+    } else {
+        u = point.x;
+        v = -point.z;
+    }
+    const float radians = texture.rotation * kPi / 180.0f;
+    const float c = std::cos(radians);
+    const float s = std::sin(radians);
+    const float ru = u * c - v * s;
+    const float rv = u * s + v * c;
+    return {ru / (64.0f * texture.scale_u) + texture.offset_u,
+            rv / (64.0f * texture.scale_v) + texture.offset_v};
 }
 
 } // namespace ose::maps

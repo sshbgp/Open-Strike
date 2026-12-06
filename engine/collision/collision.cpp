@@ -428,4 +428,50 @@ bool CollisionWorld::hull_overlaps_solid(const Vec3& feet_position,
     return false;
 }
 
+float CollisionWorld::floor_height(float x, float y, float from_z) const {
+    float best = ground_z_;
+    const auto consider = [&](float z) {
+        if (z <= from_z && z > best) {
+            best = z;
+        }
+    };
+    for (const Aabb& box : boxes_) {
+        if (x >= box.min.x && x <= box.max.x && y >= box.min.y && y <= box.max.y) {
+            consider(box.max.z);
+        }
+    }
+    for (const Slope& slope : slopes_) {
+        const Aabb& box = slope.box;
+        if (x >= box.min.x && x <= box.max.x && y >= box.min.y && y <= box.max.y) {
+            const float width = std::max(box.max.x - box.min.x, 1e-3f);
+            consider(box.max.z + slope.rise * std::clamp((x - box.min.x) / width, 0.0f, 1.0f));
+        }
+    }
+    // Convex brush: the vertical line enters through the lowest upward-facing plane above it and
+    // must be inside every side plane.
+    for (const ConvexBrush& brush : convex_) {
+        if (x < brush.bounds.min.x || x > brush.bounds.max.x || y < brush.bounds.min.y ||
+            y > brush.bounds.max.y) {
+            continue;
+        }
+        float top = brush.bounds.max.z;
+        float bottom = brush.bounds.min.z;
+        bool inside = true;
+        for (const Plane& plane : brush.planes) {
+            const float side = plane.distance - plane.normal.x * x - plane.normal.y * y;
+            if (std::abs(plane.normal.z) < 1e-4f) {
+                inside = inside && side >= -0.01f;
+            } else if (plane.normal.z > 0.0f) {
+                top = std::min(top, side / plane.normal.z);
+            } else {
+                bottom = std::max(bottom, side / plane.normal.z);
+            }
+        }
+        if (inside && top >= bottom) {
+            consider(top);
+        }
+    }
+    return best;
+}
+
 } // namespace ose

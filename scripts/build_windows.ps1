@@ -35,7 +35,7 @@ if (-not (Test-Path (Join-Path $msysBin "g++.exe"))) {
     throw "MSYS2 UCRT64 GCC not found at $msysBin. Run scripts/setup_windows.ps1 first."
 }
 $env:Path = "$msysBin;$env:Path"
-# Help find_package() locate MSYS2-provided Vulkan/SDL/etc. without hardcoding it
+# Help find_package() locate MSYS2-provided packages without hardcoding it
 # into the CMake project.
 $env:CMAKE_PREFIX_PATH = "$msysPrefix;$env:CMAKE_PREFIX_PATH"
 

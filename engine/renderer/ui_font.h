@@ -16,6 +16,30 @@ inline void add_default_ui_font(ImGuiIO& io) {
         return;
     }
 
+    // Bundled UI typeface (Barlow Semi Condensed, SIL OFL 1.1, assets/fonts/OFL.txt).
+    // Font 0 is the regular UI face; font 1 (bold) is used by the HUD for numbers/titles.
+    const ImWchar* bundled_ranges = io.Fonts->GetGlyphRangesDefault();
+    std::error_code bundled_error;
+    if (std::filesystem::exists("assets/fonts/BarlowSemiCondensed-Medium.ttf", bundled_error) &&
+        io.Fonts->AddFontFromFileTTF("assets/fonts/BarlowSemiCondensed-Medium.ttf", 17.0f, nullptr,
+                                     bundled_ranges) != nullptr) {
+        // Lucide icons (assets/fonts/lucide.ttf, ISC) merged into each face; see icons.h.
+        const bool icons = std::filesystem::exists("assets/fonts/lucide.ttf", bundled_error);
+        ImFontConfig merge;
+        merge.MergeMode = true;
+        merge.GlyphOffset = {0.0f, 2.0f};
+        if (icons) {
+            (void)io.Fonts->AddFontFromFileTTF("assets/fonts/lucide.ttf", 17.0f, &merge);
+        }
+        if (std::filesystem::exists("assets/fonts/BarlowSemiCondensed-Bold.ttf", bundled_error) &&
+            io.Fonts->AddFontFromFileTTF("assets/fonts/BarlowSemiCondensed-Bold.ttf", 17.0f,
+                                         nullptr, bundled_ranges) != nullptr &&
+            icons) {
+            (void)io.Fonts->AddFontFromFileTTF("assets/fonts/lucide.ttf", 17.0f, &merge);
+        }
+        return;
+    }
+
     std::array<std::filesystem::path, 8> candidates{};
     std::size_t count = 0;
 #if defined(_WIN32)

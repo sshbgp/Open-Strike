@@ -32,12 +32,18 @@ add_library(OpenStrike::Sim ALIAS os_sim)
 
 add_library(os_weapons STATIC
     weapons/weapon.cpp
+    weapons/weapon_catalog.cpp
     weapons/combat.cpp
+    weapons/grenade.cpp
+    weapons/weapon_file.cpp
+    weapons/dropped_weapons.cpp
 )
 
 target_include_directories(os_weapons PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(os_weapons PUBLIC cxx_std_26)
-target_link_libraries(os_weapons PUBLIC os_sim os_core)
+target_link_libraries(os_weapons PUBLIC os_sim os_core PRIVATE nlohmann_json::nlohmann_json)
+# nlohmann/json 3.11 uses std::is_trivial, deprecated in C++26 (same as os_wrench_core).
+set_source_files_properties(weapons/weapon_file.cpp PROPERTIES COMPILE_OPTIONS -Wno-deprecated-declarations)
 os_set_warnings(os_weapons)
 add_library(OpenStrike::Weapons ALIAS os_weapons)
 
@@ -51,6 +57,7 @@ add_library(os_net STATIC
     networking/lag_compensation.cpp
     networking/udp_socket.cpp
     networking/network_client.cpp
+    networking/control_server.cpp
 )
 
 target_include_directories(os_net PUBLIC ${PROJECT_SOURCE_DIR})

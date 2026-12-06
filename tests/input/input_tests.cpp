@@ -110,3 +110,10 @@ TEST(InputBindings, AcceptsCanonicalAndAliasNames) {
     EXPECT_EQ(input_action_from_config_name("toggleconsole"), InputAction::console);
     EXPECT_FALSE(input_action_from_config_name("+noclip").has_value());
 }
+
+TEST(InputMath, ButtonByNameMapsConsoleNames) {
+    ose::InputFrame frame;
+    EXPECT_EQ(ose::button_by_name(frame, "attack"), &frame.fire);
+    EXPECT_EQ(ose::button_by_name(frame, "duck"), &frame.crouch);
+    EXPECT_EQ(ose::button_by_name(frame, "nope"), nullptr);
+}

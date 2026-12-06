@@ -1,0 +1,19 @@
+# Used when configuring with -DOS_ENABLE_CLANG_TIDY=ON. Focused on real defects; style is
+# handled by .clang-format.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  performance-*,
+  modernize-use-nullptr,
+  modernize-use-override,
+  modernize-use-emplace,
+  readability-misleading-indentation,
+  readability-redundant-smartptr-get,
+  cppcoreguidelines-slicing,
+  misc-redundant-expression,
+  misc-unused-using-decls
+WarningsAsErrors: ''
+HeaderFilterRegex: '^.*/(engine|game|server|editor|tools)/.*'
+FormatStyle: file

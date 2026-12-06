@@ -24,10 +24,16 @@ enum class InputAction : int {
     reload,
     use,
     buy,
-    buy_rifle,
-    buy_armor,
+    slot_primary,
+    slot_secondary,
+    slot_melee,
     scoreboard,
     console,
+    training,
+    slot_grenade,
+    inspect,
+    zoom,
+    drop, // G: drop the held weapon
     count,
 };
 
@@ -59,8 +65,14 @@ struct InputFrame {
     ButtonState reload;     // R
     ButtonState use;        // E (plant/defuse)
     ButtonState buy;        // B (toggle buy menu)
-    ButtonState buy_rifle;  // 1
-    ButtonState buy_armor;  // 2
+    ButtonState training;   // T (practice training panel)
+    ButtonState slot_primary;   // 1
+    ButtonState slot_secondary; // 2
+    ButtonState slot_melee;     // 3
+    ButtonState slot_grenade;   // 4 (press again to cycle)
+    ButtonState inspect;        // F (look at weapon)
+    ButtonState zoom;           // right mouse (scope)
+    ButtonState drop;           // G (drop weapon)
     ButtonState scoreboard; // Tab
     ButtonState console;    // ~ / grave
 
@@ -74,6 +86,10 @@ struct InputFrame {
         return (forward.down ? 1.0f : 0.0f) - (back.down ? 1.0f : 0.0f);
     }
 };
+
+// Console "+name"/"-name" button names (attack, attack2, forward, back, moveleft, moveright,
+// jump, duck, walk, reload, use, inspect) -> the frame's button; nullptr when unknown.
+[[nodiscard]] ButtonState* button_by_name(InputFrame& frame, std::string_view name);
 
 // Converts held movement keys + yaw (degrees) into a world-space horizontal wish
 // direction. Returns a zero vector when there is no movement input.

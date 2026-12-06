@@ -10,17 +10,37 @@
 #include "engine/networking/udp_socket.h"
 #include "engine/platform/platform.h"
 #include "engine/renderer/renderer.h"
+#include "engine/weapons/scope.h"
 #include "engine/weapons/combat.h"
 #include "engine/weapons/weapon.h"
+#include "engine/weapons/weapon_catalog.h"
+#include "game/bots/bots.h"
+#include "game/client/effects.h"
+#include "game/client/game_audio.h"
+#include "game/client/grenades.h"
+#include "engine/networking/control_server.h"
+#include "engine/weapons/dropped_weapons.h"
+#include "game/client/loadout.h"
+#include "game/client/console_window.h"
+#include "game/client/main_menu.h"
+#include "game/client/meshes.h"
+#include "game/client/settings_screen.h"
+#include "game/client/widgets.h"
 #include "game/maps/animation_state_machine.h"
 #include "game/maps/gltf_loader.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/player_model.h"
+#include "game/maps/ragdoll.h"
 #include "game/maps/skinned_gltf.h"
+#include "game/maps/viewmodel_animator.h"
 #include "game/maps/wmap_loader.h"
+#include "game/ui/front_end.h"
+#include "game/ui/training.h"
 #include "game/ui/hud.h"
 
 #include "engine/weapons/weapon_catalog.h"
+#include "engine/renderer/icons.h"
+
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -34,7 +54,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <set>
 #include <format>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -42,6 +64,8 @@
 #include <unordered_map>
 
 namespace {
+
+using namespace ose::client;
 
 using namespace ose;
 
@@ -100,544 +124,6 @@ void forward_sdl_event(const void* event) {
     return std::filesystem::current_path();
 }
 
-struct Tracer {
-    Vec3 start{};
-    Vec3 end{};
-    float life = 0.0f;
-    float max_life = 0.06f;
-};
-
-struct Particle {
-    Vec3 position{};
-    Vec3 velocity{};
-    Vec3 color{1.0f, 0.8f, 0.3f};
-    float life = 0.0f;
-    float max_life = 0.35f;
-    float size = 2.0f;
-};
-
-struct PracticeBot {
-    Vec3 position{};
-    Vec3 spawn{};
-    float yaw = 0.0f;
-    float health = 100.0f;
-    bool alive = true;
-    double respawn_at = 0.0;
-    float phase = 0.0f;
-};
-
-void append_effect_quad(RenderMesh& mesh, const Vec3& center, const Vec3& right, const Vec3& up,
-                        const Vec3& color, float half_size) {
-    const Vec3 normal = normalized(cross(right, up));
-    const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
-    mesh.vertices.push_back(
-        {center - right * half_size - up * half_size, normal, color, 0.0f, 0.0f, 0.0f});
-    mesh.vertices.push_back(
-        {center + right * half_size - up * half_size, normal, color, 1.0f, 0.0f, 0.0f});
-    mesh.vertices.push_back(
-        {center + right * half_size + up * half_size, normal, color, 1.0f, 1.0f, 0.0f});
-    mesh.vertices.push_back(
-        {center - right * half_size + up * half_size, normal, color, 0.0f, 1.0f, 0.0f});
-    mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
-}
-
-void append_effect_line(RenderMesh& mesh, const Vec3& a, const Vec3& b, const Vec3& color,
-                        float thickness, const Vec3& camera_forward, const Vec3& camera_right) {
-    const Vec3 direction = normalized(b - a);
-    Vec3 side = normalized(cross(direction, camera_forward));
-    if (length_squared(side) < 1.0e-6f) {
-        side = camera_right;
-    }
-    const Vec3 up = normalized(cross(side, direction));
-    const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
-    mesh.vertices.push_back({a - side * thickness, up, color, 0.0f, 0.0f, 0.0f});
-    mesh.vertices.push_back({a + side * thickness, up, color, 1.0f, 0.0f, 0.0f});
-    mesh.vertices.push_back({b + side * thickness, up, color, 1.0f, 1.0f, 0.0f});
-    mesh.vertices.push_back({b - side * thickness, up, color, 0.0f, 1.0f, 0.0f});
-    mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
-}
-
-void append_effect_wire_box(RenderMesh& mesh, const Aabb& box, const Vec3& color,
-                            const Vec3& camera_forward, const Vec3& camera_right) {
-    const std::array<Vec3, 8> corners{{
-        {box.min.x, box.min.y, box.min.z},
-        {box.max.x, box.min.y, box.min.z},
-        {box.max.x, box.max.y, box.min.z},
-        {box.min.x, box.max.y, box.min.z},
-        {box.min.x, box.min.y, box.max.z},
-        {box.max.x, box.min.y, box.max.z},
-        {box.max.x, box.max.y, box.max.z},
-        {box.min.x, box.max.y, box.max.z},
-    }};
-    constexpr std::array<std::pair<int, int>, 12> edges{{
-        {0, 1},
-        {1, 2},
-        {2, 3},
-        {3, 0},
-        {4, 5},
-        {5, 6},
-        {6, 7},
-        {7, 4},
-        {0, 4},
-        {1, 5},
-        {2, 6},
-        {3, 7},
-    }};
-    for (const auto& [a, b] : edges) {
-        append_effect_line(mesh, corners[static_cast<std::size_t>(a)],
-                           corners[static_cast<std::size_t>(b)], color, 0.35f, camera_forward,
-                           camera_right);
-    }
-}
-
-void append_tracer(RenderMesh& mesh, const Tracer& tracer, const Vec3& camera_forward,
-                   const Vec3& camera_right, const Vec3& camera_up) {
-    const Vec3 direction = normalized(tracer.end - tracer.start);
-    Vec3 side = normalized(cross(direction, camera_forward));
-    if (length_squared(side) < 1.0e-6f) {
-        side = camera_right;
-    }
-    const Vec3 up = normalized(cross(side, direction));
-    (void)camera_up;
-    const float width = 2.0f;
-    const Vec3 color{1.0f, 0.82f, 0.28f};
-    const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
-    mesh.vertices.push_back({tracer.start - side * width, up, color, 0.0f, 0.0f, 0.0f});
-    mesh.vertices.push_back({tracer.start + side * width, up, color, 1.0f, 0.0f, 0.0f});
-    mesh.vertices.push_back({tracer.end + side * width, up, color, 1.0f, 1.0f, 0.0f});
-    mesh.vertices.push_back({tracer.end - side * width, up, color, 0.0f, 1.0f, 0.0f});
-    mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
-}
-
-struct ViewmodelBob {
-    float time = 0.0f;
-    float last_time = 0.0f;
-    float last_speed = 0.0f;
-    float vertical = 0.0f;
-    float lateral = 0.0f;
-};
-
-[[nodiscard]] ImVec4 console_color(ConsoleColor color) {
-    switch (color) {
-    case ConsoleColor::info:
-        return {0.64f, 0.78f, 0.94f, 1.0f};
-    case ConsoleColor::success:
-        return {0.52f, 0.90f, 0.58f, 1.0f};
-    case ConsoleColor::warning:
-        return {0.98f, 0.78f, 0.30f, 1.0f};
-    case ConsoleColor::error:
-        return {0.98f, 0.38f, 0.35f, 1.0f};
-    case ConsoleColor::command:
-        return {0.55f, 0.78f, 1.0f, 1.0f};
-    case ConsoleColor::normal:
-        break;
-    }
-    return {0.92f, 0.94f, 0.96f, 1.0f};
-}
-
-void push_console_style() {
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4{0.055f, 0.058f, 0.06f, 0.97f});
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.075f, 0.078f, 0.08f, 0.98f});
-    ImGui::PushStyleColor(ImGuiCol_TitleBg, ImVec4{0.16f, 0.165f, 0.17f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4{0.21f, 0.215f, 0.22f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.18f, 0.185f, 0.19f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{0.27f, 0.275f, 0.28f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.33f, 0.335f, 0.34f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4{0.24f, 0.245f, 0.25f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4{0.32f, 0.325f, 0.33f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4{0.38f, 0.385f, 0.39f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4{0.0f, 0.0f, 0.0f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4{0.10f, 0.105f, 0.11f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4{0.14f, 0.145f, 0.15f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{0.20f, 0.20f, 0.20f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4{0.08f, 0.085f, 0.09f, 0.80f});
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4{0.32f, 0.325f, 0.33f, 0.80f});
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4{0.42f, 0.425f, 0.43f, 0.90f});
-    ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4{0.50f, 0.505f, 0.51f, 0.90f});
-    ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, ImVec4{0.35f, 0.355f, 0.36f, 0.80f});
-}
-
-void pop_console_style() {
-    ImGui::PopStyleColor(19);
-    ImGui::PopStyleVar(3);
-}
-
-const ImVec4 kCs2SelectedNavColor{0.51f, 0.847f, 1.0f, 1.0f};
-const ImVec4 kCs2MutedTextColor{0.62f, 0.66f, 0.70f, 1.0f};
-
-void draw_home_background(const ImVec2& size) {
-    ImDrawList* draw = ImGui::GetBackgroundDrawList();
-    draw->AddRectFilledMultiColor({0.0f, 0.0f}, size, IM_COL32(15, 18, 23, 255),
-                                  IM_COL32(11, 14, 19, 255), IM_COL32(4, 6, 9, 255),
-                                  IM_COL32(7, 9, 13, 255));
-    draw->AddCircleFilled({size.x * 0.52f, size.y * 0.58f}, size.y * 0.6f,
-                          IM_COL32(25, 70, 110, 16), 64);
-
-    constexpr float dot_spacing = 44.0f;
-    for (float y = 20.0f; y < size.y; y += dot_spacing) {
-        for (float x = 20.0f; x < size.x; x += dot_spacing) {
-            draw->AddCircleFilled({x, y}, 1.0f, IM_COL32(130, 190, 255, 14));
-        }
-    }
-
-    for (float x = -size.y; x < size.x; x += 128.0f) {
-        draw->AddLine({x, size.y}, {x + size.y, 0.0f}, IM_COL32(120, 170, 255, 9));
-    }
-
-    draw->AddRectFilled({0.0f, 0.0f}, {size.x, 64.0f}, IM_COL32(8, 11, 15, 238));
-    draw->AddLine({0.0f, 64.0f}, {size.x, 64.0f}, IM_COL32(255, 255, 255, 22));
-}
-bool home_mode_card(const char* title, const char* subtitle, bool selected, int index) {
-    static std::array<float, 8> hover_animation{};
-    const float width = ImGui::GetContentRegionAvail().x;
-    const ImVec2 position = ImGui::GetCursorScreenPos();
-    const bool clicked = ImGui::InvisibleButton(title, ImVec2{width, 56.0f});
-    const bool hovered = ImGui::IsItemHovered();
-    const float delta_time = std::min(ImGui::GetIO().DeltaTime, 0.05f);
-    float& hover = hover_animation[static_cast<std::size_t>(index) % hover_animation.size()];
-    hover += ((hovered ? 1.0f : 0.0f) - hover) * std::min(1.0f, delta_time * 14.0f);
-
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    const ImU32 background =
-        selected ? IM_COL32(130, 216, 255, 28)
-                 : IM_COL32(255, 255, 255, static_cast<int>(std::round(hover * 10.0f)));
-    draw->AddRectFilled(position, {position.x + width, position.y + 56.0f}, background, 7.0f);
-    if (selected) {
-        draw->AddRectFilled({position.x, position.y + 10.0f},
-                            {position.x + 3.0f, position.y + 46.0f}, IM_COL32(130, 216, 255, 255),
-                            1.5f);
-    }
-    if (selected || hover > 0.01f) {
-        const int chevron_alpha = selected ? 255 : static_cast<int>(std::round(hover * 190.0f));
-        draw->AddText(ImGui::GetFont(), 18.0f, {position.x + width - 24.0f, position.y + 17.0f},
-                      IM_COL32(130, 216, 255, chevron_alpha), ">");
-    }
-
-    draw->AddText(ImGui::GetFont(), 17.0f, {position.x + 16.0f, position.y + 9.0f},
-                  selected ? IM_COL32(130, 216, 255, 255) : IM_COL32(235, 240, 245, 255), title);
-    draw->AddText(ImGui::GetFont(), 12.0f, {position.x + 16.0f, position.y + 32.0f},
-                  IM_COL32(145, 155, 165, 255), subtitle);
-    return clicked;
-}
-
-bool primary_button(const char* label, const ImVec2& size) {
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.51f, 0.847f, 1.0f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{0.63f, 0.90f, 1.0f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.40f, 0.75f, 0.92f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.02f, 0.05f, 0.08f, 1.0f});
-    const bool pressed = ImGui::Button(label, size);
-    ImGui::PopStyleColor(4);
-    return pressed;
-}
-
-void settings_icon(int kind, const ImVec2& center, float size, ImU32 color) {
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    switch (kind) {
-    case 0:
-        draw->AddRect({center.x - size * 0.48f, center.y - size * 0.34f},
-                      {center.x + size * 0.48f, center.y + size * 0.22f}, color, 2.0f, 0, 1.5f);
-        draw->AddLine({center.x, center.y + size * 0.22f}, {center.x, center.y + size * 0.40f},
-                      color, 1.5f);
-        draw->AddLine({center.x - size * 0.24f, center.y + size * 0.42f},
-                      {center.x + size * 0.24f, center.y + size * 0.42f}, color, 1.5f);
-        break;
-    case 1:
-        for (int i = 0; i < 3; ++i) {
-            const float y = center.y + (static_cast<float>(i) - 1.0f) * size * 0.28f;
-            draw->AddLine({center.x - size * 0.46f, y}, {center.x + size * 0.46f, y}, color, 1.2f);
-            const float x = center.x + (i == 0   ? -size * 0.18f
-                                        : i == 1 ? size * 0.22f
-                                                 : -size * 0.04f);
-            draw->AddCircleFilled({x, y}, size * 0.10f, color, 12);
-        }
-        break;
-    case 2:
-        draw->AddRectFilled({center.x - size * 0.46f, center.y - size * 0.12f},
-                            {center.x - size * 0.22f, center.y + size * 0.12f}, color, 1.0f);
-        draw->AddTriangleFilled({center.x - size * 0.22f, center.y - size * 0.12f},
-                                {center.x - size * 0.22f, center.y + size * 0.12f},
-                                {center.x + size * 0.08f, center.y + size * 0.34f}, color);
-        draw->AddTriangleFilled({center.x - size * 0.22f, center.y - size * 0.12f},
-                                {center.x - size * 0.22f, center.y + size * 0.12f},
-                                {center.x + size * 0.08f, center.y - size * 0.34f}, color);
-        draw->AddCircle({center.x + size * 0.18f, center.y}, size * 0.24f, color, 16, 1.4f);
-        break;
-    case 3:
-        draw->AddCircle({center.x, center.y}, size * 0.27f, color, 20, 1.4f);
-        draw->AddLine({center.x - size * 0.48f, center.y}, {center.x - size * 0.10f, center.y},
-                      color, 1.4f);
-        draw->AddLine({center.x + size * 0.10f, center.y}, {center.x + size * 0.48f, center.y},
-                      color, 1.4f);
-        draw->AddLine({center.x, center.y - size * 0.48f}, {center.x, center.y - size * 0.10f},
-                      color, 1.4f);
-        draw->AddLine({center.x, center.y + size * 0.10f}, {center.x, center.y + size * 0.48f},
-                      color, 1.4f);
-        break;
-    default:
-        draw->AddRect({center.x - size * 0.50f, center.y - size * 0.28f},
-                      {center.x + size * 0.50f, center.y + size * 0.28f}, color, 2.0f, 0, 1.4f);
-        for (int i = 0; i < 3; ++i) {
-            const float x = center.x - size * 0.30f + static_cast<float>(i) * size * 0.30f;
-            draw->AddLine({x, center.y - size * 0.06f}, {x + size * 0.12f, center.y - size * 0.06f},
-                          color, 1.2f);
-        }
-        draw->AddLine({center.x - size * 0.20f, center.y + size * 0.14f},
-                      {center.x + size * 0.20f, center.y + size * 0.14f}, color, 1.2f);
-        break;
-    }
-}
-
-bool settings_toggle(const char* id, bool value) {
-    const float width = 44.0f;
-    const float height = 24.0f;
-    const ImVec2 position = ImGui::GetCursorScreenPos();
-    const bool clicked = ImGui::InvisibleButton(id, ImVec2{width, height});
-    const bool hovered = ImGui::IsItemHovered();
-    const bool next = clicked ? !value : value;
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    const ImU32 background =
-        next ? IM_COL32(130, 216, 255, 255) : IM_COL32(255, 255, 255, hovered ? 58 : 38);
-    draw->AddRectFilled(position, {position.x + width, position.y + height}, background,
-                        height * 0.5f);
-    const float knob_x = position.x + (next ? width - height * 0.5f : height * 0.5f);
-    draw->AddCircleFilled({knob_x, position.y + height * 0.5f}, height * 0.5f - 3.0f,
-                          IM_COL32(255, 255, 255, 255), 20);
-    return next;
-}
-
-bool settings_category_button(int category, const char* label, bool selected) {
-    const float width = ImGui::GetContentRegionAvail().x;
-    const ImVec2 position = ImGui::GetCursorScreenPos();
-    const bool clicked = ImGui::InvisibleButton(label, ImVec2{width, 44.0f});
-    const bool hovered = ImGui::IsItemHovered();
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    if (selected || hovered) {
-        draw->AddRectFilled(position, {position.x + width, position.y + 44.0f},
-                            selected ? IM_COL32(130, 216, 255, 24) : IM_COL32(255, 255, 255, 9),
-                            7.0f);
-    }
-    if (selected) {
-        draw->AddRectFilled({position.x, position.y + 8.0f},
-                            {position.x + 3.0f, position.y + 36.0f}, IM_COL32(130, 216, 255, 255),
-                            1.5f);
-    }
-    const ImU32 color = selected ? IM_COL32(130, 216, 255, 255) : IM_COL32(220, 226, 232, 255);
-    settings_icon(category, {position.x + 22.0f, position.y + 22.0f}, 18.0f, color);
-    draw->AddText(ImGui::GetFont(), 15.0f, {position.x + 44.0f, position.y + 13.0f}, color, label);
-    return clicked;
-}
-
-void draw_crosshair_preview(ImDrawList* draw, const ImVec2& center, float scale, int style,
-                            float length, float gap, float thickness, bool t_style, bool dot,
-                            bool outline, ImU32 color, ImU32 outline_color) {
-    const float size = std::clamp(length, 0.0f, 20.0f) * scale;
-    const float gap_px = std::max(0.0f, std::clamp(gap, -10.0f, 20.0f) * scale);
-    const float thickness_px = std::max(1.0f, std::clamp(thickness, 0.0f, 8.0f) * scale);
-    const auto line = [&](ImVec2 a, ImVec2 b, ImU32 line_color, float width) {
-        draw->AddLine(a, b, line_color, width);
-    };
-    const auto bar = [&](ImVec2 a, ImVec2 b) {
-        if (outline) {
-            line(a, b, outline_color, thickness_px + 2.0f * scale);
-        }
-        line(a, b, color, thickness_px);
-    };
-
-    if (style == 6) {
-        draw->AddCircleFilled(center, thickness_px * 1.1f, color);
-        return;
-    }
-    if (style == 8) {
-        const float half = gap_px + size;
-        if (outline) {
-            draw->AddRect({center.x - half, center.y - half}, {center.x + half, center.y + half},
-                          outline_color, 0.0f, 0, thickness_px + 2.0f * scale);
-        }
-        draw->AddRect({center.x - half, center.y - half}, {center.x + half, center.y + half}, color,
-                      0.0f, 0, thickness_px);
-        return;
-    }
-    if (style == 1 || style == 3) {
-        if (outline) {
-            draw->AddCircle(center, gap_px + size, outline_color, 64, thickness_px + 2.0f * scale);
-        }
-        draw->AddCircle(center, gap_px + size, color, 64, thickness_px);
-        if (dot) {
-            draw->AddCircleFilled(center, thickness_px * 1.1f, color);
-        }
-        return;
-    }
-
-    bar({center.x - gap_px - size, center.y}, {center.x - gap_px, center.y});
-    bar({center.x + gap_px, center.y}, {center.x + gap_px + size, center.y});
-    bar({center.x, center.y + gap_px}, {center.x, center.y + gap_px + size});
-    if (!t_style) {
-        bar({center.x, center.y - gap_px - size}, {center.x, center.y - gap_px});
-    }
-    if (dot) {
-        draw->AddCircleFilled(center, thickness_px * 1.1f, color);
-    }
-}
-
-[[nodiscard]] std::string lower_copy(std::string_view text) {
-    std::string value{text};
-    std::transform(value.begin(), value.end(), value.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return value;
-}
-
-[[nodiscard]] int find_clip(const ose::maps::SkinnedModel& model, std::string_view name) {
-    const std::string key = lower_copy(name);
-    for (std::size_t i = 0; i < model.clips.size(); ++i) {
-        if (lower_copy(model.clips[i].name) == key) {
-            return static_cast<int>(i);
-        }
-    }
-    for (std::size_t i = 0; i < model.clips.size(); ++i) {
-        const std::string clip = lower_copy(model.clips[i].name);
-        const bool matches = (key == "idle" && clip.find("idle") != std::string::npos) ||
-                             (key == "walk" && clip.find("walk") != std::string::npos) ||
-                             (key == "fire" && (clip.find("shot") != std::string::npos ||
-                                                clip.find("fire") != std::string::npos)) ||
-                             (key == "reload" && clip.find("reload") != std::string::npos);
-        if (matches) {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
-}
-
-[[nodiscard]] ose::RenderMesh to_world_weapon_render_mesh(const ose::maps::GeometryMesh& geometry,
-                                                          float target_length) {
-    ose::RenderMesh mesh;
-    if (geometry.vertices.empty()) {
-        return mesh;
-    }
-    ose::Vec3 min = geometry.vertices.front().position;
-    ose::Vec3 max = min;
-    for (const ose::maps::GeometryVertex& vertex : geometry.vertices) {
-        min = {std::min(min.x, vertex.position.x), std::min(min.y, vertex.position.y),
-               std::min(min.z, vertex.position.z)};
-        max = {std::max(max.x, vertex.position.x), std::max(max.y, vertex.position.y),
-               std::max(max.z, vertex.position.z)};
-    }
-    const ose::Vec3 extent = max - min;
-    const float longest = std::max({extent.x, extent.y, extent.z, 0.001f});
-    const float scale = target_length / longest;
-    const ose::Vec3 center = (min + max) * 0.5f;
-    mesh.vertices.reserve(geometry.vertices.size());
-    for (const ose::maps::GeometryVertex& vertex : geometry.vertices) {
-        const ose::Vec3 position = (vertex.position - center) * scale;
-        mesh.vertices.push_back(
-            {position, vertex.normal, vertex.color, vertex.u, vertex.v, vertex.material});
-    }
-    mesh.indices = geometry.indices;
-    return mesh;
-}
-
-[[nodiscard]] ose::RenderMesh
-to_viewmodel_weapon_render_mesh(const ose::maps::GeometryMesh& geometry, float target_length) {
-    ose::RenderMesh mesh;
-    if (geometry.vertices.empty()) {
-        return mesh;
-    }
-    ose::Vec3 min = geometry.vertices.front().position;
-    ose::Vec3 max = min;
-    for (const ose::maps::GeometryVertex& vertex : geometry.vertices) {
-        min = {std::min(min.x, vertex.position.x), std::min(min.y, vertex.position.y),
-               std::min(min.z, vertex.position.z)};
-        max = {std::max(max.x, vertex.position.x), std::max(max.y, vertex.position.y),
-               std::max(max.z, vertex.position.z)};
-    }
-    const ose::Vec3 extent = max - min;
-    const float longest = std::max({extent.x, extent.y, extent.z, 0.001f});
-    const float scale = target_length / longest;
-    const ose::Vec3 center = (min + max) * 0.5f;
-    mesh.vertices.reserve(geometry.vertices.size());
-    for (const ose::maps::GeometryVertex& vertex : geometry.vertices) {
-        const ose::Vec3 local = vertex.position - center;
-        // glTF weapon assets point along +X with +Z up. The viewmodel camera
-        // looks down -Z with +Y up. Rotate the asset basis into view space.
-        const ose::Vec3 position{local.y * scale, local.z * scale, local.x * scale};
-        const ose::Vec3 normal{vertex.normal.y, vertex.normal.z, vertex.normal.x};
-        mesh.vertices.push_back(
-            {position, normal, vertex.color, vertex.u, vertex.v, vertex.material});
-    }
-    mesh.indices = geometry.indices;
-    return mesh;
-}
-
-[[nodiscard]] glm::mat4 matrix_from_array(const std::array<float, 16>& values) {
-    glm::mat4 result{1.0f};
-    for (std::size_t column = 0; column < 4; ++column) {
-        for (std::size_t row = 0; row < 4; ++row) {
-            result[column][row] = values[column * 4 + row];
-        }
-    }
-    return result;
-}
-
-[[nodiscard]] std::array<float, 16> array_from_matrix(const glm::mat4& matrix) {
-    std::array<float, 16> result{};
-    for (std::size_t column = 0; column < 4; ++column) {
-        for (std::size_t row = 0; row < 4; ++row) {
-            result[column * 4 + row] = matrix[column][row];
-        }
-    }
-    return result;
-}
-
-[[nodiscard]] ose::RenderSkinnedModel
-to_render_skinned_model(const ose::maps::SkinnedModel& model) {
-    ose::RenderSkinnedModel mesh;
-    mesh.vertices.reserve(model.vertices.size());
-    for (const ose::maps::SkinVertex& source : model.vertices) {
-        ose::RenderSkinnedVertex vertex;
-        vertex.position = source.vertex.position;
-        vertex.normal = source.vertex.normal;
-        vertex.color = source.vertex.color;
-        vertex.u = source.vertex.u;
-        vertex.v = source.vertex.v;
-        vertex.material = source.vertex.material;
-        vertex.joints = source.joints;
-        vertex.weights = source.weights;
-        mesh.vertices.push_back(vertex);
-    }
-    mesh.indices = model.indices;
-    return mesh;
-}
-
-[[nodiscard]] ose::RenderMesh to_render_mesh(const ose::maps::GeometryMesh& geometry) {
-    ose::RenderMesh mesh;
-    mesh.vertices.reserve(geometry.vertices.size());
-    for (const ose::maps::GeometryVertex& vertex : geometry.vertices) {
-        mesh.vertices.push_back(
-            {vertex.position, vertex.normal, vertex.color, vertex.u, vertex.v, vertex.material});
-    }
-    mesh.indices = geometry.indices;
-    return mesh;
-}
-
-[[nodiscard]] ose::CombatTarget make_local_target() {
-    using namespace ose;
-    CombatTarget target;
-    target.id = 1;
-    target.health = 10000.0f; // local test target for repeated shots
-    target.alive = true;
-
-    target.hitboxes.boxes[hit_group_index(HitGroup::head)] =
-        Aabb{{200.0f, -8.0f, 56.0f}, {216.0f, 8.0f, 72.0f}};
-    target.hitboxes.boxes[hit_group_index(HitGroup::chest)] =
-        Aabb{{200.0f, -10.0f, 36.0f}, {216.0f, 10.0f, 56.0f}};
-    target.hitboxes.boxes[hit_group_index(HitGroup::stomach)] =
-        Aabb{{200.0f, -10.0f, 16.0f}, {216.0f, 10.0f, 36.0f}};
-    target.hitboxes.boxes[hit_group_index(HitGroup::legs)] =
-        Aabb{{200.0f, -10.0f, 0.0f}, {216.0f, 10.0f, 16.0f}};
-    return target;
-}
 
 } // namespace
 
@@ -670,7 +156,12 @@ int main(int argc, char** argv) {
     DisplayMode initial_display_mode = DisplayMode::fullscreen_windowed;
     std::string connect_address;
     std::string player_name = "Player";
-    std::string map_path = "assets/maps/de_foundry.bsp";
+    std::string map_path = "assets/maps/default.wmap";
+    int control_port = 0;
+    std::set<std::string> console_held, console_held_last; // console "+attack" etc.
+    DroppedWeapons dropped_weapons;
+    bool drop_requested = false;
+    std::vector<bool> bot_was_alive; // per bot, last frame // "drop" console command, handled with the G key
     bool force_buy_menu = false;
     bool start_console = false;
     bool explicit_map = false;
@@ -692,6 +183,8 @@ int main(int argc, char** argv) {
             initial_display_mode = DisplayMode::fullscreen;
         } else if (arg == "--fullscreen-windowed" || arg == "--borderless") {
             initial_display_mode = DisplayMode::fullscreen_windowed;
+        } else if (arg == "--control") { // automation port, see docs/automation.md
+            control_port = 27900;
         } else if (arg == "--map" && i + 1 < argc) {
             map_path = argv[++i];
             explicit_map = true;
@@ -725,10 +218,9 @@ int main(int argc, char** argv) {
 
     const bool quick_start = !connect_address.empty() || explicit_map || max_frames > 0;
     bool main_menu_open = !quick_start;
-    int menu_page = 0;
-    int menu_page_last = 0;
-    float menu_page_alpha = 1.0f;
-    float menu_page_slide = 0.0f;
+    int menu_tab = 0;
+    std::array<int, 4> menu_card{};
+    int menu_map = 0;
     int settings_category = 0;
     std::string settings_feedback;
     char menu_address[128]{"127.0.0.1:27015"};
@@ -801,29 +293,60 @@ int main(int argc, char** argv) {
 
     maps::RuntimeMap runtime_map;
     bool has_map = false;
-    if (!map_path.empty()) {
-        std::string map_error;
-        has_map = maps::load_runtime_map(map_path, runtime_map, map_error);
-        if (!has_map) {
-            log::error("Map load failed: {}", map_error);
-        } else {
-            log::info("Loaded map '{}' ({} brushes, {} T spawns, {} CT spawns, "
-                      "{} bombsites, {} props, {} lights)",
-                      runtime_map.name, runtime_map.brushes.size(),
-                      runtime_map.terrorist_spawns.size(),
-                      runtime_map.counter_terrorist_spawns.size(), runtime_map.bombsites.size(),
-                      runtime_map.props.size(), runtime_map.lights.size());
-            for (const std::string& issue : maps::validate_runtime_map(runtime_map)) {
-                log::warn("Map validation: {}", issue);
-            }
-        }
-    }
-
+    std::string current_map_path;
+    Vec3 map_center{};
+    float map_radius = 1024.0f;
     CollisionWorld world;
     world.set_walkable_normal_z(rules.walkable_normal_z);
-    if (has_map) {
+    MovementState state;
+    float yaw_degrees = 0.0f;
+    float pitch_degrees = 0.0f;
+    bool nav_dirty = true;
+
+    // Loads a map into collision + renderer. Safe to call mid-session (map changes).
+    const auto load_map = [&](const std::string& path) -> bool {
+        maps::RuntimeMap loaded;
+        std::string map_error;
+        if (!maps::load_runtime_map(path, loaded, map_error)) {
+            // Uncompiled maps only exist as .wmap source; the loader reads those directly.
+            const std::filesystem::path source = std::filesystem::path{path}.replace_extension(".wmap");
+            std::string source_error;
+            if (path.ends_with(".bsp") && std::filesystem::exists(source) &&
+                maps::load_runtime_map(source.string(), loaded, source_error)) {
+                log::warn("'{}' not found; loaded source map '{}'", path, source.string());
+            } else {
+                log::error("Map load failed: {}", map_error);
+                return false;
+            }
+        }
+        runtime_map = std::move(loaded);
+        has_map = true;
+        current_map_path = path;
+        nav_dirty = true;
+        log::info("Loaded map '{}' ({} brushes, {} T spawns, {} CT spawns, "
+                  "{} bombsites, {} props, {} lights, {} timer zones)",
+                  runtime_map.name, runtime_map.brushes.size(),
+                  runtime_map.terrorist_spawns.size(),
+                  runtime_map.counter_terrorist_spawns.size(), runtime_map.bombsites.size(),
+                  runtime_map.props.size(), runtime_map.lights.size(),
+                  runtime_map.timer_zones.size());
+        for (const std::string& issue : maps::validate_runtime_map(runtime_map)) {
+            log::warn("Map validation: {}", issue);
+        }
+        world.clear_boxes();
+        Aabb bounds{{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}};
         for (const maps::MapBrush& brush : runtime_map.brushes) {
             maps::add_brush_to_collision(world, brush);
+            bounds.min = {std::min(bounds.min.x, brush.box.min.x),
+                          std::min(bounds.min.y, brush.box.min.y),
+                          std::min(bounds.min.z, brush.box.min.z)};
+            bounds.max = {std::max(bounds.max.x, brush.box.max.x),
+                          std::max(bounds.max.y, brush.box.max.y),
+                          std::max(bounds.max.z, brush.box.max.z)};
+        }
+        if (bounds.min.x <= bounds.max.x) {
+            map_center = (bounds.min + bounds.max) * 0.5f;
+            map_radius = std::max(256.0f, length_2d(bounds.max - bounds.min) * 0.5f);
         }
         const std::vector<maps::GeometryChunk> chunks = maps::build_map_chunks(runtime_map);
         std::vector<RenderChunk> render_chunks;
@@ -837,11 +360,16 @@ int main(int argc, char** argv) {
         }
         renderer.set_world_chunks(render_chunks);
         log::info("World geometry: {} culling chunks", render_chunks.size());
+        return true;
+    };
+    if (!map_path.empty()) {
+        // "--map default" = assets/maps/default.bsp, else .wmap (same as the console "map").
+        if (map_path.find_first_of("/\\") == std::string::npos && !std::filesystem::path(map_path).has_extension()) {
+            const std::string bsp = "assets/maps/" + map_path + ".bsp";
+            map_path = std::filesystem::exists(bsp) ? bsp : "assets/maps/" + map_path + ".wmap";
+        }
+        (void)load_map(map_path);
     }
-
-    MovementState state;
-    float yaw_degrees = 0.0f;
-    float pitch_degrees = 0.0f;
 
     if (has_map) {
         const maps::MapSpawn* spawn = nullptr;
@@ -885,6 +413,7 @@ int main(int argc, char** argv) {
     int console_suggestion_index = -1;
     std::vector<Tracer> tracers;
     std::vector<Particle> particles;
+    GrenadeSystem grenades;
     struct KillFeedDisplay {
         std::string killer;
         std::string victim;
@@ -899,117 +428,742 @@ int main(int argc, char** argv) {
     int settings_height = window_height;
     int settings_refresh_hz = 0;
 
-    Weapon weapon{make_default_rifle()};
-    WeaponState weapon_state;
-    weapon.reset(weapon_state);
+    client::LocalLoadout loadout;
+    // HUD feedback: hit markers, damage flash and practice stats.
+    double hit_marker_until = 0.0;
+    bool hit_marker_kill = false;
+    double damage_flash_until = 0.0;
+    float last_network_health = 100.0f;
+    int practice_shots = 0;
+    int practice_hits = 0;
+    int practice_headshots = 0;
 
-    maps::GeometryMesh static_viewmodel_source;
-    std::string viewmodel_error;
-    const std::string first_person_model = weapon.def().viewmodel.empty()
-                                               ? "assets/models/external/ak47_quaternius_cc0.glb"
-                                               : weapon.def().viewmodel;
-    const bool has_static_viewmodel =
-        maps::load_gltf_mesh(first_person_model, static_viewmodel_source, viewmodel_error);
-    if (has_static_viewmodel) {
-        renderer.set_viewmodel_mesh(
-            to_viewmodel_weapon_render_mesh(static_viewmodel_source, 28.0f));
-        log::info("First-person weapon mesh: {} vertices (no placeholder arms)",
-                  static_viewmodel_source.vertices.size());
-    } else {
-        log::warn("First-person weapon unavailable: {}", viewmodel_error);
+    // Per-weapon models: first-person mesh cached per catalog id, world mesh uploaded to
+    // renderer slot id + 1. Lengths are in engine units (inches) by weapon class.
+    const auto weapon_length = [](const WeaponDef& def, bool viewmodel) {
+        float length = 32.0f;
+        switch (def.category) {
+        case WeaponCategory::melee:
+            length = 12.0f;
+            break;
+        case WeaponCategory::pistol:
+            length = 10.0f;
+            break;
+        case WeaponCategory::smg:
+            length = 22.0f;
+            break;
+        case WeaponCategory::sniper:
+            length = 44.0f;
+            break;
+        case WeaponCategory::shotgun:
+        case WeaponCategory::heavy:
+            length = 38.0f;
+            break;
+        default:
+            break;
+        }
+        return viewmodel ? length * 0.85f : length;
+    };
+    std::vector<RenderMesh> viewmodel_meshes(weapon_catalog().size());
+    std::vector<bool> viewmodel_authored(weapon_catalog().size(), false);
+    // Animated viewmodels: a skinned assets/models/viewmodels/<id>.glb (arms + weapon rig).
+    std::vector<maps::SkinnedModel> viewmodel_rigs(weapon_catalog().size());
+    std::vector<maps::ViewmodelClips> viewmodel_rig_clips(weapon_catalog().size());
+    {
+        std::size_t loaded = 0;
+        for (std::size_t id = 0; id < weapon_catalog().size(); ++id) {
+            const WeaponDef& def = weapon_catalog()[id];
+            maps::GeometryMesh source;
+            std::string model_error;
+            if (def.viewmodel.empty() ||
+                !maps::load_gltf_mesh(def.viewmodel, source, model_error)) {
+                log::warn("Weapon model for {} unavailable: {}", def.id, model_error);
+                continue;
+            }
+            // Authored first-person rigs (arms + weapon, posed in Blender in view space, metres)
+            // take priority over the auto-framed bare weapon.
+            maps::GeometryMesh authored;
+            std::string authored_error;
+            const std::string authored_path = "assets/models/viewmodels/" + def.model + ".glb";
+            if (maps::SkinnedModel rig; maps::load_skinned_gltf(authored_path, rig, authored_error) &&
+                                        !rig.joints.empty()) {
+                viewmodel_rig_clips[id] = maps::find_viewmodel_clips(rig, def.id);
+                viewmodel_rigs[id] = std::move(rig);
+                viewmodel_authored[id] = true;
+            } else if (maps::load_gltf_mesh(authored_path, authored, authored_error)) {
+                viewmodel_meshes[id] = to_authored_viewmodel_render_mesh(authored);
+                viewmodel_authored[id] = true;
+            } else {
+                viewmodel_meshes[id] =
+                    to_viewmodel_weapon_render_mesh(source, weapon_length(def, true));
+            }
+            renderer.set_world_weapon_model(
+                static_cast<int>(id) + 1,
+                to_world_weapon_render_mesh(source, weapon_length(def, false)));
+            ++loaded;
+        }
+        log::info("Weapon models loaded: {}/{}", loaded, weapon_catalog().size());
     }
+    WeaponId shown_viewmodel = kNoWeapon;
+    double viewmodel_draw_started = -10.0; // weapon raise animation
+    double viewmodel_last_fire = -10.0;    // recoil kick
+    double viewmodel_fire_seen = -10.0;    // last shot already sent to the viewmodel animator
+    bool viewmodel_was_reloading = false;
+    std::string viewmodel_pending_play; // set by the viewmodel_play console command
+    float viewmodel_sway_x = 0.0f;         // lags behind mouse look
+    float viewmodel_sway_y = 0.0f;
+    maps::ViewmodelAnimator viewmodel_animator;
+    const auto viewmodel_rig = [&]() -> const maps::SkinnedModel* {
+        return shown_viewmodel < viewmodel_rigs.size() && !viewmodel_rigs[shown_viewmodel].empty()
+                   ? &viewmodel_rigs[shown_viewmodel]
+                   : nullptr;
+    };
+    double viewmodel_rig_checked = 0.0;
+    std::filesystem::file_time_type viewmodel_rig_stamp{};
+    const auto update_viewmodel = [&]() {
+        // Hot reload: re-exporting the held weapon's viewmodel (e.g. from Blender) swaps it in.
+        if (const double now = now_seconds(); now - viewmodel_rig_checked > 1.0 && shown_viewmodel < viewmodel_rigs.size()) {
+            viewmodel_rig_checked = now;
+            const WeaponId held = shown_viewmodel;
+            const std::string path = "assets/models/viewmodels/" + weapon_catalog()[held].model + ".glb";
+            std::error_code ec;
+            const auto stamp = std::filesystem::last_write_time(path, ec);
+            if (!ec && viewmodel_rig_stamp != std::filesystem::file_time_type{} && stamp != viewmodel_rig_stamp) {
+                maps::SkinnedModel rig;
+                std::string reload_error;
+                if (maps::load_skinned_gltf(path, rig, reload_error) && !rig.joints.empty()) {
+                    viewmodel_rig_clips[held] = maps::find_viewmodel_clips(rig, weapon_catalog()[held].id);
+                    viewmodel_rigs[held] = std::move(rig);
+                    shown_viewmodel = kNoWeapon; // re-show below
+                    log::info("Reloaded viewmodel {}", path);
+                } else {
+                    log::warn("Viewmodel reload failed for {}: {}", path, reload_error);
+                }
+            }
+            if (!ec) {
+                viewmodel_rig_stamp = stamp;
+            }
+        }
+        const WeaponId id = loadout.active_id();
+        if (id == shown_viewmodel) {
+            return;
+        }
+        if (shown_viewmodel != kNoWeapon) {
+            viewmodel_rig_stamp = {}; // different weapon: start watching its file fresh
+        }
+        shown_viewmodel = id;
+        viewmodel_draw_started = now_seconds();
+        viewmodel_animator = maps::ViewmodelAnimator{};
+        if (const maps::SkinnedModel* rig = viewmodel_rig()) {
+            renderer.set_viewmodel_skinned(to_authored_viewmodel_skinned_model(*rig));
+            viewmodel_animator.play(maps::ViewmodelAction::draw, viewmodel_rig_clips[id], *rig);
+        } else {
+            renderer.set_viewmodel_skinned({});
+            renderer.set_viewmodel_mesh(viewmodel_meshes[id]);
+        }
+    };
+    update_viewmodel();
     struct RemoteAnimation {
         maps::AnimationStateMachine machine;
+        maps::RemoteWeaponActivity activity;
         float run_weight = 0.0f;
     };
     std::unordered_map<uint32_t, RemoteAnimation> remote_anims;
     ViewmodelBob viewmodel_bob;
 
-    maps::SkinnedModel remote_player_asset = maps::make_blockout_player_model();
-    const int remote_idle_clip = find_clip(remote_player_asset, "idle");
-    const int remote_run_clip = find_clip(remote_player_asset, "run");
-    renderer.set_skinned_model(to_render_skinned_model(remote_player_asset));
-    log::info("Remote player model: {} vertices, {} joints, {} clips",
-              remote_player_asset.vertices.size(), remote_player_asset.joints.size(),
-              remote_player_asset.clips.size());
-    {
-        maps::GeometryMesh rifle_mesh;
-        maps::GeometryMesh pistol_mesh;
-        std::string weapon_error;
-        if (maps::load_gltf_mesh("assets/models/external/ak47_quaternius_cc0.glb", rifle_mesh,
-                                 weapon_error)) {
-            renderer.set_world_weapon_model(1, to_world_weapon_render_mesh(rifle_mesh, 32.0f));
-            log::info("World rifle mesh: {} vertices", rifle_mesh.vertices.size());
-        } else {
-            log::warn("World rifle unavailable: {}", weapon_error);
+    // Faction character models (slot 0 attackers, 1 defenders). Authored glTF characters are in
+    // metres; the procedural blockout is the fallback and is already in inches.
+    struct CharacterAsset {
+        maps::SkinnedModel model;
+        int idle_clip = -1;
+        int run_clip = -1;
+        int socket = -1;
+        float scale = 1.0f;
+        std::vector<bool> upper_mask; // bones driven by the upper-body (weapon action) layer
+        // walk / run / crouch_walk clips for moving forward, left, back and right.
+        std::array<std::array<int, 4>, 3> directional{};
+        // Upper-body clips per hold type (rifle, shotgun, sniper, pistol, knife): hold, fire,
+        // reload, switching; -1 when the model lacks one.
+        std::array<std::array<int, 4>, 5> held{};
+        // Clip per maps::AnimationState (falls back to idle when the model lacks one).
+        std::array<int, 14> clips{};
+    };
+    std::array<CharacterAsset, 2> characters;
+    for (std::size_t slot = 0; slot < characters.size(); ++slot) {
+        CharacterAsset& character = characters[slot];
+        // Per-team model if one exists, else the default mannequin (like an engine starter kit).
+        std::string path = slot == 0 ? "assets/models/characters/attacker.glb"
+                                     : "assets/models/characters/defender.glb";
+        if (std::error_code exists_error; !std::filesystem::exists(path, exists_error)) {
+            path = "assets/models/characters/default.glb";
         }
-        if (maps::load_gltf_mesh("assets/models/external/m9_bayonet_cc0.glb", pistol_mesh,
-                                 weapon_error)) {
-            renderer.set_world_weapon_model(2, to_world_weapon_render_mesh(pistol_mesh, 24.0f));
-            log::info("World pistol mesh: {} vertices", pistol_mesh.vertices.size());
+        std::string character_error;
+        if (maps::load_skinned_gltf(path, character.model, character_error) &&
+            character.model.joints.size() <= 64) {
+            character.scale = 39.37f;
         } else {
-            log::warn("World pistol unavailable: {}", weapon_error);
+            log::warn("Character {} unavailable ({}), using blockout", path, character_error);
+            character.model = maps::make_blockout_player_model();
+            character.scale = 1.0f;
         }
+        character.idle_clip = find_clip(character.model, "idle");
+        character.run_clip = find_clip(character.model, "run");
+        character.socket = maps::find_joint(character.model, "weapon_socket");
+        character.upper_mask = maps::upper_body_mask(character.model);
+        for (std::size_t state_index = 0; state_index < character.clips.size(); ++state_index) {
+            const auto anim_state = static_cast<maps::AnimationState>(state_index);
+            int clip = find_clip(character.model, maps::animation_state_name(anim_state));
+            if (clip < 0 && anim_state == maps::AnimationState::fall) {
+                clip = find_clip(character.model, "jump");
+            }
+            character.clips[state_index] = clip >= 0 ? clip : character.idle_clip;
+        }
+        constexpr std::array<const char*, 5> kHolds{"rifle", "shotgun", "sniper", "pistol", "knife"};
+        constexpr std::array<const char*, 4> kHoldClips{"hold_", "fire_", "reload_", "switching_"};
+        for (std::size_t h = 0; h < kHolds.size(); ++h) {
+            for (std::size_t c = 0; c < kHoldClips.size(); ++c) {
+                character.held[h][c] = find_clip(character.model, std::string{kHoldClips[c]} + kHolds[h]);
+            }
+        }
+        constexpr std::array<maps::AnimationState, 3> kGaits{
+            maps::AnimationState::walk, maps::AnimationState::run, maps::AnimationState::crouch_walk};
+        for (std::size_t g = 0; g < kGaits.size(); ++g) {
+            const int forward = character.clips[static_cast<std::size_t>(kGaits[g])];
+            const std::string base = maps::animation_state_name(kGaits[g]);
+            const std::array<std::string, 4> names{base, base + "_left", base + "_back", base + "_right"};
+            for (std::size_t d = 0; d < names.size(); ++d) {
+                const int clip = find_clip(character.model, names[d]);
+                character.directional[g][d] = clip >= 0 ? clip : forward;
+            }
+        }
+        renderer.set_skinned_model(to_render_skinned_model(character.model),
+                                   static_cast<int>(slot));
+        log::info("Character slot {}: {} vertices, {} joints, {} clips", slot,
+                  character.model.vertices.size(), character.model.joints.size(),
+                  character.model.clips.size());
     }
+
+    // Poses a faction character for one frame: state machine -> clip crossfade -> palette, plus
+    // the weapon attached to the hand socket.
+    // Death ragdolls, one per animated character (keyed by its state machine).
+    std::unordered_map<const maps::AnimationStateMachine*, maps::Ragdoll> ragdolls;
+    const auto pose_character = [&](std::size_t slot, maps::AnimationStateMachine& machine,
+                                    const maps::AnimationContext& context, float dt,
+                                    const Vec3& position, float yaw, WeaponId weapon,
+                                    float time_offset) {
+        const CharacterAsset& character = characters[slot];
+        // Stride matching: play walk/run/crouch_walk at the speed their clips were authored for
+        // (reference speeds from gait() in tools/blender/build_defaults.py, in units/s; side and
+        // back steps are shorter).
+        maps::AnimationContext animation = context;
+        animation.facing_yaw_degrees = yaw;
+        {
+            const float a = machine.move_angle() * (kPi / 180.0f);
+            const float along = std::abs(std::cos(a));
+            const float across = std::abs(std::sin(a));
+            const float direction_scale =
+                (along * (std::cos(a) >= 0.0f ? 1.0f : 0.8f) + across * 0.55f) / std::max(along + across, 1e-3f);
+            const float reference = animation.ducking > 0.5f              ? 59.0f
+                                    : animation.horizontal_speed > 160.0f ? 162.0f
+                                                                          : 80.0f;
+            animation.locomotion_rate = animation.horizontal_speed / (reference * direction_scale);
+        }
+        machine.update(animation, dt);
+        const auto clip_time = [&](maps::AnimationState anim_state, float t) {
+            const int clip = character.clips[static_cast<std::size_t>(anim_state)];
+            if (clip >= 0 && clip < static_cast<int>(character.model.clips.size())) {
+                const float duration =
+                    character.model.clips[static_cast<std::size_t>(clip)].duration;
+                const bool once = anim_state == maps::AnimationState::death ||
+                                  anim_state == maps::AnimationState::land;
+                if (once) {
+                    t = std::min(t, std::max(0.0f, duration - 0.02f));
+                } else {
+                    t += time_offset;
+                }
+            }
+            return std::pair{clip, t};
+        };
+        const auto [clip, time] = clip_time(machine.state(), machine.state_time());
+        // Upper body: the weapon type's hold, replaced by its fire/reload/switch clip while one
+        // plays (those are authored from the hold, so they take over without a pop). Models
+        // without hold clips layer the generic action over the movement clip instead.
+        maps::ClipLayer upper;
+        const std::array<int, 4>* held = nullptr;
+        if (is_valid_weapon(weapon) && machine.state() != maps::AnimationState::death) {
+            const WeaponDef& def = weapon_def(weapon);
+            const std::size_t kind = def.melee ? 4 : def.category == WeaponCategory::pistol ? 3
+                                                 : def.pellets > 1                           ? 1
+                                                 : def.zoom_fov > 0.0f                       ? 2
+                                                                                             : 0;
+            held = character.held[kind][0] >= 0 ? &character.held[kind] : nullptr;
+        }
+        if (machine.upper_weight() > 0.0f) {
+            const int action = held == nullptr                                         ? -1
+                               : machine.upper_state() == maps::AnimationState::fire   ? (*held)[1]
+                               : machine.upper_state() == maps::AnimationState::reload ? (*held)[2]
+                                                                                       : (*held)[3];
+            if (action >= 0) {
+                const float end = character.model.clips[static_cast<std::size_t>(action)].duration - 0.02f;
+                upper = {action, std::clamp(machine.upper_time(), 0.0f, std::max(0.0f, end)), 1.0f,
+                         &character.upper_mask};
+            } else {
+                const auto [upper_clip, upper_time] = clip_time(machine.upper_state(), machine.upper_time());
+                upper = {upper_clip, upper_time, machine.upper_weight(), &character.upper_mask};
+            }
+        } else if (held != nullptr) {
+            upper = {(*held)[0], 0.0f, 1.0f, &character.upper_mask};
+        }
+        // A hit knocks the chest back and a little sideways.
+        maps::BodyPose body;
+        body.pitch_degrees = machine.aim_pitch() + 14.0f * machine.flinch();
+        body.twist_degrees = machine.aim_twist() - 8.0f * machine.flinch();
+        body.lean_degrees = machine.lean();
+        // Plant the feet on stairs/slopes: probe the floor under each foot (model space in,
+        // model-space height relative to the character's origin out).
+        if (context.grounded && !context.dead && character.scale > 1.0f) {
+            const float body_yaw = machine.body_yaw() * (kPi / 180.0f);
+            const float c = std::cos(body_yaw);
+            const float s = std::sin(body_yaw);
+            body.ground = [&, c, s](const std::array<float, 3>& foot) {
+                const float lx = foot[0] * character.scale;
+                const float ly = -foot[2] * character.scale;
+                const float x = position.x + lx * c - ly * s;
+                const float y = position.y + lx * s + ly * c;
+                return (world.floor_height(x, y, position.z + 24.0f) - position.z) / character.scale;
+            };
+        }
+        // Locomotion blends the two direction clips around the movement angle (0 forward, 90 left,
+        // 180 back, 270 right); all directions of a gait share one cycle length.
+        const auto sample = [&](maps::AnimationState anim_state, int base_clip, float t, auto&& sampler) {
+            const std::array<int, 4>* directions =
+                anim_state == maps::AnimationState::walk        ? &character.directional[0]
+                : anim_state == maps::AnimationState::run         ? &character.directional[1]
+                : anim_state == maps::AnimationState::crouch_walk ? &character.directional[2]
+                                                                  : nullptr;
+            if (directions == nullptr) {
+                // Turning in place: shuffle with the side-step walk (left = index 1, right = 3).
+                if (machine.turning() != 0 && (anim_state == maps::AnimationState::idle ||
+                                                anim_state == maps::AnimationState::crouch_idle)) {
+                    const std::size_t gait = anim_state == maps::AnimationState::idle ? 0 : 2;
+                    const int step = character.directional[gait][machine.turning() > 0 ? 1 : 3];
+                    return maps::blend_skin_palettes(sampler(base_clip, t), sampler(step, t * 1.5f), 0.8f);
+                }
+                return sampler(base_clip, t);
+            }
+            const float sector = std::fmod(machine.move_angle() + 360.0f, 360.0f) / 90.0f;
+            const auto index = static_cast<std::size_t>(sector) % 4;
+            const float weight = sector - std::floor(sector);
+            const int a = (*directions)[index];
+            const int b = (*directions)[(index + 1) % 4];
+            auto pose = sampler(a, t);
+            return a == b || weight < 0.01f ? pose : maps::blend_skin_palettes(pose, sampler(b, t), weight);
+        };
+        const auto skin = [&](int c, float t) {
+            return maps::sample_skin_palette_layered(character.model, c, t, upper, body);
+        };
+        std::vector<std::array<float, 16>> palette = sample(machine.state(), clip, time, skin);
+        if (machine.blend() < 0.999f) {
+            const auto [previous_clip, previous_time] =
+                clip_time(machine.previous_state(), machine.previous_time());
+            palette = maps::blend_skin_palettes(sample(machine.previous_state(), previous_clip, previous_time, skin),
+                                                palette, machine.blend());
+        }
+        // Death: a ragdoll takes over from the last living pose and falls onto the real floor.
+        if (machine.state() == maps::AnimationState::death && character.scale > 1.0f) {
+            maps::Ragdoll& ragdoll = ragdolls[&machine];
+            const float body_yaw = machine.body_yaw() * (kPi / 180.0f);
+            const float c = std::cos(body_yaw);
+            const float s = std::sin(body_yaw);
+            if (!ragdoll.active()) {
+                const auto [previous_clip, previous_time] =
+                    clip_time(machine.previous_state(), machine.previous_time());
+                const auto living = sample(machine.previous_state(), previous_clip, previous_time, [&](int c2, float t2) {
+                    return maps::sample_bone_world_matrices_layered(character.model, c2, t2, upper, body);
+                });
+                // Falls backwards (away from where it faced), with some sideways variety.
+                const float side = std::sin(time_offset * 12.9898f) * 1.2f;
+                const float move = std::min(animation.horizontal_speed, 250.0f) / character.scale;
+                const float move_angle = machine.move_angle() * (kPi / 180.0f);
+                ragdoll.start(character.model, living,
+                              {std::cos(move_angle) * move * 0.6f, std::sin(move_angle) * move * 0.6f, 0.0f},
+                              {-2.6f, side, 0.6f});
+            }
+            ragdoll.step(dt, [&](const std::array<float, 3>& p) {
+                const float lx = p[0] * character.scale;
+                const float ly = p[1] * character.scale;
+                const float x = position.x + lx * c - ly * s;
+                const float y = position.y + lx * s + ly * c;
+                return (world.floor_height(x, y, position.z + p[2] * character.scale + 8.0f) - position.z) /
+                       character.scale;
+            });
+            palette = maps::skin_palette_from_world(character.model, ragdoll.world_matrices());
+        } else {
+            ragdolls.erase(&machine);
+        }
+        RenderSkinnedPlayer render_player;
+        render_player.position = position;
+        render_player.yaw_degrees = machine.body_yaw();
+        render_player.tint = character.scale > 1.0f ? Vec3{1.0f, 1.0f, 1.0f}
+                             : slot == 1            ? Vec3{0.20f, 0.55f, 1.0f}
+                                                    : Vec3{0.95f, 0.55f, 0.15f};
+        render_player.model = static_cast<int>(slot);
+        render_player.scale = character.scale;
+        render_player.joints = std::move(palette);
+        if (character.socket >= 0 && is_valid_weapon(weapon) &&
+            machine.state() != maps::AnimationState::death) {
+            const auto socket_world = sample(machine.state(), clip, time, [&](int c, float t) {
+                return maps::sample_bone_world_matrices_layered(character.model, c, t, upper, body);
+            });
+            if (character.socket < static_cast<int>(socket_world.size())) {
+                glm::mat4 player_model = glm::translate(
+                    glm::mat4(1.0f), glm::vec3{position.x, position.y, position.z});
+                player_model =
+                    glm::rotate(player_model, glm::radians(machine.body_yaw()), glm::vec3{0.0f, 0.0f, 1.0f});
+                const glm::mat4 model_scale =
+                    glm::scale(glm::mat4(1.0f), glm::vec3{character.scale});
+                const glm::mat4 socket =
+                    model_scale *
+                    matrix_from_array(socket_world[static_cast<std::size_t>(character.socket)]) *
+                    glm::inverse(model_scale);
+                // Weapons are authored barrel -X, top +Z, grip at the origin. In the aim pose the
+                // mannequin's socket frame is X->+Y, Y->-Z, Z->-X (pinned by the
+                // MannequinGaitsAndWeaponSocket test), so this fixed turn points the barrel forward,
+                // the top up, and puts the grip in the hand.
+                const glm::mat4 kWeaponInSocket{{0.0f, 0.0f, 1.0f, 0.0f},
+                                                {-1.0f, 0.0f, 0.0f, 0.0f},
+                                                {0.0f, -1.0f, 0.0f, 0.0f},
+                                                {0.0f, 0.0f, 0.0f, 1.0f}};
+                const glm::mat4 weapon_local =
+                    character.scale > 1.0f ? kWeaponInSocket
+                                           : glm::translate(glm::mat4(1.0f), glm::vec3{10.0f, 0.0f, 0.0f});
+                render_player.weapon_transform =
+                    array_from_matrix(player_model * socket * weapon_local);
+                render_player.weapon_slot = static_cast<int>(weapon) + 1;
+            }
+        }
+        return render_player;
+    };
 
     CombatWorld combat_world;
     combat_world.targets.push_back(make_local_target());
     std::string last_shot_status = "ready";
-    bool practice_mode = false;
-    std::vector<PracticeBot> practice_bots;
-    int practice_bot_kills = 0;
 
-    const auto reset_local_player = [&]() {
+    // --- Offline sessions -------------------------------------------------------------------
+    const auto session_name = [](SessionMode mode) {
+        switch (mode) {
+        case SessionMode::practice:
+            return "AIM RANGE";
+        case SessionMode::deathmatch:
+            return "DEATHMATCH";
+        case SessionMode::team_deathmatch:
+            return "TEAM DEATHMATCH";
+        case SessionMode::duel:
+            return "BOT DUEL";
+        case SessionMode::freeplay:
+            return "FREE ROAM";
+        case SessionMode::surf:
+            return "SURF";
+        case SessionMode::kz:
+            return "KZ";
+        case SessionMode::none:
+            break;
+        }
+        return "MENU";
+    };
+    SessionMode session = SessionMode::none;
+    bool practice_mode = false; // offline session with bots (targets or combat)
+    bool training_open = false; // aim training panel (T)
+    bots::BotManager bot_manager;
+    std::vector<bots::Shot> bot_shots;
+    std::vector<maps::AnimationStateMachine> bot_animations;
+    std::vector<Vec3> pending_noises;
+    const Movement base_movement{rules};
+    int practice_bot_kills = 0;
+    // Aim training stats (aim_botz-style practice).
+    double practice_first_shot = 0.0;
+    double practice_ttk_sum = 0.0;
+    int practice_ttk_count = 0;
+    int challenge_goal = 0;      // kills to reach; 0 = no challenge
+    int challenge_kills = 0;
+    double challenge_start = 0.0; // set by the first shot
+    double challenge_end = 0.0;
+    std::map<int, double> challenge_best;
+    int applied_bot_count = -1;
+    float local_health = 100.0f;
+    float local_armor = 0.0f;
+    bool local_alive = true;
+    bool scoped = false;
+    WeaponId scoped_weapon = kNoWeapon;
+    double local_respawn_at = 0.0;
+    int local_kills = 0;
+    int local_deaths = 0;
+    bool pause_open = false;
+    bool noclip = false;
+    Vec3 lobby_anchor{};
+    float lobby_yaw = 0.0f;
+    float pause_appear = 0.0f;
+    struct RunTimer {
+        bool in_start = false;
+        bool running = false;
+        bool finished = false;
+        double started = 0.0;
+        double last_time = -1.0;
+        double best_time = -1.0;
+        bool has_checkpoint = false;
+        Vec3 checkpoint{};
+        float checkpoint_yaw = 0.0f;
+        int checkpoints = 0;
+        int teleports = 0;
+        double message_until = 0.0;
+        std::string message;
+    } run;
+
+    const auto session_has_combat = [&]() {
+        return session == SessionMode::deathmatch || session == SessionMode::team_deathmatch ||
+               session == SessionMode::duel;
+    };
+    const auto all_spawns = [&]() {
+        std::vector<const maps::MapSpawn*> spawns;
+        for (const maps::MapSpawn& spawn : runtime_map.terrorist_spawns) {
+            spawns.push_back(&spawn);
+        }
+        for (const maps::MapSpawn& spawn : runtime_map.counter_terrorist_spawns) {
+            spawns.push_back(&spawn);
+        }
+        return spawns;
+    };
+    const auto place_local_player = [&]() {
         state = MovementState{};
         state.grounded = true;
-        if (has_map) {
-            const maps::MapSpawn* spawn = nullptr;
+        if (!has_map) {
+            return;
+        }
+        const maps::MapSpawn* spawn = nullptr;
+        if (session == SessionMode::deathmatch || session == SessionMode::duel) {
+            // Furthest spawn from the nearest living bot.
+            float best = -1.0f;
+            for (const maps::MapSpawn* candidate : all_spawns()) {
+                float nearest = 1e9f;
+                for (const bots::Bot& bot : bot_manager.bots()) {
+                    if (bot.alive) {
+                        nearest = std::min(nearest, length(bot.move.position - candidate->position));
+                    }
+                }
+                if (nearest > best) {
+                    best = nearest;
+                    spawn = candidate;
+                }
+            }
+        }
+        if (spawn == nullptr) {
             if (!runtime_map.terrorist_spawns.empty()) {
                 spawn = &runtime_map.terrorist_spawns.front();
             } else if (!runtime_map.counter_terrorist_spawns.empty()) {
                 spawn = &runtime_map.counter_terrorist_spawns.front();
             }
-            if (spawn != nullptr) {
-                state.position = spawn->position;
-                yaw_degrees = spawn->angle;
+        }
+        if (spawn != nullptr) {
+            state.position = spawn->position;
+            yaw_degrees = spawn->angle;
+            pitch_degrees = 0.0f;
+        }
+    };
+    const auto reset_local_player = [&]() {
+        place_local_player();
+        loadout.reset_defaults(1);
+        dropped_weapons.clear();
+        local_health = 100.0f;
+        local_armor = session_has_combat() ? 100.0f : 0.0f;
+        local_alive = true;
+    };
+    const auto random_bot_weapon = [&](std::size_t index) {
+        static const std::array<const char*, 4> pool{"rifle", "glock17", "shotgun", "awp"};
+        const auto id = find_weapon(pool[(index * 5 + 3) % pool.size()]);
+        return id ? *id : default_pistol(2);
+    };
+    const auto configure_bots = [&]() {
+        bot_manager.clear();
+        bot_animations.clear();
+        practice_bot_kills = 0;
+        practice_shots = 0;
+        practice_hits = 0;
+        practice_headshots = 0;
+        practice_first_shot = 0.0;
+        practice_ttk_sum = 0.0;
+        practice_ttk_count = 0;
+        local_kills = 0;
+        local_deaths = 0;
+        bot_manager.set_difficulty(static_cast<bots::Difficulty>(
+            std::clamp(console.get_int("bot_difficulty", 1), 0, 3)));
+        if (session == SessionMode::practice) {
+            applied_bot_count = console.get_int("aim_bot_count", 0);
+            if (!runtime_map.bot_spawns.empty()) {
+                // aim_bot_count limits how many of the map's targets are used (0 = all).
+                const int wanted = console.get_int("aim_bot_count", 0);
+                applied_bot_count = wanted;
+                const std::size_t count =
+                    wanted > 0 ? std::min<std::size_t>(static_cast<std::size_t>(wanted), runtime_map.bot_spawns.size())
+                               : runtime_map.bot_spawns.size();
+                for (std::size_t i = 0; i < count; ++i) {
+                    const maps::MapBotSpawn& spawn = runtime_map.bot_spawns[i];
+                    (void)bot_manager.add_target_bot(spawn.position, spawn.angle,
+                                                     spawn.motion == "strafe");
+                }
+                bot_manager.reset_targets(now_seconds());
+            } else {
+                const float yaw_rad = yaw_degrees * (kPi / 180.0f);
+                const Vec3 forward{std::cos(yaw_rad), std::sin(yaw_rad), 0.0f};
+                const Vec3 right{forward.y, -forward.x, 0.0f};
+                for (int i = 0; i < 5; ++i) {
+                    const float spread = (static_cast<float>(i) - 2.0f) * 36.0f;
+                    (void)bot_manager.add_target_bot(state.position + forward * 110.0f +
+                                                         right * spread,
+                                                     yaw_degrees + 180.0f, true);
+                }
+            }
+        } else if (session_has_combat()) {
+            if (nav_dirty) {
+                bot_manager.build_navigation(world, base_movement);
+                nav_dirty = false;
+                log::info("Bot navigation: {} nodes", bot_manager.nav().nodes().size());
+            }
+            std::vector<Vec3> shared;
+            std::vector<float> shared_yaw;
+            std::vector<Vec3> team_t;
+            std::vector<float> team_t_yaw;
+            std::vector<Vec3> team_ct;
+            std::vector<float> team_ct_yaw;
+            for (const maps::MapSpawn& spawn : runtime_map.terrorist_spawns) {
+                team_t.push_back(spawn.position);
+                team_t_yaw.push_back(spawn.angle);
+            }
+            for (const maps::MapSpawn& spawn : runtime_map.counter_terrorist_spawns) {
+                team_ct.push_back(spawn.position);
+                team_ct_yaw.push_back(spawn.angle);
+            }
+            shared = team_t;
+            shared.insert(shared.end(), team_ct.begin(), team_ct.end());
+            shared_yaw = team_t_yaw;
+            shared_yaw.insert(shared_yaw.end(), team_ct_yaw.begin(), team_ct_yaw.end());
+            bot_manager.set_spawns(0, shared, shared_yaw);
+            const bool teams = session == SessionMode::team_deathmatch;
+            bot_manager.set_spawns(1, teams ? team_t : std::vector<Vec3>{},
+                                   teams ? team_t_yaw : std::vector<float>{});
+            bot_manager.set_spawns(2, teams ? team_ct : std::vector<Vec3>{},
+                                   teams ? team_ct_yaw : std::vector<float>{});
+            bot_manager.set_respawn(true, teams ? 4.0f : 2.5f);
+            const auto& names = bots::bot_names();
+            if (session == SessionMode::duel) {
+                (void)bot_manager.add_combat_bot(names[0], 2, random_bot_weapon(0));
+            } else if (teams) {
+                for (std::size_t i = 0; i < 4; ++i) {
+                    (void)bot_manager.add_combat_bot(names[i], 1, random_bot_weapon(i));
+                }
+                for (std::size_t i = 0; i < 5; ++i) {
+                    (void)bot_manager.add_combat_bot(names[4 + i], 2, random_bot_weapon(4 + i));
+                }
+            } else {
+                // Free-for-all: everyone on team 0 (bots fight each other too).
+                const int quota = std::clamp(console.get_int("bot_quota", 7), 1, 24);
+                for (int i = 0; i < quota; ++i) {
+                    (void)bot_manager.add_combat_bot(names[static_cast<std::size_t>(i) % names.size()],
+                                                     0, random_bot_weapon(static_cast<std::size_t>(i)));
+                }
             }
         }
-        weapon.reset(weapon_state);
+        bot_animations.assign(bot_manager.bots().size(), maps::AnimationStateMachine(0.15f));
     };
-    const auto spawn_practice_bots = [&]() {
-        practice_bots.clear();
-        practice_bot_kills = 0;
-        const float yaw_rad = yaw_degrees * (kPi / 180.0f);
-        const Vec3 forward{std::cos(yaw_rad), std::sin(yaw_rad), 0.0f};
-        const Vec3 right{forward.y, -forward.x, 0.0f};
-        for (int i = 0; i < 5; ++i) {
-            PracticeBot bot;
-            const float row = static_cast<float>(i / 5);
-            const float spread = (static_cast<float>(i % 5) - 2.0f) * 36.0f;
-            bot.position = state.position + forward * (110.0f + row * 45.0f) + right * spread;
-            bot.spawn = bot.position;
-            bot.phase = static_cast<float>(i) * 1.37f;
-            bot.yaw = yaw_degrees + 180.0f;
-            practice_bots.push_back(bot);
+    const auto default_map_for = [](SessionMode mode) -> std::string {
+        switch (mode) {
+        case SessionMode::practice:
+            return "assets/maps/default.wmap";
+        case SessionMode::surf:
+            return "assets/maps/default.wmap";
+        case SessionMode::kz:
+            return "assets/maps/default.wmap";
+        default:
+            return "assets/maps/default.wmap";
         }
     };
-    const auto start_local = [&](bool bots) {
+    const auto start_session = [&](SessionMode mode, std::string path) -> bool {
+        grenades.clear();
         if (network) {
             network->close();
             network.reset();
         }
-        practice_mode = bots;
+        if (path.empty()) {
+            path = default_map_for(mode);
+        }
+        if (path != current_map_path && !load_map(path)) {
+            return false;
+        }
+        session = mode;
+        {
+            // Movement-mode server settings (live-editable from the console afterwards).
+            const bool surf_mode = mode == SessionMode::surf;
+            const bool kz_mode = mode == SessionMode::kz;
+            (void)console.set_cvar("sv_airaccelerate", surf_mode ? "150" : kz_mode ? "100" : "12", true);
+            (void)console.set_cvar("sv_autobunnyhopping", surf_mode ? "1" : "0", true);
+            (void)console.set_cvar("sv_enablebunnyhopping", surf_mode || kz_mode ? "1" : "0", true);
+        }
+        practice_mode = mode == SessionMode::practice || session_has_combat();
         main_menu_open = false;
         settings_open = false;
         console_open = false;
         buy_menu_open = false;
+        training_open = false;
+        pause_open = false;
+        kill_feed.clear();
+        run = RunTimer{};
+        bot_manager.clear();
+        bot_animations.clear();
         reset_local_player();
-        if (bots) {
-            spawn_practice_bots();
-        } else {
-            practice_bots.clear();
+        if (mode == SessionMode::surf || mode == SessionMode::kz) {
+            (void)loadout.select(WeaponSlot::melee);
         }
+        configure_bots();
+        log::info("Session: {} on {}", session_name(mode), runtime_map.name);
+        return true;
     };
+    const auto start_local = [&](bool bots) {
+        (void)start_session(bots ? SessionMode::practice : SessionMode::freeplay, current_map_path);
+    };
+    const auto leave_to_menu = [&]() {
+        grenades.clear();
+        if (network) {
+            network->close();
+            network.reset();
+        }
+        session = SessionMode::none;
+        practice_mode = false;
+        bot_manager.clear();
+        bot_animations.clear();
+        kill_feed.clear();
+        movement = base_movement;
+        main_menu_open = true;
+        pause_open = false;
+        settings_open = false;
+        buy_menu_open = false;
+        training_open = false;
+        console_open = false;
+        place_local_player();
+    };
+    // Launching straight into an aim/training map (e.g. --map aim_range) starts practice;
+    // surf_/kz_ maps start their timer modes.
+    if (!network && has_map && main_menu_open == false) {
+        if (!runtime_map.bot_spawns.empty()) {
+            start_local(true);
+        } else if (runtime_map.name.starts_with("surf_")) {
+            (void)start_session(SessionMode::surf, current_map_path);
+        } else if (runtime_map.name.starts_with("kz_")) {
+            (void)start_session(SessionMode::kz, current_map_path);
+        } else {
+            (void)start_session(SessionMode::freeplay, current_map_path);
+        }
+        buy_menu_open = force_buy_menu;
+        training_open = false;
+    }
     const auto start_network = [&](const std::string& address, std::string& error_out) {
         if (network) {
             network->close();
@@ -1027,9 +1181,14 @@ int main(int argc, char** argv) {
         previous_names.clear();
         kill_feed.clear();
         practice_mode = false;
-        practice_bots.clear();
+        session = SessionMode::none;
+        bot_manager.clear();
+        bot_animations.clear();
+        movement = base_movement;
         buy_menu_open = false;
+        training_open = false;
         main_menu_open = false;
+        pause_open = false;
         return true;
     };
 
@@ -1094,6 +1253,7 @@ int main(int argc, char** argv) {
     console.register_cvar("viewmodel_rot_y", "0", "Viewmodel Y rotation", CvarFlags::archive);
     console.register_cvar("viewmodel_rot_z", "0", "Viewmodel Z rotation", CvarFlags::archive);
     console.register_cvar("viewmodel_scale", "1.0", "Viewmodel scale", CvarFlags::archive);
+    console.register_cvar("viewmodel_anim_rate", "1", "Viewmodel animation playback speed (preview only, 0.05-2)");
     console.register_cvar("cl_prefer_lefthanded", "0", "Prefer left-handed viewmodel",
                           CvarFlags::archive);
     console.register_cvar("cl_righthand", "1", "CS:GO-style right-hand viewmodel",
@@ -1113,7 +1273,7 @@ int main(int argc, char** argv) {
     console.register_cvar("fps_max", "400", "Frame limit (0 = uncapped, max 1000)",
                           CvarFlags::archive | CvarFlags::not_connected, {},
                           CvarRange{true, 0.0f, true, 1000.0f});
-    console.register_cvar("fps_max_ui", "200", "Menu/UI frame limit (0 = uncapped, max 1000)",
+    console.register_cvar("fps_max_ui", "144", "Menu/UI frame limit (capped at 240)",
                           CvarFlags::archive, {}, CvarRange{true, 0.0f, true, 1000.0f});
     console.register_cvar("vsync", "0", "Vertical sync", CvarFlags::archive);
     console.register_cvar("r_anti_aliasing", "1",
@@ -1141,10 +1301,13 @@ int main(int argc, char** argv) {
     console.register_cvar("r_reflex", "1", "0 off, 1 on, 2 on + boost", CvarFlags::archive);
     console.register_cvar("r_boost_player_contrast", "1", "Boost player contrast",
                           CvarFlags::archive);
-    console.register_cvar("volume", "1.0", "Master volume (no audio assets installed)",
+    console.register_cvar("volume", "1.0", "Master volume",
                           CvarFlags::archive);
     console.register_cvar("snd_mute", "0", "Mute all audio", CvarFlags::archive);
     console.register_cvar("snd_musicvolume", "1.0", "Music volume", CvarFlags::archive);
+    GameAudio game_audio;
+    game_audio.init();
+    double next_bomb_beep = 0.0;
     console.register_cvar("voice_modenable", "1", "Voice chat enabled", CvarFlags::archive);
     console.register_cvar("net_graph", "0", "Network graph (stored setting)", CvarFlags::archive);
     console.register_cvar("cl_crosshairsize", "5", "Legacy CS:GO crosshair size",
@@ -1223,6 +1386,7 @@ int main(int argc, char** argv) {
         console_scroll_to_bottom = true;
         settings_open = false;
         buy_menu_open = false;
+        training_open = false;
         platform.set_relative_mouse(false);
     };
     const auto close_console = [&]() {
@@ -1248,15 +1412,43 @@ int main(int argc, char** argv) {
                                  c.print("Quitting.");
                                  running = false;
                              });
-    console.register_command("disconnect", "Disconnect from the current server",
-                             [&](Console& c, const std::vector<std::string>&) {
+    console.register_command("give", "Practice: give a weapon by id (e.g. give rifle)",
+                             [&](Console& c, const std::vector<std::string>& args) {
                                  if (network) {
-                                     network->close();
-                                     network.reset();
-                                     c.print("Disconnected.");
-                                 } else {
-                                     c.print("Not connected.");
+                                     c.print("give only works offline; use the buy menu online.");
+                                     return;
                                  }
+                                 if (args.size() < 2) {
+                                     std::string ids;
+                                     for (const WeaponDef& def : weapon_catalog()) {
+                                         ids += def.id + " ";
+                                     }
+                                     c.print("usage: give <weapon>  — " + ids);
+                                     return;
+                                 }
+                                 const auto id = find_weapon(args[1]);
+                                 if (!id) {
+                                     c.print("unknown weapon: " + args[1]);
+                                     return;
+                                 }
+                                 loadout.give(*id, true);
+                                 c.print("gave " + weapon_def(*id).name);
+                             });
+    console.register_command("viewmodel_play",
+                             "Preview a viewmodel animation: viewmodel_play <idle|draw|fire|reload|reload_empty|inspect>",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 const std::string name = args.size() > 1 ? args[1] : "";
+                                 if (std::ranges::find(maps::kViewmodelClipNames, name) ==
+                                     maps::kViewmodelClipNames.end()) {
+                                     c.print("usage: viewmodel_play <idle|draw|fire|reload|reload_empty|inspect>");
+                                     return;
+                                 }
+                                 viewmodel_pending_play = name; // applied next frame, after weapon switches
+                             });
+    console.register_command("disconnect", "Disconnect and return to the main menu",
+                             [&](Console& c, const std::vector<std::string>&) {
+                                 leave_to_menu();
+                                 c.print("Disconnected.");
                              });
     console.register_command(
         "status", "Show local/server status", [&](Console& c, const std::vector<std::string>&) {
@@ -1292,23 +1484,19 @@ int main(int argc, char** argv) {
                                      c.print(name + " - " + command.help);
                                  }
                              });
-    console.register_command(
-        "connect", "Connect to a server: connect IP:PORT",
-        [&](Console& c, const std::vector<std::string>& args) {
-            if (args.size() < 2) {
-                c.print("usage: connect <ip:port>");
-            } else {
-                c.print("In-session connect is not wired yet; launch with --connect " + args[1]);
-            }
-        });
-    console.register_command(
-        "map", "Load a map: map <path>", [&](Console& c, const std::vector<std::string>& args) {
-            if (args.size() < 2) {
-                c.print("usage: map <path>");
-            } else {
-                c.print("In-session map change is not wired yet; launch with --map " + args[1]);
-            }
-        });
+    console.register_command("connect", "Connect to a server: connect IP:PORT",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 if (args.size() < 2) {
+                                     c.print("usage: connect <ip:port>");
+                                     return;
+                                 }
+                                 std::string connect_error;
+                                 if (!start_network(args[1], connect_error)) {
+                                     c.print("Connection failed: " + connect_error, ConsoleColor::error);
+                                 } else {
+                                     c.print("Connecting to " + args[1] + "...");
+                                 }
+                             });
     console.register_command(
         "mat_setvideomode",
         "mat_setvideomode <width> <height> <0 windowed|1 fullscreen|2 borderless>",
@@ -1456,6 +1644,442 @@ int main(int argc, char** argv) {
                                  c.print("Right-handed viewmodel.");
                              });
 
+    // --- CS-style gameplay commands -------------------------------------------------------
+    add_cvar("sv_airaccelerate", "12", "Air acceleration (surf 150, kz 100)", CvarFlags::cheat);
+    add_cvar("sv_autobunnyhopping", "0", "Hold jump to bunnyhop", CvarFlags::cheat);
+    add_cvar("sv_enablebunnyhopping", "0", "Remove the bunnyhop speed cap", CvarFlags::cheat);
+    add_cvar("bot_quota", "7", "Bots in deathmatch");
+    add_cvar("aim_bot_motion", "0", "Practice targets: 0 map, 1 still, 2 strafe (A/D), 3 run");
+    add_cvar("aim_bot_speed", "1", "Practice target movement speed scale (0.25-2)");
+    add_cvar("aim_bot_crouch", "0", "Practice targets crouch: 0 never, 1 always, 2 random");
+    add_cvar("aim_bot_face", "1", "Practice targets turn to face you");
+    add_cvar("aim_bot_respawn", "1", "Seconds before a killed practice target respawns");
+    add_cvar("aim_bot_health", "100", "Practice target health (1 = one-tap)");
+    add_cvar("aim_bot_armor", "0", "Practice target armor: 0 none, 1 kevlar, 2 kevlar + helmet");
+    add_cvar("aim_bot_spread", "0", "Random spawn offset radius for practice targets (units)");
+    add_cvar("aim_bot_count", "0", "Number of practice targets (0 = all on the map)");
+    add_cvar("aim_headshot_only", "0", "Only headshots damage practice targets");
+    add_cvar("bot_difficulty", "1", "Bot skill: 0 easy, 1 normal, 2 hard, 3 expert");
+    add_cvar("bot_stop", "0", "Freeze all bot thinking and movement", CvarFlags::cheat);
+    add_cvar("bot_freeze", "0", "Bots stand still (they still turn)", CvarFlags::cheat);
+    add_cvar("bot_ignore_players", "0", "Bots ignore human players", CvarFlags::cheat);
+    add_cvar("god", "0", "Take no damage", CvarFlags::cheat);
+    add_cvar("buddha", "0", "Take damage but never die", CvarFlags::cheat);
+    add_cvar("cl_showpos", "0", "Show position, angles and velocity");
+    add_cvar("cl_drawhud", "1", "Draw the HUD");
+    add_cvar("r_drawtracers", "1", "Draw bullet tracers from other players");
+    add_cvar("mp_respawn_on_death_t", "1", "Respawn after death (offline)");
+    add_cvar("mp_respawn_on_death_ct", "1", "Respawn after death (offline)");
+    add_cvar("mp_buy_anywhere", "1", "Allow buying anywhere (offline)");
+    add_cvar("mp_free_armor", "1", "Free armor at spawn");
+    add_cvar("mp_autoteambalance", "1", "Auto team balance");
+    add_cvar("mp_limitteams", "2", "Max team size difference");
+    add_cvar("mp_warmuptime", "60", "Warmup length in seconds");
+    add_cvar("mp_friendlyfire", "0", "Friendly fire");
+    add_cvar("sv_showimpacts_time", "4", "Impact box lifetime", CvarFlags::cheat);
+    add_cvar("cl_hud_radar_scale", "1.0", "Radar HUD scale");
+    add_cvar("cl_draw_only_deathnotices", "0", "Hide everything but the kill feed");
+    add_cvar("voice_enable", "1", "Enable voice");
+    add_cvar("snd_menumusic_volume", "0.5", "Menu music volume");
+    add_cvar("cl_autohelp", "1", "Show gameplay hints");
+    add_cvar("gameinstructor_enable", "0", "Show instructor hints");
+    add_cvar("cl_disablehtmlmotd", "1", "Disable the HTML message of the day");
+    add_cvar("cl_join_advertise", "1", "Advertise joinable games");
+
+    const auto need_cheats = [&](Console& c) {
+        if (!c.cheats_enabled()) {
+            c.print("Can't use cheat command unless sv_cheats is 1.", ConsoleColor::warning);
+            return false;
+        }
+        return true;
+    };
+    const auto map_path_for = [](const std::string& name) {
+        if (name.find('/') != std::string::npos || name.find('\\') != std::string::npos) {
+            return name;
+        }
+        for (const char* extension : {".bsp", ".wmap"}) {
+            const std::string candidate = "assets/maps/" + name + extension;
+            if (std::filesystem::exists(candidate)) {
+                return candidate;
+            }
+        }
+        return "assets/maps/" + name + ".bsp";
+    };
+    console.register_command(
+        "start_mode", "Start a mode: start_mode <deathmatch|tdm|duel|practice|freeplay|surf|kz> [map]",
+        [&, map_path_for](Console& c, const std::vector<std::string>& args) {
+            static const std::map<std::string, SessionMode> kModes{
+                {"deathmatch", SessionMode::deathmatch}, {"tdm", SessionMode::team_deathmatch},
+                {"duel", SessionMode::duel},             {"practice", SessionMode::practice},
+                {"freeplay", SessionMode::freeplay},     {"surf", SessionMode::surf},
+                {"kz", SessionMode::kz}};
+            const auto it = args.size() > 1 ? kModes.find(args[1]) : kModes.end();
+            if (it == kModes.end()) {
+                c.print("usage: start_mode <deathmatch|tdm|duel|practice|freeplay|surf|kz> [map]");
+                return;
+            }
+            const std::string path = args.size() > 2 ? map_path_for(args[2]) : current_map_path;
+            c.print(start_session(it->second, path) ? "Started " + args[1] : "Could not start " + args[1]);
+        });
+    const auto session_for_map = [&](const std::string& name) {
+        const std::string base = std::filesystem::path{name}.stem().string();
+        if (base.starts_with("aim_") || base.starts_with("training_")) {
+            return SessionMode::practice;
+        }
+        if (base.starts_with("surf_")) {
+            return SessionMode::surf;
+        }
+        if (base.starts_with("kz_") || base.starts_with("bhop_")) {
+            return SessionMode::kz;
+        }
+        return console.get_int("bot_quota", 7) > 0 ? SessionMode::deathmatch : SessionMode::freeplay;
+    };
+    const auto change_map = [&](Console& c, const std::vector<std::string>& args) {
+        if (args.size() < 2) {
+            c.print("usage: map <name>   (see: maps *)");
+            return;
+        }
+        const std::string path = map_path_for(args[1]);
+        if (!std::filesystem::exists(path)) {
+            c.print("map load failed: " + args[1] + " not found", ConsoleColor::error);
+            return;
+        }
+        if (!start_session(session_for_map(path), path)) {
+            c.print("map load failed: " + path, ConsoleColor::error);
+        }
+    };
+    console.register_command("map", "Start a local game on a map: map <name>", change_map);
+    console.register_command("changelevel", "Change the map: changelevel <name>", change_map);
+    console.register_command("maps", "List maps: maps <filter|*>",
+                             [](Console& c, const std::vector<std::string>& args) {
+                                 const std::string filter = args.size() > 1 && args[1] != "*" ? args[1] : "";
+                                 std::error_code fs_error;
+                                 for (const auto& entry :
+                                      std::filesystem::directory_iterator{"assets/maps", fs_error}) {
+                                     const std::string ext = entry.path().extension().string();
+                                     const std::string name = entry.path().stem().string();
+                                     if ((ext == ".bsp" || ext == ".wmap") &&
+                                         name.find(filter) != std::string::npos) {
+                                         c.print(name + ext);
+                                     }
+                                 }
+                             });
+    console.register_command("retry", "Reconnect / restart the current map",
+                             [&](Console& c, const std::vector<std::string>&) {
+                                 if (session != SessionMode::none) {
+                                     (void)start_session(session, current_map_path);
+                                 } else {
+                                     c.print("Nothing to retry.");
+                                 }
+                             });
+    console.register_command("mp_restartgame", "Restart the game: mp_restartgame <seconds>",
+                             [&](Console&, const std::vector<std::string>&) {
+                                 if (session != SessionMode::none) {
+                                     (void)start_session(session, current_map_path);
+                                 }
+                             });
+    console.register_command("mp_warmup_end", "End warmup",
+                             [](Console& c, const std::vector<std::string>&) {
+                                 c.print("Warmup ended.");
+                             });
+    console.register_command("mp_warmup_start", "Start warmup",
+                             [](Console& c, const std::vector<std::string>&) {
+                                 c.print("Warmup started.");
+                             });
+    console.register_command("endround", "End the current round",
+                             [&](Console& c, const std::vector<std::string>&) {
+                                 if (need_cheats(c)) {
+                                     for (std::size_t i = 0; i < bot_manager.bots().size(); ++i) {
+                                         (void)bot_manager.damage_bot(i, 1000.0f, now_seconds(), {});
+                                     }
+                                 }
+                             });
+
+    // Bots.
+    const auto add_bot = [&](Console& c, uint8_t team) {
+        if (!session_has_combat()) {
+            c.print("Bots need a deathmatch / team deathmatch / duel session (map default).",
+                    ConsoleColor::warning);
+            return;
+        }
+        const std::size_t index = bot_manager.bots().size();
+        const auto& names = bots::bot_names();
+        bots::Bot& bot = bot_manager.add_combat_bot(names[index % names.size()],
+                                                    session == SessionMode::team_deathmatch ? team : 0,
+                                                    random_bot_weapon(index));
+        bot_animations.emplace_back(0.15f);
+        c.print("Added BOT " + bot.name);
+    };
+    console.register_command("bot_add", "Add a bot: bot_add [t|ct]",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 add_bot(c, args.size() > 1 && args[1] == "t" ? 1 : 2);
+                             });
+    console.register_command("bot_add_t", "Add an attacker bot",
+                             [&](Console& c, const std::vector<std::string>&) { add_bot(c, 1); });
+    console.register_command("bot_add_ct", "Add a defender bot",
+                             [&](Console& c, const std::vector<std::string>&) { add_bot(c, 2); });
+    console.register_command("bot_kick", "Kick bots: bot_kick [name|all]",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 auto& list = bot_manager.bots();
+                                 const std::string who = args.size() > 1 ? args[1] : "all";
+                                 const std::size_t before = list.size();
+                                 if (who == "all") {
+                                     bot_manager.clear();
+                                     bot_animations.clear();
+                                 } else {
+                                     // Kicking one bot rebuilds the roster without it.
+                                     std::vector<std::pair<std::string, uint8_t>> keep;
+                                     std::vector<WeaponId> weapons;
+                                     for (const bots::Bot& bot : list) {
+                                         if (bot.mode == bots::Mode::combat && bot.name != who) {
+                                             keep.emplace_back(bot.name, bot.team);
+                                             weapons.push_back(bot.weapon_id);
+                                         }
+                                     }
+                                     bot_manager.clear();
+                                     for (std::size_t i = 0; i < keep.size(); ++i) {
+                                         (void)bot_manager.add_combat_bot(keep[i].first, keep[i].second, weapons[i]);
+                                     }
+                                     bot_animations.assign(bot_manager.bots().size(),
+                                                           maps::AnimationStateMachine(0.15f));
+                                 }
+                                 c.print(std::format("Kicked {} bot(s).", before - bot_manager.bots().size()));
+                             });
+    console.register_command("bot_kill", "Kill bots: bot_kill [name|all]",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 if (!need_cheats(c)) {
+                                     return;
+                                 }
+                                 const std::string who = args.size() > 1 ? args[1] : "all";
+                                 for (std::size_t i = 0; i < bot_manager.bots().size(); ++i) {
+                                     if (who == "all" || bot_manager.bots()[i].name == who) {
+                                         (void)bot_manager.damage_bot(i, 1000.0f, now_seconds(), {});
+                                     }
+                                 }
+                             });
+    console.register_command("aim_reset", "Reset aim training stats",
+                             [&](Console& c, const std::vector<std::string>&) {
+                                 practice_bot_kills = practice_shots = practice_hits = practice_headshots = 0;
+                                 practice_first_shot = practice_ttk_sum = 0.0;
+                                 practice_ttk_count = 0;
+                                 c.print("Aim stats reset.");
+                             });
+    console.register_command("aim_respawn", "Respawn every practice target now",
+                             [&](Console&, const std::vector<std::string>&) {
+                                 bot_manager.reset_targets(now_seconds());
+                             });
+    console.register_command("aim_challenge", "Timed challenge: aim_challenge <kills> (0 = stop)",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 challenge_goal = args.size() > 1 ? std::clamp(std::atoi(args[1].c_str()), 0, 1000) : 50;
+                                 challenge_kills = 0;
+                                 challenge_start = challenge_end = 0.0;
+                                 bot_manager.reset_targets(now_seconds());
+                                 if (challenge_goal > 0) {
+                                     c.print(std::format("Challenge: kill {} targets. Timer starts on your first shot.",
+                                                         challenge_goal));
+                                 }
+                             });
+    console.register_command("bot_place", "Place a bot where you are looking",
+                             [&](Console& c, const std::vector<std::string>&) {
+                                 if (!need_cheats(c) || bot_manager.bots().empty()) {
+                                     return;
+                                 }
+                                 const float yaw_rad = yaw_degrees * (kPi / 180.0f);
+                                 bots::Bot& bot = bot_manager.bots().front();
+                                 bot.move.position = state.position +
+                                                     Vec3{std::cos(yaw_rad), std::sin(yaw_rad), 0.0f} * 200.0f;
+                                 bot.move.velocity = {};
+                                 bot.yaw = yaw_degrees + 180.0f;
+                             });
+
+    // Player cheats.
+    console.register_command("noclip", "Fly through walls",
+                             [&](Console& c, const std::vector<std::string>&) {
+                                 if (!need_cheats(c) || network) {
+                                     return;
+                                 }
+                                 noclip = !noclip;
+                                 c.print(noclip ? "noclip ON" : "noclip OFF");
+                             });
+    console.register_command("kill", "Suicide",
+                             [&](Console&, const std::vector<std::string>&) {
+                                 if (!network && session != SessionMode::none && local_alive) {
+                                     local_health = 0.0f;
+                                     local_alive = false;
+                                     local_respawn_at = now_seconds() + 2.0;
+                                     ++local_deaths;
+                                     kill_feed.push_back({player_name, player_name, now_seconds() + 6.0});
+                                 }
+                             });
+    console.register_command("explode", "Suicide (explosive)",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 (void)c.execute("kill");
+                                 (void)args;
+                             });
+    console.register_command("setpos", "Teleport: setpos <x> <y> <z>",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 if (!need_cheats(c) || network || args.size() < 4) {
+                                     return;
+                                 }
+                                 state.position = {std::strtof(args[1].c_str(), nullptr),
+                                                   std::strtof(args[2].c_str(), nullptr),
+                                                   std::strtof(args[3].c_str(), nullptr)};
+                                 state.velocity = {};
+                             });
+    console.register_command("setang", "Set view angles: setang <pitch> <yaw> [roll]",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 if (!need_cheats(c) || args.size() < 3) {
+                                     return;
+                                 }
+                                 // Source pitch is positive looking down.
+                                 pitch_degrees = std::clamp(-std::strtof(args[1].c_str(), nullptr), -89.0f, 89.0f);
+                                 yaw_degrees = std::strtof(args[2].c_str(), nullptr);
+                             });
+    console.register_command("getpos", "Print a setpos/setang line for your position",
+                             [&](Console& c, const std::vector<std::string>&) {
+                                 c.print(std::format("setpos {:.6f} {:.6f} {:.6f};setang {:.6f} {:.6f} 0.000000",
+                                                     state.position.x, state.position.y,
+                                                     state.position.z + movement.eye_height(state),
+                                                     -pitch_degrees, yaw_degrees));
+                             });
+    console.register_command("impulse", "impulse 101: refill ammo and health",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 if (args.size() > 1 && args[1] == "101" && need_cheats(c)) {
+                                     loadout.weapon().reset(loadout.state());
+                                     local_health = 100.0f;
+                                     local_armor = 100.0f;
+                                 }
+                             });
+    const auto select_slot = [&](WeaponSlot slot) {
+        if (network) {
+            (void)network->send_select_weapon(static_cast<uint8_t>(slot));
+        } else {
+            (void)loadout.select(slot);
+        }
+    };
+    console.register_command("slot1", "Primary weapon",
+                             [&](Console&, const std::vector<std::string>&) { select_slot(WeaponSlot::primary); });
+    console.register_command("slot2", "Secondary weapon",
+                             [&](Console&, const std::vector<std::string>&) { select_slot(WeaponSlot::secondary); });
+    console.register_command("throw", "Throw a grenade: throw <he|flash|smoke> (local play)",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 if (network || !local_alive) {
+                                     c.print("throw: local play only");
+                                     return;
+                                 }
+                                 const std::string kind = args.size() < 2 ? "he" : args[1];
+                                 grenades.selected = kind == "smoke"   ? GrenadeType::smoke
+                                                     : kind == "flash" ? GrenadeType::flash
+                                                                       : GrenadeType::he;
+                                 grenades.equipped = true;
+                                 const float yaw = yaw_degrees * (kPi / 180.0f);
+                                 const float pitch = pitch_degrees * (kPi / 180.0f);
+                                 (void)grenades.try_throw(
+                                     now_seconds(), state.position + Vec3{0.0f, 0.0f, movement.eye_height(state)},
+                                     {std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw), std::sin(pitch)},
+                                     state.velocity, game_audio);
+                             });
+    console.register_command("slot3", "Knife",
+                             [&](Console&, const std::vector<std::string>&) { select_slot(WeaponSlot::melee); });
+    console.register_command("use", "Equip a weapon by id: use <weapon>",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 if (args.size() < 2) {
+                                     return;
+                                 }
+                                 std::string id = args[1];
+                                 if (id.starts_with("weapon_")) {
+                                     id = id.substr(7);
+                                 }
+                                 if (id == "knife") {
+                                     select_slot(WeaponSlot::melee);
+                                     return;
+                                 }
+                                 const auto weapon = find_weapon(id);
+                                 if (!weapon) {
+                                     c.print("Unknown weapon " + args[1], ConsoleColor::warning);
+                                     return;
+                                 }
+                                 select_slot(weapon_def(*weapon).slot);
+                             });
+    console.register_command("drop", "Drop the current weapon",
+                             [&](Console&, const std::vector<std::string>&) { drop_requested = true; });
+    console.register_command("buymenu", "Open the buy menu",
+                             [&](Console&, const std::vector<std::string>&) {
+                                 buy_menu_open = !buy_menu_open;
+                                 console_open = false;
+                             });
+    console.register_command("say", "Send a chat message",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 std::string message;
+                                 for (std::size_t i = 1; i < args.size(); ++i) {
+                                     message += (i > 1 ? " " : "") + args[i];
+                                 }
+                                 c.print(player_name + " : " + message);
+                             });
+    console.register_command("say_team", "Send a team chat message",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 std::string message;
+                                 for (std::size_t i = 1; i < args.size(); ++i) {
+                                     message += (i > 1 ? " " : "") + args[i];
+                                 }
+                                 c.print("(Team) " + player_name + " : " + message);
+                             });
+    for (const char* name : {"record", "stop", "playdemo", "screenshot", "jpeg"}) {
+        console.register_command(name, "Demos / screenshots (not available yet)",
+                                 [name](Console& c, const std::vector<std::string>&) {
+                                     c.print(std::string{name} + ": not available in this build yet.");
+                                 });
+    }
+    console.register_command("exit", "Exit the game",
+                             [&](Console&, const std::vector<std::string>&) { running = false; });
+    console.register_command("menu", "Leave the match and return to the main menu",
+                             [&](Console&, const std::vector<std::string>&) { leave_to_menu(); });
+
+    // Surf / KZ timer commands (SourceMod-style names kept for muscle memory).
+    const auto restart_run = [&](Console& c, const std::vector<std::string>&) {
+        if (session != SessionMode::surf && session != SessionMode::kz) {
+            c.print("Timer commands work in surf / kz.");
+            return;
+        }
+        const double best = run.best_time;
+        run = RunTimer{};
+        run.best_time = best;
+        place_local_player();
+    };
+    const auto save_checkpoint = [&](Console& c, const std::vector<std::string>&) {
+        if (session != SessionMode::kz && session != SessionMode::surf) {
+            return;
+        }
+        if (!state.grounded) {
+            c.print("Checkpoints must be set on the ground.", ConsoleColor::warning);
+            return;
+        }
+        run.has_checkpoint = true;
+        run.checkpoint = state.position;
+        run.checkpoint_yaw = yaw_degrees;
+        ++run.checkpoints;
+        c.print(std::format("Checkpoint #{}", run.checkpoints));
+    };
+    const auto go_checkpoint = [&](Console& c, const std::vector<std::string>&) {
+        if (!run.has_checkpoint) {
+            c.print("No checkpoint.", ConsoleColor::warning);
+            return;
+        }
+        state = MovementState{};
+        state.position = run.checkpoint;
+        yaw_degrees = run.checkpoint_yaw;
+        ++run.teleports;
+    };
+    for (const char* name : {"restart", "sm_r", "sm_restart", "sm_start"}) {
+        console.register_command(name, "Surf/KZ: restart the run", restart_run);
+    }
+    for (const char* name : {"checkpoint", "sm_cp", "sm_checkpoint"}) {
+        console.register_command(name, "KZ: save a checkpoint", save_checkpoint);
+    }
+    for (const char* name : {"gocheck", "sm_tp", "sm_gocheck"}) {
+        console.register_command(name, "KZ: teleport to your checkpoint", go_checkpoint);
+    }
+
     std::string config_error;
     if (!console.exec_file(load_config_path.string(), config_error, true) &&
         !config_error.empty()) {
@@ -1483,12 +2107,76 @@ int main(int argc, char** argv) {
         (void)console.execute(command);
     }
 
+    for (const char* name : {"attack", "attack2", "forward", "back", "moveleft", "moveright", "jump", "duck", "walk",
+                             "reload", "use", "inspect", "drop"}) {
+        const std::string button{name};
+        console.register_command("+" + button, "Hold " + button + " (until -" + button + ")",
+                                 [&, button](Console&, const std::vector<std::string>&) { console_held.insert(button); });
+        console.register_command("-" + button, "Release " + button,
+                                 [&, button](Console&, const std::vector<std::string>&) { console_held.erase(button); });
+    }
+    net::ControlServer control;
+    if (std::string control_error; control_port != 0 && !control.listen(static_cast<std::uint16_t>(control_port), control_error)) {
+        log::warn("Control server: {}", control_error);
+    } else if (control_port != 0) {
+        log::info("Control server on 127.0.0.1:{}", control_port);
+    }
+    const auto dropped_json = [&] {
+        std::string out;
+        if (network) {
+            for (const net::DroppedWeaponSnapshot& d : network->latest_dropped()) {
+                out += std::format(R"({}{{"weapon":{},"pos":[{:.1f},{:.1f},{:.1f}]}})", out.empty() ? "" : ",",
+                                   net::json_quote(is_valid_weapon(d.weapon) ? weapon_def(d.weapon).id : "?"),
+                                   d.position.x, d.position.y, d.position.z);
+            }
+            return out;
+        }
+        for (const DroppedWeapon& d : dropped_weapons.items()) {
+            out += std::format(R"({}{{"weapon":{},"ammo":{},"pos":[{:.1f},{:.1f},{:.1f}],"resting":{}}})", out.empty() ? "" : ",",
+                               net::json_quote(weapon_def(d.weapon).id), d.ammo_in_mag, d.position[0], d.position[1],
+                               d.position[2], d.resting ? "true" : "false");
+        }
+        return out;
+    };
+    // "state" -> JSON snapshot; anything else is a console line, replied with its output.
+    const auto control_handler = [&](const std::string& line) -> std::string {
+        if (line == "state") {
+            const WeaponState& w = loadout.state();
+            const maps::SkinnedModel* rig = viewmodel_rig();
+            const int clip = viewmodel_animator.clip();
+            const std::string clip_name = rig != nullptr && clip >= 0 && static_cast<std::size_t>(clip) < rig->clips.size()
+                                              ? rig->clips[static_cast<std::size_t>(clip)].name : "";
+            return std::format(R"({{"ok":true,"map":{},"pos":[{:.2f},{:.2f},{:.2f}],"vel":[{:.2f},{:.2f},{:.2f}],"grounded":{},"yaw":{:.2f},"pitch":{:.2f},"health":{:.0f},"weapon":{},"ammo":{},"reserve":{},"viewmodel_clip":{},"viewmodel_time":{:.3f},"dropped":[{}]}})",
+                               net::json_quote(map_path), state.position.x, state.position.y, state.position.z,
+                               state.velocity.x, state.velocity.y, state.velocity.z, state.grounded ? "true" : "false",
+                               yaw_degrees, pitch_degrees, local_health, net::json_quote(weapon_def(loadout.active_id()).id),
+                               w.ammo_in_mag, w.reserve_ammo, net::json_quote(clip_name), viewmodel_animator.time(), dropped_json());
+        }
+        std::size_t before = console.output().size();
+        const bool ok = console.execute(line);
+        if (console.output().size() < before) {
+            before = before > 200 ? before - 200 : 0; // console trimmed its oldest 200 lines
+        }
+        std::string out = std::format(R"({{"ok":{},"output":[)", ok ? "true" : "false");
+        for (std::size_t i = before; i < console.output().size(); ++i) {
+            out += (i > before ? "," : "") + net::json_quote(console.output()[i]);
+        }
+        return out + "]}";
+    };
     int frame_count = 0;
     double next_frame_time = now_seconds();
     while (running) {
-        const bool ui_frame = settings_open || console_open || main_menu_open;
-        const float fps_limit = ui_frame ? console.get_float("fps_max_ui", 200.0f)
-                                         : console.get_float("fps_max", 400.0f);
+        control.poll(control_handler);
+        const bool ui_frame = settings_open || console_open || main_menu_open || pause_open;
+        float fps_limit = ui_frame ? console.get_float("fps_max_ui", 144.0f)
+                                   : console.get_float("fps_max", 400.0f);
+        if (ui_frame) {
+            // Menus never need more than this; 0 ("unlimited") would spin the GPU at 100%.
+            fps_limit = fps_limit <= 0.0f ? 144.0f : std::min(fps_limit, 240.0f);
+        }
+        if (!platform.foreground() && max_frames == 0) {
+            fps_limit = 30.0f; // alt-tabbed / minimised
+        }
         const double frame_start = now_seconds();
         if (fps_limit > 0.0f) {
             const double target = 1.0 / std::clamp(fps_limit, 1.0f, 1000.0f);
@@ -1513,6 +2201,19 @@ int main(int argc, char** argv) {
         if (!platform.poll(frame)) {
             break;
         }
+        // Buttons held from the console/automation ("+attack" ... "-attack").
+        for (const std::string& name : console_held) {
+            if (ButtonState* b = button_by_name(frame, name)) {
+                b->pressed |= !console_held_last.contains(name);
+                b->down = true;
+            }
+        }
+        for (const std::string& name : console_held_last) {
+            if (ButtonState* b = button_by_name(frame, name); b != nullptr && !console_held.contains(name)) {
+                b->released = true;
+            }
+        }
+        console_held_last = console_held;
         if (frame.console.pressed) {
             console_open = !console_open;
             console_focus = console_open;
@@ -1520,27 +2221,52 @@ int main(int argc, char** argv) {
             if (console_open) {
                 settings_open = false;
                 buy_menu_open = false;
+                training_open = false;
             }
         }
         if (frame.quit) {
-            if (console_open) {
+            // Esc closes the top-most layer: buy menu > console > settings > pause menu.
+            if (buy_menu_open || training_open) {
+                buy_menu_open = false;
+                training_open = false;
+            } else if (console_open) {
                 console_open = false;
-            } else {
-                settings_open = !settings_open;
-                if (settings_open) {
-                    console_open = false;
-                    buy_menu_open = false;
-                }
+            } else if (settings_open) {
+                settings_open = false;
+            } else if (!main_menu_open) {
+                pause_open = !pause_open;
+                pause_appear = 0.0f;
             }
             console_focus = console_open;
         }
-        platform.set_relative_mouse(!(settings_open || console_open || main_menu_open));
+        const bool menu_layer = settings_open || console_open || main_menu_open || pause_open;
+        platform.set_relative_mouse(!(menu_layer || buy_menu_open || training_open));
         platform.set_text_input(console_open || main_menu_open);
-        if (settings_open || console_open || main_menu_open) {
+        if (menu_layer) {
             frame = InputFrame{};
         }
+        if (!local_alive && !network) {
+            // Dead offline: spectate until respawn.
+            frame.fire = {};
+            frame.jump = {};
+            frame.mouse_dx = frame.mouse_dy = 0.0f;
+            frame.forward = frame.back = frame.left = frame.right = {};
+        }
+        if (buy_menu_open || training_open) {
+            // Cursor is free to click items; keep keyboard movement but no look or fire.
+            frame.mouse_dx = 0.0f;
+            frame.mouse_dy = 0.0f;
+            frame.fire = {};
+        }
+        const float zoom_fov = weapon_def(loadout.active_id()).zoom_fov;
+        scoped = next_scoped(scoped, {zoom_fov, frame.zoom.pressed, false,
+                                      !local_alive || loadout.state().reloading || buy_menu_open ||
+                                          main_menu_open || scoped_weapon != loadout.active_id()});
+        scoped_weapon = loadout.active_id();
+        const float zoom_scale = scoped_sensitivity_scale(
+            scoped, zoom_fov, std::clamp(console.get_float("fov", 90.0f), 60.0f, 120.0f));
         const float yaw_start = yaw_degrees;
-        const LookDelta look = look_delta_from_mouse(frame.mouse_dx, frame.mouse_dy,
+        const LookDelta look = look_delta_from_mouse(frame.mouse_dx * zoom_scale, frame.mouse_dy * zoom_scale,
                                                      mouse_sensitivity, mouse_yaw, mouse_pitch);
         const float pitch_scale = console.get_float("sensitivity_y_scale", 1.0f);
         const float pitch_delta =
@@ -1556,6 +2282,23 @@ int main(int argc, char** argv) {
         double frame_time = std::min(raw_frame_time, kMaxFrameTime);
         accumulator += frame_time;
 
+        if (!network) {
+            MovementRules wanted = rules;
+            wanted.gravity = console.get_float("sv_gravity", rules.gravity);
+            wanted.accelerate = console.get_float("sv_accelerate", rules.accelerate);
+            wanted.friction = console.get_float("sv_friction", rules.friction);
+            wanted.air_accelerate = console.get_float("sv_airaccelerate", rules.air_accelerate);
+            wanted.auto_bhop = console.get_bool("sv_autobunnyhopping");
+            wanted.enable_bunnyhopping = console.get_bool("sv_enablebunnyhopping");
+            const MovementRules& current = movement.rules();
+            if (wanted.gravity != current.gravity || wanted.accelerate != current.accelerate ||
+                wanted.friction != current.friction ||
+                wanted.air_accelerate != current.air_accelerate ||
+                wanted.auto_bhop != current.auto_bhop ||
+                wanted.enable_bunnyhopping != current.enable_bunnyhopping) {
+                movement = Movement{wanted};
+            }
+        }
         const float yaw_end = yaw_degrees;
         const int pending_ticks = static_cast<int>(accumulator / rules.fixed_dt);
         int tick_in_frame = 0;
@@ -1569,6 +2312,7 @@ int main(int argc, char** argv) {
             input.jump = frame.jump.down || jump_pending;
             input.crouch = frame.crouch.down;
             input.walk = frame.walk.down;
+            input.max_speed = weapon_def(loadout.active_id()).move_speed;
 
             if (network && (network->round_phase() != 2 || !network->alive())) {
                 // Freeze time / round end / dead: do not predict movement.
@@ -1576,16 +2320,114 @@ int main(int argc, char** argv) {
             }
 
             if (network) {
-                const net::InputCommand command = network->send_input(input, wish_yaw, now);
+                const net::InputCommand command = network->send_input(input, wish_yaw, pitch_degrees, now);
                 last_client_tick = command.client_tick;
                 state = network->predicted_state();
                 debug_step.stuck = false;
                 debug_step.ground_normal =
                     state.grounded ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{0.0f, 0.0f, 0.0f};
             } else {
-                const MovementStep step = movement.step(state, input, world);
-                state = step.state;
-                debug_step = step;
+                if (noclip) {
+                    const float yaw_rad = wish_yaw * (kPi / 180.0f);
+                    const float pitch_rad = pitch_degrees * (kPi / 180.0f);
+                    const Vec3 forward{std::cos(pitch_rad) * std::cos(yaw_rad),
+                                       std::cos(pitch_rad) * std::sin(yaw_rad), std::sin(pitch_rad)};
+                    const Vec3 right{std::sin(yaw_rad), -std::cos(yaw_rad), 0.0f};
+                    Vec3 fly = forward * frame.move_axis_y() + right * frame.move_axis_x();
+                    fly.z += (frame.jump.down ? 1.0f : 0.0f) - (frame.crouch.down ? 1.0f : 0.0f);
+                    const float speed = frame.walk.down ? 300.0f : 1000.0f;
+                    state.velocity = length(fly) > 0.01f ? normalized(fly) * speed : Vec3{};
+                    state.position += state.velocity * rules.fixed_dt;
+                    state.grounded = false;
+                } else {
+                    const MovementStep step = movement.step(state, input, world);
+                    state = step.state;
+                    debug_step = step;
+                }
+                if (practice_mode && !main_menu_open && !pause_open &&
+                    !console.get_bool("bot_stop")) {
+                    bots::TickContext bot_context;
+                    bot_context.world = &world;
+                    bot_context.movement = &base_movement;
+                    bot_context.now = now;
+                    bot_context.dt = rules.fixed_dt;
+                    if (session == SessionMode::practice) {
+                        bots::TargetSettings t;
+                        t.motion = static_cast<bots::TargetSettings::Motion>(
+                            std::clamp(console.get_int("aim_bot_motion", 0), 0, 3));
+                        t.speed = std::clamp(console.get_float("aim_bot_speed", 1.0f), 0.25f, 2.0f);
+                        t.crouch = std::clamp(console.get_int("aim_bot_crouch", 0), 0, 2);
+                        t.face_player = console.get_bool("aim_bot_face", true);
+                        t.respawn_delay = std::clamp(console.get_float("aim_bot_respawn", 1.0f), 0.0f, 10.0f);
+                        t.health = std::clamp(console.get_float("aim_bot_health", 100.0f), 1.0f, 100.0f);
+                        const int armor = std::clamp(console.get_int("aim_bot_armor", 0), 0, 2);
+                        t.armor = armor > 0 ? 100.0f : 0.0f;
+                        t.helmet = armor == 2;
+                        t.spread = std::clamp(console.get_float("aim_bot_spread", 0.0f), 0.0f, 400.0f);
+                        bot_manager.set_target_settings(t);
+                        if (console.get_int("aim_bot_count", 0) != applied_bot_count) {
+                            configure_bots();
+                        }
+                        bot_context.external.push_back({-1, 0, state.position, state.ducking, local_alive});
+                    } else if (local_alive && session_has_combat() && !console.get_bool("bot_ignore_players")) {
+                        bot_context.external.push_back(
+                            {-1, static_cast<uint8_t>(session == SessionMode::team_deathmatch ? 1 : 0),
+                             state.position, state.ducking, true});
+                    }
+                    bot_context.smokes = grenades.smoke_centres();
+                    bot_context.noises = std::move(pending_noises);
+                    pending_noises.clear();
+                    bot_manager.set_frozen(console.get_bool("bot_freeze"));
+                    bot_shots.clear();
+                    bot_manager.tick(bot_context, bot_shots);
+                    for (const bots::Shot& shot : bot_shots) {
+                        if (shot.shooter >= 0 &&
+                            shot.shooter < static_cast<int>(bot_manager.bots().size())) {
+                            const WeaponId bot_weapon =
+                                bot_manager.bots()[static_cast<std::size_t>(shot.shooter)].weapon_id;
+                            game_audio.shot(is_valid_weapon(bot_weapon) ? weapon_def(bot_weapon).category
+                                                                        : WeaponCategory::rifle,
+                                            shot.origin, false);
+                        }
+                        if (shot.victim == -1 && local_alive) {
+                            game_audio.play("hit_body", 0.45f); // we were hit
+                        }
+                        if (console.get_bool("r_drawtracers", true)) {
+                            tracers.push_back({shot.origin + normalized(shot.end - shot.origin) * 24.0f,
+                                               shot.end, 0.08f, 0.08f});
+                        }
+                        const std::string shooter_name =
+                            shot.shooter >= 0 &&
+                                    shot.shooter < static_cast<int>(bot_manager.bots().size())
+                                ? bot_manager.bots()[static_cast<std::size_t>(shot.shooter)].name
+                                : std::string{"World"};
+                        if (shot.victim == -1 && local_alive && !console.get_bool("god")) {
+                            float damage = shot.damage;
+                            if (local_armor > 0.0f) {
+                                const float absorbed = std::min(local_armor, damage * 0.5f);
+                                local_armor -= absorbed;
+                                damage -= absorbed;
+                            }
+                            local_health -= damage;
+                            damage_flash_until = now + 0.35;
+                            if (local_health <= 0.0f && !console.get_bool("buddha")) {
+                                local_health = 0.0f;
+                                local_alive = false;
+                                local_respawn_at = now + 3.0;
+                                ++local_deaths;
+                                ++bot_manager.bots()[static_cast<std::size_t>(shot.shooter)].kills;
+                                kill_feed.push_back({shooter_name, player_name, now + 6.0});
+                            } else if (local_health <= 0.0f) {
+                                local_health = 1.0f;
+                            }
+                        } else if (shot.killed && shot.victim >= 0) {
+                            kill_feed.push_back(
+                                {shooter_name,
+                                 bot_manager.bots()[static_cast<std::size_t>(shot.victim)].name,
+                                 now + 6.0});
+                        }
+                    }
+                }
             }
 
             jump_pending = false;
@@ -1593,6 +2435,83 @@ int main(int argc, char** argv) {
             accumulator -= rules.fixed_dt;
             ++sim_tick;
             ++title_ticks;
+        }
+
+        if (!network && session != SessionMode::none) {
+            if (!local_alive && now >= local_respawn_at) {
+                reset_local_player();
+            }
+            kill_feed.erase(std::remove_if(kill_feed.begin(), kill_feed.end(),
+                                           [now](const KillFeedDisplay& entry) {
+                                               return entry.expires <= now;
+                                           }),
+                            kill_feed.end());
+            while (kill_feed.size() > 6) {
+                kill_feed.erase(kill_feed.begin());
+            }
+            // Movement-mode timer (surf / kz): start, checkpoint, reset and end triggers.
+            if (session == SessionMode::surf || session == SessionMode::kz) {
+                const Vec3 half = movement.hull_half_extents(state);
+                const Aabb hull{{state.position.x - half.x, state.position.y - half.y, state.position.z},
+                                {state.position.x + half.x, state.position.y + half.y,
+                                 state.position.z + half.z * 2.0f}};
+                const auto overlaps = [&](const Aabb& zone) {
+                    return hull.min.x < zone.max.x && hull.max.x > zone.min.x &&
+                           hull.min.y < zone.max.y && hull.max.y > zone.min.y &&
+                           hull.min.z < zone.max.z && hull.max.z > zone.min.z;
+                };
+                bool in_start = false;
+                for (const maps::MapZone& zone : runtime_map.timer_zones) {
+                    if (!overlaps(zone.box)) {
+                        continue;
+                    }
+                    if (zone.property == "start") {
+                        in_start = true;
+                    } else if (zone.property == "end" && run.running) {
+                        run.running = false;
+                        run.finished = true;
+                        run.last_time = now - run.started;
+                        const bool record = run.best_time < 0.0 || run.last_time < run.best_time;
+                        if (record) {
+                            run.best_time = run.last_time;
+                        }
+                        run.message = std::format("{} {:.3f}s{}", record ? "NEW BEST" : "FINISHED",
+                                                  run.last_time,
+                                                  session == SessionMode::kz
+                                                      ? std::format("  ({} TP)", run.teleports)
+                                                      : std::string{});
+                        run.message_until = now + 5.0;
+                        console.print(std::format("[timer] {} on {}", run.message, runtime_map.name),
+                                      ConsoleColor::success);
+                    } else if (zone.property == "checkpoint" && session == SessionMode::surf &&
+                               run.running) {
+                        run.has_checkpoint = true;
+                        run.checkpoint = state.position;
+                        run.checkpoint_yaw = yaw_degrees;
+                    } else if (zone.property == "reset") {
+                        if (run.has_checkpoint) {
+                            state = MovementState{};
+                            state.position = run.checkpoint;
+                            yaw_degrees = run.checkpoint_yaw;
+                            ++run.teleports;
+                        } else {
+                            place_local_player();
+                            run.running = false;
+                        }
+                    }
+                }
+                if (in_start) {
+                    run.running = false;
+                    run.finished = false;
+                    run.has_checkpoint = false;
+                    run.checkpoints = 0;
+                    run.teleports = 0;
+                } else if (run.in_start && !run.running) {
+                    run.running = true;
+                    run.started = now;
+                }
+                run.in_start = in_start;
+            }
         }
 
         if (network) {
@@ -1648,46 +2567,66 @@ int main(int argc, char** argv) {
             if (frame.buy.pressed) {
                 buy_menu_open = !buy_menu_open;
             }
-            if (buy_menu_open && frame.buy_rifle.pressed) {
-                (void)network->send_buy(0); // rifle
-            }
-            if (buy_menu_open && frame.buy_armor.pressed) {
-                (void)network->send_buy(1); // armor
-            }
             if (frame.reload.pressed) {
                 (void)network->send_reload();
             }
-        }
-
-        if (!network && practice_mode && !main_menu_open) {
-            for (PracticeBot& bot : practice_bots) {
-                if (!bot.alive) {
-                    if (now >= bot.respawn_at) {
-                        bot.alive = true;
-                        bot.health = 100.0f;
-                        bot.position = bot.spawn;
-                    }
-                    continue;
-                }
-                bot.phase += static_cast<float>(frame_time) * 1.4f;
-                bot.position = bot.spawn + Vec3{std::sin(bot.phase) * 28.0f,
-                                                std::cos(bot.phase * 0.73f) * 18.0f, 0.0f};
-                bot.yaw = 180.0f + std::sin(bot.phase * 0.41f) * 25.0f;
+            if (frame.slot_primary.pressed) {
+                (void)network->send_select_weapon(0);
+            }
+            if (frame.slot_secondary.pressed) {
+                (void)network->send_select_weapon(1);
+            }
+            if (frame.slot_melee.pressed) {
+                (void)network->send_select_weapon(2);
+            }
+            loadout.sync_from_server(network->active_weapon(), network->primary_weapon(),
+                                     network->secondary_weapon());
+            const float health_now = network->health();
+            if (health_now < last_network_health - 0.5f) {
+                damage_flash_until = now + 0.45;
+            }
+            last_network_health = health_now;
+        } else if (!main_menu_open) {
+            if (frame.buy.pressed && practice_mode) {
+                buy_menu_open = !buy_menu_open;
+                training_open = false;
+            }
+            if (frame.training.pressed && session == SessionMode::practice) {
+                training_open = !training_open;
+                buy_menu_open = false;
+                training_open = false;
+            }
+            if (frame.slot_primary.pressed) {
+                grenades.equipped = false;
+                (void)loadout.select(WeaponSlot::primary);
+            }
+            if (frame.slot_secondary.pressed) {
+                grenades.equipped = false;
+                (void)loadout.select(WeaponSlot::secondary);
+            }
+            if (frame.slot_melee.pressed) {
+                grenades.equipped = false;
+                (void)loadout.select(WeaponSlot::melee);
+            }
+            if (frame.slot_grenade.pressed && session_has_combat()) {
+                grenades.press_slot();
             }
         }
+
         combat_world.targets.clear();
         if (!network && practice_mode) {
-            for (std::size_t i = 0; i < practice_bots.size(); ++i) {
-                const PracticeBot& bot = practice_bots[i];
-                if (!bot.alive) {
+            for (std::size_t i = 0; i < bot_manager.bots().size(); ++i) {
+                const bots::Bot& bot = bot_manager.bots()[i];
+                if (!bot.alive || (session == SessionMode::team_deathmatch && bot.team == 1)) {
                     continue;
                 }
                 CombatTarget target;
-                target.id = 1000u + static_cast<uint32_t>(i);
+                target.id = 1000 + static_cast<int>(i);
                 target.health = bot.health;
-                target.armor = 0.0f;
+                target.armor = bot.armor;
+                target.helmet = bot.helmet;
                 target.alive = true;
-                target.hitboxes = make_player_hitboxes(bot.position, 0.0f);
+                target.hitboxes = make_player_hitboxes(bot.move.position, bot.move.ducking);
                 combat_world.targets.push_back(std::move(target));
             }
         } else {
@@ -1695,11 +2634,23 @@ int main(int argc, char** argv) {
         }
 
         // Weapon state, reload and hitscan firing.
-        weapon.tick(weapon_state, now);
-        if (frame.reload.pressed) {
-            (void)weapon.start_reload(weapon_state, now);
+        update_viewmodel();
+        Weapon& weapon = loadout.weapon();
+        WeaponState& weapon_state = loadout.state();
+        loadout.tick(now);
+        if (frame.reload.pressed && weapon.start_reload(weapon_state, now)) {
+            game_audio.play("reload_out", 0.6f);
         }
-        if (!buy_menu_open && frame.fire.down) {
+        if (!network && grenades.equipped && !buy_menu_open) {
+            if (frame.fire.pressed && local_alive && !main_menu_open) {
+                const float yaw_rad = yaw_degrees * (kPi / 180.0f);
+                const float pitch_rad = pitch_degrees * (kPi / 180.0f);
+                const Vec3 forward{std::cos(pitch_rad) * std::cos(yaw_rad),
+                                   std::cos(pitch_rad) * std::sin(yaw_rad), std::sin(pitch_rad)};
+                (void)grenades.try_throw(now, state.position + Vec3{0.0f, 0.0f, movement.eye_height(state)},
+                                         forward, state.velocity, game_audio);
+            }
+        } else if (!buy_menu_open && frame.fire.down) {
             const float yaw_rad = yaw_degrees * (kPi / 180.0f);
             const float pitch_rad = pitch_degrees * (kPi / 180.0f);
             const float cp = std::cos(pitch_rad);
@@ -1710,6 +2661,7 @@ int main(int argc, char** argv) {
             fire.horizontal_speed = length_2d(state.velocity);
             fire.grounded = state.grounded;
             fire.crouched = state.ducking > 0.5f;
+            fire.scoped = scoped;
             fire.rng_seed =
                 static_cast<uint64_t>(now * 1000.0) ^ (sim_tick * 0x9E3779B97F4A7C15ULL);
 
@@ -1717,38 +2669,103 @@ int main(int argc, char** argv) {
             ShotEvent shot;
             if (weapon.try_fire(weapon_state, now, fire, shot)) {
                 shot_fired = true;
+                scoped = false; // the bolt cycles after every shot: drop out of the scope
                 if (network) {
                     // Server-authoritative hit registration with lag compensation.
                     if (last_client_tick > 0) {
-                        network->send_shot(fire.origin, fire.direction, last_client_tick);
+                        network->send_shot(fire.origin, fire.direction, last_client_tick, fire.scoped);
                     }
                     last_shot_status = "sent";
                 } else {
-                    const ResolvedShot hit = resolve_shot(shot, weapon.def(), combat_world);
-                    if (hit.hit_target) {
-                        last_shot_status =
-                            std::format("{} {:.0f}", hit_group_name(hit.group), hit.damage);
-                        log::debug("Hit {} with {} for {:.1f} (walls {})", hit.target_id,
-                                   hit_group_name(hit.group), hit.damage, hit.walls_penetrated);
-                        if (hit.target_id >= 1000) {
-                            const std::size_t bot_index =
-                                static_cast<std::size_t>(hit.target_id - 1000);
-                            if (bot_index < practice_bots.size()) {
-                                PracticeBot& bot = practice_bots[bot_index];
-                                bot.health -= hit.damage;
-                                if (bot.health <= 0.0f) {
-                                    bot.alive = false;
-                                    bot.respawn_at = now + 2.5;
+                    ++practice_shots;
+                    if (practice_first_shot <= 0.0) {
+                        practice_first_shot = now;
+                    }
+                    if (challenge_goal > 0 && challenge_start <= 0.0) {
+                        challenge_start = now;
+                    }
+                    bool any_hit = false;
+                    for (const Vec3& pellet_dir : weapon.pellet_directions(shot)) {
+                        ShotEvent pellet = shot;
+                        pellet.direction = pellet_dir;
+                        ResolvedShot hit = resolve_shot(pellet, weapon.def(), combat_world);
+                        if (hit.hit_target &&
+                            !bots::line_of_sight(world, fire.origin, hit.point)) {
+                            hit.hit_target = false; // wall in the way
+                        }
+                        if (hit.hit_target) {
+                            any_hit = true;
+                            hit_marker_until = now + 0.25;
+                            hit_marker_kill = false;
+                            game_audio.play(hit.group == HitGroup::head ? "hit_head" : "hit_body", 0.7f);
+                            last_shot_status =
+                                std::format("{} {:.0f}", hit_group_name(hit.group), hit.damage);
+                            const bool damages = session != SessionMode::practice ||
+                                                 !console.get_bool("aim_headshot_only") ||
+                                                 hit.group == HitGroup::head;
+                            if (hit.target_id >= 1000 && damages) {
+                                const std::size_t bot_index =
+                                    static_cast<std::size_t>(hit.target_id - 1000);
+                                const double spawned_at = bot_index < bot_manager.bots().size()
+                                                              ? bot_manager.bots()[bot_index].spawned_at
+                                                              : 0.0;
+                                if (bot_index < bot_manager.bots().size() &&
+                                    bot_manager.damage_bot(bot_index, hit.damage, now,
+                                                           state.position)) {
                                     ++practice_bot_kills;
+                                    if (spawned_at > 0.0 && now - spawned_at < 30.0) {
+                                        practice_ttk_sum += now - spawned_at;
+                                        ++practice_ttk_count;
+                                    }
+                                    if (challenge_goal > 0 && challenge_end <= 0.0 &&
+                                        ++challenge_kills >= challenge_goal) {
+                                        challenge_end = now;
+                                        const double time = challenge_end - challenge_start;
+                                        double& best = challenge_best[challenge_goal];
+                                        if (best <= 0.0 || time < best) {
+                                            best = time;
+                                        }
+                                        console.print(std::format("Challenge {} kills: {:.2f}s (best {:.2f}s)",
+                                                                  challenge_goal, time, best));
+                                    }
+                                    ++local_kills;
+                                    hit_marker_kill = true;
+                                    game_audio.play("kill", 0.6f);
+                                    if (hit.group == HitGroup::head) {
+                                        ++practice_headshots;
+                                    }
+                                    if (session_has_combat()) {
+                                        kill_feed.push_back(
+                                            {player_name, bot_manager.bots()[bot_index].name,
+                                             now + 6.0});
+                                    }
+                                    // Dead bots stop absorbing the remaining pellets.
+                                    for (CombatTarget& t : combat_world.targets) {
+                                        if (t.id == hit.target_id) {
+                                            t.alive = false;
+                                        }
+                                    }
                                 }
                             }
+                        } else if (!any_hit) {
+                            last_shot_status = "miss";
                         }
-                    } else {
-                        last_shot_status = "miss";
+                    }
+                    if (any_hit) {
+                        ++practice_hits;
+                    }
+                    pending_noises.push_back(fire.origin);
+                    if (console.get_bool("sv_infinite_ammo")) {
+                        weapon_state.ammo_in_mag = std::max(weapon_state.ammo_in_mag,
+                                                            weapon.def().magazine);
                     }
                 }
             }
             if (shot_fired) {
+                viewmodel_last_fire = now;
+                game_audio.shot(weapon.def().category, fire.origin, true);
+                // Draw effects along the spread/recoil-adjusted direction, not the raw view ray.
+                fire.direction = shot.direction;
                 Vec3 effect_end = fire.origin + fire.direction * 3000.0f;
                 Vec3 effect_normal{0.0f, 0.0f, 1.0f};
                 float nearest = 3000.0f;
@@ -1790,7 +2807,47 @@ int main(int argc, char** argv) {
         camera.yaw_degrees = yaw_degrees;
         camera.pitch_degrees = pitch_degrees;
         camera.fov_degrees = std::clamp(console.get_float("fov", 90.0f), 60.0f, 120.0f);
+        if (scoped) {
+            camera.fov_degrees = weapon_def(loadout.active_id()).zoom_fov;
+        }
+        if (main_menu_open && has_map) {
+            // Lobby panorama: agents stand at a spawn; the camera frames them with a slow drift.
+            const maps::MapSpawn* spawn = !runtime_map.counter_terrorist_spawns.empty()
+                                              ? &runtime_map.counter_terrorist_spawns.front()
+                                          : !runtime_map.terrorist_spawns.empty()
+                                              ? &runtime_map.terrorist_spawns.front()
+                                              : nullptr;
+            lobby_anchor = spawn != nullptr ? spawn->position : map_center;
+            lobby_yaw = spawn != nullptr ? spawn->angle : 0.0f;
+            const float t = static_cast<float>(now);
+            const float yaw_rad = lobby_yaw * (kPi / 180.0f);
+            const Vec3 forward{std::cos(yaw_rad), std::sin(yaw_rad), 0.0f};
+            const Vec3 right{forward.y, -forward.x, 0.0f};
+            camera.position = lobby_anchor + forward * 150.0f + right * (-26.0f + std::sin(t * 0.21f) * 8.0f) +
+                              Vec3{0.0f, 0.0f, 50.0f + std::sin(t * 0.17f) * 3.0f};
+            camera.yaw_degrees = lobby_yaw + 180.0f - 9.0f + std::sin(t * 0.13f) * 1.5f;
+            camera.pitch_degrees = -4.0f;
+            camera.fov_degrees = 62.0f;
+        } else if (!local_alive && !network) {
+            // Death cam: pull back and look down at where we died.
+            camera.position = camera.position + Vec3{0.0f, 0.0f, 48.0f};
+            camera.pitch_degrees = -35.0f;
+        }
         renderer.set_camera(camera);
+        game_audio.set_volume(console.get_float("volume", 1.0f), console.get_bool("snd_mute"));
+        game_audio.set_listener(camera.position, camera.yaw_degrees);
+        if (!main_menu_open && local_alive) {
+            game_audio.movement(GameAudio::kLocalId, state.position, state.velocity, state.grounded,
+                                state.ducking > 0.5f, static_cast<float>(frame_time));
+        }
+        if (network && network->bomb().planted && !main_menu_open) {
+            // Beeps speed up as the timer runs out (1 s -> 0.1 s), like a real countdown.
+            const double interval = std::clamp(network->bomb().timer / 40.0, 0.1, 1.0);
+            if (now >= next_bomb_beep) {
+                game_audio.play_at("bomb_beep", network->bomb().position, 0.8f, 2500.0f);
+                next_bomb_beep = now + interval;
+            }
+        }
 
         RenderSun sun;
         const float azimuth = console.get_float("r_sun_azimuth", -128.0f) * (kPi / 180.0f);
@@ -1803,7 +2860,15 @@ int main(int argc, char** argv) {
         sun.shadow_strength = std::clamp(console.get_float("r_shadow_strength", 0.72f), 0.0f, 1.0f);
         sun.shadows_enabled =
             console.get_bool("r_shadows", true) && console.get_int("r_dynamic_shadows", 2) > 0;
-        renderer.set_scene_visible(!main_menu_open);
+        renderer.set_scene_visible(has_map);
+        {
+            // Frosted glass: blur the live scene under full-screen menus.
+            const bool in_game_overlay = !main_menu_open && (pause_open || settings_open);
+            const float blur_target = in_game_overlay ? 1.0f : (main_menu_open ? (settings_open ? 0.85f : 0.55f) : 0.0f);
+            static float blur_amount = 0.0f;
+            blur_amount += (blur_target - blur_amount) * std::min(1.0f, static_cast<float>(frame_time) * 10.0f);
+            renderer.set_backdrop_blur(blur_amount, 0.25f * blur_amount);
+        }
         renderer.set_sun(sun);
         renderer.set_shadow_quality(console.get_int("r_shadow_quality", 3));
         const int aa_mode = console.get_int("r_anti_aliasing", 2);
@@ -1821,9 +2886,18 @@ int main(int argc, char** argv) {
         viewmodel_render.fov_degrees =
             std::clamp(console.get_float("viewmodel_fov", 60.0f), 60.0f, 68.0f);
         viewmodel_render.mirrored = left_handed;
-        viewmodel_render.position =
-            left_handed ? Vec3{-7.0f - offset_x, -7.0f + offset_z, -16.0f - offset_y}
-                        : Vec3{7.0f + offset_x, -7.0f + offset_z, -16.0f - offset_y};
+        const bool authored_viewmodel = viewmodel_authored[loadout.active_id()];
+        if (authored_viewmodel) {
+            // Offsets are relative to the authored pose (defaults 1/1/-1 mean "as authored").
+            const float ox = (offset_x - 1.0f) * 0.6f;
+            const float oy = (offset_y - 1.0f) * 0.6f;
+            const float oz = (offset_z + 1.0f) * 0.6f;
+            viewmodel_render.position = left_handed ? Vec3{-ox, oz, -oy} : Vec3{ox, oz, -oy};
+        } else {
+            viewmodel_render.position =
+                left_handed ? Vec3{-7.0f - offset_x, -7.0f + offset_z, -16.0f - offset_y}
+                            : Vec3{7.0f + offset_x, -7.0f + offset_z, -16.0f - offset_y};
+        }
         viewmodel_render.rotation_degrees = {console.get_float("viewmodel_rot_x", 0.0f),
                                              console.get_float("viewmodel_rot_y", 0.0f),
                                              console.get_float("viewmodel_rot_z", 0.0f)};
@@ -1870,9 +2944,105 @@ int main(int argc, char** argv) {
             viewmodel_render.position.z -= vertical * 0.4f;
         }
 
+        {
+            // Per-class hold pose (pistols closer and more central, long guns further out),
+            // then draw / recoil / reload / sway motion layered on top.
+            const WeaponDef& held = loadout.weapon().def();
+            Vec3 pose{0.0f, 0.0f, 0.0f};
+            switch (held.category) {
+            case WeaponCategory::melee:
+                pose = {1.5f, -1.0f, 3.0f};
+                break;
+            case WeaponCategory::pistol:
+                pose = {-1.0f, 0.5f, 4.0f};
+                break;
+            case WeaponCategory::smg:
+                pose = {0.0f, 0.0f, 1.5f};
+                break;
+            case WeaponCategory::sniper:
+                pose = {0.5f, 0.0f, -4.0f};
+                break;
+            case WeaponCategory::shotgun:
+            case WeaponCategory::heavy:
+                pose = {0.5f, -0.5f, -2.0f};
+                break;
+            default:
+                break;
+            }
+            const float side = left_handed ? -1.0f : 1.0f;
+            if (authored_viewmodel) {
+                pose = {};
+            }
+            viewmodel_render.position.x += pose.x * side;
+            viewmodel_render.position.y += pose.y;
+            viewmodel_render.position.z += pose.z;
+
+            // Animated rigs author their own draw/fire/reload motion; the procedural fallback
+            // below is only for static viewmodels.
+            const bool rigged = viewmodel_rig() != nullptr;
+            const float draw_t = rigged ? 1.0f :
+                std::clamp(static_cast<float>(now - viewmodel_draw_started) / 0.45f, 0.0f, 1.0f);
+            const float draw_ease = 1.0f - (1.0f - draw_t) * (1.0f - draw_t) * (1.0f - draw_t);
+            viewmodel_render.position.y -= (1.0f - draw_ease) * 10.0f;
+            viewmodel_render.rotation_degrees.x -= (1.0f - draw_ease) * 35.0f;
+
+            const float since_fire = static_cast<float>(now - viewmodel_last_fire);
+            if (since_fire < 0.2f && !held.melee && !rigged) {
+                const float kick = std::exp(-since_fire * 28.0f);
+                const float strength = held.category == WeaponCategory::sniper    ? 2.2f
+                                       : held.category == WeaponCategory::shotgun ? 1.8f
+                                       : held.category == WeaponCategory::pistol  ? 1.2f
+                                                                                  : 0.9f;
+                viewmodel_render.position.z += kick * 1.6f * strength;
+                viewmodel_render.rotation_degrees.x += kick * 4.0f * strength;
+            }
+            if (loadout.state().reloading && !rigged) {
+                const float wave = std::sin(static_cast<float>(now) * 3.0f) * 0.5f + 0.5f;
+                viewmodel_render.position.y -= 3.0f + wave * 0.5f;
+                viewmodel_render.rotation_degrees.z += 18.0f * side;
+                viewmodel_render.rotation_degrees.x -= 8.0f;
+            }
+
+            // Sway: the weapon trails mouse movement and springs back.
+            const float dt = static_cast<float>(std::min(frame_time, 0.05));
+            const float yaw_moved = std::clamp(yaw_degrees - yaw_start, -15.0f, 15.0f);
+            viewmodel_sway_x += yaw_moved * 0.06f;
+            viewmodel_sway_x -= viewmodel_sway_x * std::min(1.0f, dt * 10.0f);
+            viewmodel_sway_y -= viewmodel_sway_y * std::min(1.0f, dt * 10.0f);
+            viewmodel_render.position.x += std::clamp(viewmodel_sway_x, -1.5f, 1.5f);
+            viewmodel_render.position.y += std::clamp(viewmodel_sway_y, -1.5f, 1.5f);
+        }
+        if (const maps::SkinnedModel* rig = viewmodel_rig()) {
+            const maps::ViewmodelClips& clips = viewmodel_rig_clips[shown_viewmodel];
+            const WeaponState& held_state = loadout.state();
+            if (held_state.reloading && !viewmodel_was_reloading) {
+                // Stretch the clip to the gameplay reload time (the server's timing is the truth).
+                const float seconds = static_cast<float>(held_state.reload_end_time - now);
+                viewmodel_animator.play(held_state.ammo_in_mag == 0 ? maps::ViewmodelAction::reload_empty
+                                                                    : maps::ViewmodelAction::reload,
+                                        clips, *rig, seconds);
+            } else if (viewmodel_last_fire != viewmodel_fire_seen) {
+                viewmodel_animator.play(maps::ViewmodelAction::fire, clips, *rig);
+            } else if (!viewmodel_pending_play.empty()) {
+                for (std::size_t i = 0; i < maps::kViewmodelClipNames.size(); ++i) {
+                    if (viewmodel_pending_play == maps::kViewmodelClipNames[i]) {
+                        viewmodel_animator.play(static_cast<maps::ViewmodelAction>(i), clips, *rig);
+                    }
+                }
+                viewmodel_pending_play.clear();
+            } else if (frame.inspect.pressed && !held_state.reloading &&
+                       viewmodel_animator.action() == maps::ViewmodelAction::idle) {
+                viewmodel_animator.play(maps::ViewmodelAction::inspect, clips, *rig);
+            }
+            const float anim_rate = std::clamp(console.get_float("viewmodel_anim_rate", 1.0f), 0.05f, 2.0f);
+            viewmodel_animator.update(static_cast<float>(std::min(frame_time, 0.1)) * anim_rate, clips, *rig);
+            renderer.set_viewmodel_joints(viewmodel_palette(*rig, viewmodel_animator));
+        }
+        viewmodel_was_reloading = loadout.state().reloading;
+        viewmodel_fire_seen = viewmodel_last_fire;
         renderer.set_viewmodel(viewmodel_render);
         renderer.set_viewmodel_visible(console.get_bool("r_drawviewmodel", true) &&
-                                       !main_menu_open);
+                                       !main_menu_open && !grenades.equipped && !scoped);
         for (Tracer& tracer : tracers) {
             tracer.life -= static_cast<float>(frame_time);
         }
@@ -1894,12 +3064,62 @@ int main(int argc, char** argv) {
         const Vec3 camera_forward{std::cos(camera_pitch) * std::cos(camera_yaw),
                                   std::cos(camera_pitch) * std::sin(camera_yaw),
                                   std::sin(camera_pitch)};
+        for (const Detonation& blast : grenades.update(static_cast<float>(frame_time), world, game_audio)) {
+            const Vec3 centre = blast.position + Vec3{0.0f, 0.0f, 8.0f};
+            pending_noises.push_back(blast.position); // bots turn towards the bang
+            if (blast.type == GrenadeType::he) {
+                for (std::size_t i = 0; i < bot_manager.bots().size(); ++i) {
+                    const bots::Bot& bot = bot_manager.bots()[i];
+                    const Vec3 chest = bot.move.position + Vec3{0.0f, 0.0f, 40.0f};
+                    const float damage = he_damage(length(chest - centre));
+                    if (bot.alive && damage > 0.0f && bots::line_of_sight(world, centre, chest) &&
+                        bot_manager.damage_bot(i, damage, now, blast.position)) {
+                        ++local_kills;
+                        game_audio.play("kill", 0.6f);
+                        kill_feed.push_back({player_name, bot.name, now + 6.0});
+                    }
+                }
+                const Vec3 chest = state.position + Vec3{0.0f, 0.0f, 40.0f};
+                float damage = he_damage(length(chest - centre));
+                if (local_alive && damage > 0.0f && !console.get_bool("god") &&
+                    bots::line_of_sight(world, centre, chest)) {
+                    const float absorbed = std::min(local_armor, damage * 0.5f);
+                    local_armor -= absorbed;
+                    damage -= absorbed;
+                    local_health = std::max(local_health - damage, console.get_bool("buddha") ? 1.0f : 0.0f);
+                    damage_flash_until = now + 0.35;
+                    if (local_health <= 0.0f) {
+                        local_alive = false;
+                        local_respawn_at = now + 3.0;
+                        ++local_deaths;
+                        kill_feed.push_back({player_name, player_name, now + 6.0});
+                    }
+                }
+            } else if (blast.type == GrenadeType::flash) {
+                const Vec3 eye = state.position + Vec3{0.0f, 0.0f, movement.eye_height(state)};
+                if (local_alive) {
+                    grenades.blind(flash_strength(eye, camera_forward, centre,
+                                                  bots::line_of_sight(world, eye, centre)));
+                }
+                for (bots::Bot& bot : bot_manager.bots()) {
+                    const Vec3 bot_eye = bot.move.position + Vec3{0.0f, 0.0f, 64.0f};
+                    const float yaw = bot.yaw * (kPi / 180.0f);
+                    const float strength =
+                        flash_strength(bot_eye, {std::cos(yaw), std::sin(yaw), 0.0f}, centre,
+                                       bots::line_of_sight(world, bot_eye, centre));
+                    if (bot.alive && strength > 0.05f) {
+                        bot.blind_until = std::max(bot.blind_until, now + 3.5 * strength);
+                    }
+                }
+            }
+        }
         const Vec3 camera_right = normalized(cross(camera_forward, {0.0f, 0.0f, 1.0f}));
         const Vec3 camera_up = normalized(cross(camera_right, camera_forward));
         RenderMesh effect_mesh;
         for (const Tracer& tracer : tracers) {
             append_tracer(effect_mesh, tracer, camera_forward, camera_right, camera_up);
         }
+        grenades.append_render(effect_mesh, camera_right, camera_up);
         for (const Particle& particle : particles) {
             const float fade =
                 std::clamp(particle.life / std::max(particle.max_life, 0.001f), 0.0f, 1.0f);
@@ -1919,55 +3139,33 @@ int main(int argc, char** argv) {
                 if (!interpolated.valid) {
                     continue;
                 }
-                const Vec3 tint = player.team == 1   ? Vec3{0.95f, 0.55f, 0.15f}
-                                  : player.team == 2 ? Vec3{0.20f, 0.55f, 1.0f}
-                                                     : Vec3{0.7f, 0.7f, 0.7f};
+                game_audio.movement(player.player_id, interpolated.position, interpolated.velocity,
+                                    interpolated.grounded, interpolated.ducking > 0.5f,
+                                    static_cast<float>(frame_time));
+                game_audio.remote_ammo(player.player_id, player.active_weapon, player.ammo,
+                                       interpolated.position);
                 RemoteAnimation& animation = remote_anims[player.player_id];
                 maps::AnimationContext animation_context;
                 animation_context.horizontal_speed = length_2d(interpolated.velocity);
                 animation_context.vertical_speed = interpolated.velocity.z;
+                animation_context.move_angle_degrees =
+                    std::atan2(interpolated.velocity.y, interpolated.velocity.x) * (180.0f / kPi) -
+                    interpolated.yaw_degrees;
+                animation_context.aim_pitch_degrees = interpolated.pitch_degrees;
+                animation.activity.observe(player.active_weapon, player.ammo, now);
+                animation_context.firing = animation.activity.firing(now);
+                animation_context.switching = animation.activity.switching(now);
+                animation_context.reloading = player.reloading;
                 animation_context.ducking = interpolated.ducking;
                 animation_context.grounded = interpolated.grounded;
-                animation.machine.update(animation_context, static_cast<float>(frame_time));
-                const bool wants_run =
-                    animation.machine.state() == maps::AnimationState::run ||
-                    animation.machine.state() == maps::AnimationState::crouch_walk;
-                const float target_run_weight = wants_run ? 1.0f : 0.0f;
-                animation.run_weight += (target_run_weight - animation.run_weight) *
-                                        std::min(1.0f, static_cast<float>(frame_time) * 12.0f);
-                const float run_weight = std::clamp(animation.run_weight, 0.0f, 1.0f);
-                const auto idle_palette = maps::sample_skin_palette(
-                    remote_player_asset, remote_idle_clip, static_cast<float>(now));
-                const auto run_palette = maps::sample_skin_palette(
-                    remote_player_asset, remote_run_clip, static_cast<float>(now));
-                RenderSkinnedPlayer render_player;
-                render_player.position = interpolated.position;
-                render_player.yaw_degrees = interpolated.yaw_degrees;
-                render_player.tint = tint;
-                render_player.joints =
-                    maps::blend_skin_palettes(idle_palette, run_palette, run_weight);
-                const int socket_index = maps::find_joint(remote_player_asset, "weapon_socket");
-                if (socket_index >= 0) {
-                    const int socket_clip = run_weight > 0.5f ? remote_run_clip : remote_idle_clip;
-                    const auto socket_world = maps::sample_bone_world_matrices(
-                        remote_player_asset, socket_clip, static_cast<float>(now));
-                    if (socket_index < static_cast<int>(socket_world.size())) {
-                        glm::mat4 player_model =
-                            glm::translate(glm::mat4(1.0f), glm::vec3{interpolated.position.x,
-                                                                      interpolated.position.y,
-                                                                      interpolated.position.z});
-                        player_model =
-                            glm::rotate(player_model, glm::radians(interpolated.yaw_degrees),
-                                        glm::vec3{0.0f, 0.0f, 1.0f});
-                        const glm::mat4 socket =
-                            matrix_from_array(socket_world[static_cast<std::size_t>(socket_index)]);
-                        const glm::mat4 weapon_local =
-                            glm::translate(glm::mat4(1.0f), glm::vec3{10.0f, 0.0f, 0.0f});
-                        render_player.weapon_transform =
-                            array_from_matrix(player_model * socket * weapon_local);
-                        render_player.weapon_slot = player.weapon_slot == 1 ? 1 : 2;
-                    }
-                }
+                animation_context.health = player.health;
+                const std::size_t character_slot = player.team == 2 ? 1 : 0;
+                const uint8_t held = player.active_weapon;
+                RenderSkinnedPlayer render_player = pose_character(
+                    character_slot, animation.machine, animation_context,
+                    static_cast<float>(frame_time), interpolated.position,
+                    interpolated.yaw_degrees, is_valid_weapon(held) ? held : kNoWeapon,
+                    static_cast<float>(player.player_id) * 0.37f);
                 remote_players.push_back(std::move(render_player));
 
                 if (draw_hitboxes) {
@@ -1987,17 +3185,126 @@ int main(int argc, char** argv) {
             }
         }
         if (!network && practice_mode && !main_menu_open) {
-            for (const PracticeBot& bot : practice_bots) {
-                if (!bot.alive) {
+            if (bot_animations.size() != bot_manager.bots().size()) {
+                bot_animations.assign(bot_manager.bots().size(), maps::AnimationStateMachine(0.15f));
+            }
+            const bool draw_bot_hitboxes = console.get_bool("r_drawhitboxes", false);
+            for (std::size_t i = 0; i < bot_manager.bots().size(); ++i) {
+                const bots::Bot& bot = bot_manager.bots()[i];
+                // Corpses stay for a few seconds (death animation), then disappear.
+                if (!bot.alive && (bot.mode == bots::Mode::target || now - bot.died_at > 3.0)) {
                     continue;
                 }
-                RenderSkinnedPlayer render_player;
-                render_player.position = bot.position;
-                render_player.yaw_degrees = bot.yaw;
-                render_player.tint = {0.95f, 0.38f, 0.25f};
-                render_player.joints = maps::sample_skin_palette(
-                    remote_player_asset, remote_idle_clip, static_cast<float>(now));
-                remote_players.push_back(std::move(render_player));
+                const float speed = length_2d(bot.move.velocity);
+                if (bot.alive) {
+                    game_audio.movement(GameAudio::kBotIdBase + static_cast<std::uint32_t>(i), bot.move.position,
+                                        bot.move.velocity, bot.move.grounded, bot.move.ducking > 0.5f,
+                                        static_cast<float>(frame_time));
+                }
+                maps::AnimationContext context;
+                context.horizontal_speed = speed;
+                context.vertical_speed = bot.move.velocity.z;
+                context.move_angle_degrees =
+                    std::atan2(bot.move.velocity.y, bot.move.velocity.x) * (180.0f / kPi) - bot.yaw;
+                context.aim_pitch_degrees = bot.pitch;
+                context.ducking = bot.move.ducking;
+                context.grounded = bot.move.grounded || bot.mode == bots::Mode::target;
+                context.firing = bot.firing_recently(now);
+                context.reloading = bot.weapon.reloading;
+                context.dead = !bot.alive;
+                context.health = bot.health;
+                // TDM: teammates wear the attacker kit, enemies the defender kit.
+                const std::size_t slot =
+                    session == SessionMode::team_deathmatch && bot.team == 1 ? 0 : 1;
+                remote_players.push_back(pose_character(slot, bot_animations[i], context,
+                                                        static_cast<float>(frame_time),
+                                                        bot.move.position, bot.yaw, bot.weapon_id,
+                                                        bot.phase));
+                if (draw_bot_hitboxes && bot.alive) {
+                    const HitboxSet hitboxes = make_player_hitboxes(bot.move.position, bot.move.ducking);
+                    for (std::size_t group = 0; group < hitboxes.boxes.size(); ++group) {
+                        append_effect_wire_box(effect_mesh, hitboxes.boxes[group],
+                                               {1.0f, 0.4f, 0.2f}, camera_forward, camera_right);
+                    }
+                }
+            }
+        }
+        if (main_menu_open && has_map) {
+            // Lobby panorama: the two faction agents standing in the map, facing the camera.
+            static std::array<maps::AnimationStateMachine, 2> lobby_anims{maps::AnimationStateMachine(0.15f), maps::AnimationStateMachine(0.15f)};
+            const float base_yaw = lobby_yaw;
+            const Vec3 forward{std::cos(base_yaw * (kPi / 180.0f)), std::sin(base_yaw * (kPi / 180.0f)), 0.0f};
+            const Vec3 right{forward.y, -forward.x, 0.0f};
+            for (std::size_t slot = 0; slot < 2; ++slot) {
+                const Vec3 position = lobby_anchor + right * (slot == 0 ? -34.0f : 34.0f) +
+                                      forward * (slot == 0 ? 0.0f : 10.0f);
+                maps::AnimationContext context;
+                const WeaponId agent_weapon = slot == 0 ? find_weapon("rifle").value_or(kNoWeapon)
+                                                        : find_weapon("rifle").value_or(kNoWeapon);
+                remote_players.push_back(pose_character(slot, lobby_anims[slot], context,
+                                                        static_cast<float>(frame_time), position,
+                                                        base_yaw + 180.0f + (slot == 0 ? 12.0f : -12.0f),
+                                                        agent_weapon, static_cast<float>(slot) * 0.8f));
+            }
+        }
+        // Dropped weapons: G (or "drop") throws the held gun; walking over one with a free slot
+        // picks it up. Online the server does both and sends the list; offline we simulate here.
+        const bool want_drop = (frame.drop.pressed || std::exchange(drop_requested, false)) && local_alive;
+        const auto draw_dropped = [&](WeaponId item_weapon, float x, float y, float z, float item_yaw) {
+            if (!is_valid_weapon(item_weapon)) {
+                return;
+            }
+            RenderSkinnedPlayer item; // no joints: the renderer draws only the weapon
+            item.weapon_slot = static_cast<int>(item_weapon) + 1;
+            const float yaw = item_yaw * (kPi / 180.0f);
+            const float c = std::cos(yaw), s = std::sin(yaw);
+            // Weapon space: barrel +X, top +Z, side Y. Yaw about Z, then a 90 degree roll about the
+            // barrel so it lies on its side.
+            item.weapon_transform = {c, s, 0, 0, 0, 0, 1, 0, s, -c, 0, 0, x, y, z + 1.5f, 1};
+            remote_players.push_back(std::move(item));
+        };
+        if (network) {
+            if (want_drop) {
+                (void)network->send_drop();
+            }
+            for (const net::DroppedWeaponSnapshot& d : network->latest_dropped()) {
+                draw_dropped(d.weapon, d.position.x, d.position.y, d.position.z, d.yaw_degrees);
+            }
+        } else {
+            if (want_drop) {
+                WeaponState dropped_state;
+                if (const WeaponId id = loadout.drop_active(dropped_state); id != kNoWeapon) {
+                    dropped_weapons.drop(id, dropped_state.ammo_in_mag, dropped_state.reserve_ammo,
+                                         {state.position.x, state.position.y, state.position.z + 56.0f}, yaw_degrees,
+                                         {state.velocity.x, state.velocity.y, state.velocity.z});
+                }
+            }
+            // Bots that just died drop their gun (not knives), with a full magazine.
+            const auto& bots_now = bot_manager.bots();
+            bot_was_alive.resize(bots_now.size(), false);
+            for (std::size_t b = 0; b < bots_now.size(); ++b) {
+                const bots::Bot& bot = bots_now[b];
+                if (bot_was_alive[b] && !bot.alive && is_valid_weapon(bot.weapon_id) &&
+                    weapon_def(bot.weapon_id).slot != WeaponSlot::melee) {
+                    const WeaponDef& def = weapon_def(bot.weapon_id);
+                    const Vec3& p = bot.move.position;
+                    dropped_weapons.drop(bot.weapon_id, def.magazine, def.reserve, {p.x, p.y, p.z + 40.0f}, bot.yaw,
+                                         {bot.move.velocity.x, bot.move.velocity.y, 0.0f});
+                }
+                bot_was_alive[b] = bot.alive;
+            }
+            dropped_weapons.step(static_cast<float>(frame_time), [&](float x, float y, float z) {
+                return world.floor_height(x, y, z);
+            });
+            if (local_alive) {
+                if (const auto taken = dropped_weapons.take_near(
+                        {state.position.x, state.position.y, state.position.z},
+                        [&](WeaponId id) { return !loadout.has(weapon_def(id).slot); })) {
+                    loadout.pick_up(taken->weapon, taken->ammo_in_mag, taken->reserve_ammo);
+                }
+            }
+            for (const DroppedWeapon& d : dropped_weapons.items()) {
+                draw_dropped(d.weapon, d.position[0], d.position[1], d.position[2], d.yaw_degrees);
             }
         }
         renderer.set_skinned_players(remote_players);
@@ -2023,8 +3330,15 @@ int main(int argc, char** argv) {
                 hud.bomb_timer = network->bomb().timer;
                 hud.team = network->team();
                 hud.alive = network->alive();
-                hud.weapon_slot = network->weapon_slot();
                 hud.reloading = network->reloading();
+                for (const net::PlayerSnapshot& player : network->latest_players()) {
+                    if (player.player_id == network->player_id() ||
+                        player.team != network->team()) {
+                        continue; // radar shows teammates only
+                    }
+                    hud.radar_blips.push_back(
+                        {player.position.x, player.position.y, player.team, player.alive});
+                }
                 hud.show_scoreboard = frame.scoreboard.down;
                 for (const net::PlayerSnapshot& player : network->latest_players()) {
                     ui::ScoreboardPlayer row;
@@ -2049,23 +3363,114 @@ int main(int argc, char** argv) {
                               return a.name < b.name;
                           });
                 for (const KillFeedDisplay& entry : kill_feed) {
-                    hud.kill_feed.push_back({entry.killer, entry.victim});
+                    hud.kill_feed.push_back({entry.killer, entry.victim, entry.killer == player_name,
+                                             static_cast<float>(entry.expires - now)});
                 }
             } else {
-                hud.health = 100;
-                hud.armor = 0;
-                hud.ammo = weapon_state.ammo_in_mag;
-                hud.reserve = weapon_state.reserve_ammo;
-                hud.money = 800;
-                hud.team = 0;
-                hud.alive = true;
-                hud.weapon_slot = 1;
-                hud.reloading = weapon_state.reloading;
+                hud.health = static_cast<int>(std::ceil(local_health));
+                hud.armor = static_cast<int>(local_armor);
+                hud.money = 16000;
+                hud.team = session == SessionMode::team_deathmatch ? 1 : 1;
+                hud.alive = local_alive;
+                hud.reloading = loadout.state().reloading;
+                hud.practice = session == SessionMode::practice;
+                hud.free_buy = session != SessionMode::surf && session != SessionMode::kz;
+                hud.practice_kills = practice_bot_kills;
+                hud.practice_shots = practice_shots;
+                hud.practice_hits = practice_hits;
+                hud.practice_headshots = practice_headshots;
+                hud.practice_ttk = practice_ttk_count > 0
+                                       ? static_cast<float>(practice_ttk_sum / practice_ttk_count)
+                                       : 0.0f;
+                const double minutes = practice_first_shot > 0.0 ? (now - practice_first_shot) / 60.0 : 0.0;
+                hud.practice_kpm = minutes > 0.05 ? static_cast<float>(practice_bot_kills / minutes) : 0.0f;
+                hud.challenge_goal = challenge_goal;
+                hud.challenge_kills = challenge_kills;
+                hud.challenge_time = challenge_start > 0.0
+                                         ? static_cast<float>((challenge_end > 0.0 ? challenge_end : now) - challenge_start)
+                                         : 0.0f;
+                hud.challenge_done = challenge_end > 0.0;
+                {
+                    const auto best = challenge_best.find(challenge_goal);
+                    hud.challenge_best = best != challenge_best.end() ? static_cast<float>(best->second) : 0.0f;
+                }
+                for (const bots::Bot& bot : bot_manager.bots()) {
+                    const bool teammate = session == SessionMode::team_deathmatch && bot.team == 1;
+                    hud.radar_blips.push_back({bot.move.position.x, bot.move.position.y,
+                                               static_cast<uint8_t>(teammate ? 1 : 0), bot.alive});
+                }
+                for (const KillFeedDisplay& entry : kill_feed) {
+                    hud.kill_feed.push_back({entry.killer, entry.victim, entry.killer == player_name,
+                                             static_cast<float>(entry.expires - now)});
+                }
+                if (session_has_combat()) {
+                    hud.show_scoreboard = frame.scoreboard.down || !local_alive;
+                    ui::ScoreboardPlayer me;
+                    me.name = player_name;
+                    me.team = session == SessionMode::team_deathmatch ? 1 : 2;
+                    me.kills = static_cast<uint16_t>(local_kills);
+                    me.deaths = static_cast<uint16_t>(local_deaths);
+                    me.alive = local_alive;
+                    me.local = true;
+                    hud.scoreboard.push_back(me);
+                    for (const bots::Bot& bot : bot_manager.bots()) {
+                        ui::ScoreboardPlayer row;
+                        row.name = "BOT " + bot.name;
+                        row.team = session == SessionMode::team_deathmatch ? bot.team : 2;
+                        row.kills = static_cast<uint16_t>(bot.kills);
+                        row.deaths = static_cast<uint16_t>(bot.deaths);
+                        row.alive = bot.alive;
+                        hud.scoreboard.push_back(std::move(row));
+                    }
+                    std::sort(hud.scoreboard.begin(), hud.scoreboard.end(),
+                              [](const ui::ScoreboardPlayer& a, const ui::ScoreboardPlayer& b) {
+                                  if (a.team != b.team) {
+                                      return a.team < b.team;
+                                  }
+                                  return a.kills > b.kills;
+                              });
+                }
             }
+            hud.ammo = loadout.state().ammo_in_mag;
+            hud.reserve = loadout.state().reserve_ammo;
+            if (network) {
+                hud.ammo = network->ammo();
+                hud.reserve = network->reserve();
+            }
+            hud.loadout = {loadout.in(WeaponSlot::primary), loadout.in(WeaponSlot::secondary),
+                           loadout.in(WeaponSlot::melee)};
+            hud.active_slot = static_cast<uint8_t>(loadout.active_slot());
+            hud.player_x = state.position.x;
+            hud.player_y = state.position.y;
+            hud.player_yaw = yaw_degrees;
+            std::vector<ui::RadarRect> radar_geometry;
+            radar_geometry.reserve(world.boxes().size());
+            for (const Aabb& box : world.boxes()) {
+                ui::RadarRect rect{box.min.x, box.min.y, box.max.x, box.max.y};
+                const bool floor = box.max.z <= state.position.z + 4.0f &&
+                                   (box.max.x - box.min.x) * (box.max.y - box.min.y) > 16384.0f;
+                rect.kind = floor ? ui::RadarRect::Kind::floor : ui::RadarRect::Kind::obstacle;
+                radar_geometry.push_back(rect);
+            }
+            for (const maps::MapZone& zone : runtime_map.bombsites) {
+                radar_geometry.push_back({zone.box.min.x, zone.box.min.y, zone.box.max.x,
+                                          zone.box.max.y, ui::RadarRect::Kind::bombsite});
+            }
+            // Floors first so walls and sites draw on top.
+            std::stable_partition(
+                radar_geometry.begin(), radar_geometry.end(),
+                [](const ui::RadarRect& r) { return r.kind == ui::RadarRect::Kind::floor; });
+            hud.radar_geometry = &radar_geometry;
+            hud.damage_flash = static_cast<float>(std::max(0.0, damage_flash_until - now) / 0.45);
+            hud.hit_marker = static_cast<float>(std::max(0.0, hit_marker_until - now) / 0.25);
+            hud.hit_marker_kill = hit_marker_kill;
+            hud.grenade = grenades.equipped ? grenade_name(grenades.selected) : nullptr;
+            hud.flash = grenades.flash;
             hud.buy_menu_open = buy_menu_open;
             hud.safezone_x = console.get_float("safezonex", 1.0f);
             hud.safezone_y = console.get_float("safezoney", 1.0f);
             hud.hud_scale = console.get_float("hud_scaling", 1.0f);
+            hud.scoped = scoped;
             hud.crosshair.style = console.get_int("cl_crosshairstyle", 2);
             hud.crosshair.size = console.get_float("cl_crosshair_length", 5.0f);
             hud.crosshair.gap = console.get_float("cl_crosshair_gap", 0.0f);
@@ -2090,1251 +3495,109 @@ int main(int argc, char** argv) {
             hud.crosshair.outline_alpha = static_cast<uint8_t>(
                 std::clamp(console.get_int("cl_crosshairoutline_a", 180), 0, 255));
             hud.crosshair.dynamic_spread =
-                weapon_state.current_spread * 4.0f +
+                loadout.state().current_spread * 4.0f +
                 (state.grounded ? 0.0f : std::min(length_2d(state.velocity) * 0.03f, 12.0f));
-            if (!settings_open && !console_open && !main_menu_open) {
-                ui::draw_hud(hud);
+            if (!settings_open && !console_open && !main_menu_open && !pause_open &&
+                console.get_bool("cl_drawhud", true)) {
+                const ui::HudActions actions = ui::draw_hud(hud);
+                if (actions.close_buy_menu) {
+                    buy_menu_open = false;
+                    training_open = false;
+                }
+                if (actions.buy_item >= 0) {
+                    if (network) {
+                        (void)network->send_buy(static_cast<uint8_t>(actions.buy_item));
+                    } else if (actions.buy_item != ui::kHudBuyBodyArmor) {
+                        loadout.give(static_cast<WeaponId>(actions.buy_item), true);
+                    }
+                }
+            }
+
+            if (training_open && session == SessionMode::practice && !network && !main_menu_open) {
+                ui::draw_training_panel(console);
             }
 
             if (main_menu_open) {
-                const ImVec2 display_size = ImGui::GetIO().DisplaySize;
-                constexpr float outer = 16.0f;
-                constexpr float gap = 16.0f;
-                constexpr float body_top = 80.0f;
-                const float left_width = std::clamp(display_size.x * 0.27f, 300.0f, 460.0f);
-                const float right_width = std::clamp(display_size.x * 0.25f, 280.0f, 420.0f);
-                const float left_x = outer;
-                const float center_x = left_x + left_width + gap;
-                const float right_x = display_size.x - outer - right_width;
-                const float center_width = settings_open
-                                               ? std::max(0.0f, display_size.x - outer - center_x)
-                                               : std::max(0.0f, right_x - gap - center_x);
-                const float body_height = std::max(0.0f, display_size.y - body_top - outer);
-                const float delta_time = std::min(ImGui::GetIO().DeltaTime, 0.05f);
-                if (menu_page_last != menu_page) {
-                    menu_page_last = menu_page;
-                    menu_page_alpha = 0.0f;
-                    menu_page_slide = 18.0f;
-                }
-                menu_page_alpha = std::min(1.0f, menu_page_alpha + delta_time * 8.0f);
-                menu_page_slide *= std::exp(-delta_time * 20.0f);
+                MainMenuContext menu_context{console, now, has_map, running, settings_open, menu_tab,
+                                             menu_card, menu_map, menu_address, menu_status, player_name,
+                                             start_session, start_network};
+                draw_main_menu(menu_context);
+            }
 
-                draw_home_background(display_size);
-                ImGui::SetNextWindowSize(display_size, ImGuiCond_Always);
-                ImGui::SetNextWindowPos({0.0f, 0.0f}, ImGuiCond_Always);
-                push_console_style();
-                ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
-                ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f);
-                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
-                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
-                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.035f, 0.043f, 0.055f, 0.82f});
-                ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{1.0f, 1.0f, 1.0f, 0.07f});
-                ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4{0.08f, 0.095f, 0.115f, 0.90f});
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.12f, 0.145f, 0.175f, 1.0f});
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{0.18f, 0.215f, 0.255f, 1.0f});
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.24f, 0.29f, 0.34f, 1.0f});
-                ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4{1.0f, 1.0f, 1.0f, 0.08f});
-                ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImVec4{0.55f, 0.60f, 0.66f, 1.0f});
-                ImGui::Begin("##home", nullptr,
-                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                                 ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBackground);
-
-                ImGui::SetCursorPos({16.0f, 16.0f});
-                ImGui::SetWindowFontScale(1.55f);
-                ImGui::TextUnformatted("OPEN-STRIKE");
-                ImGui::SameLine(0.0f, 10.0f);
-                ImGui::SetWindowFontScale(0.85f);
-                ImGui::TextDisabled("ALPHA");
-                ImGui::SetWindowFontScale(1.0f);
-                ImGui::SetCursorPos({230.0f, 15.0f});
-                ImGui::SetWindowFontScale(1.35f);
-                const auto nav_button = [&](const char* label, bool selected, int page) {
-                    const float width = ImGui::CalcTextSize(label).x + 12.0f;
-                    ImGui::PushStyleColor(ImGuiCol_Text, selected
-                                                             ? kCs2SelectedNavColor
-                                                             : ImVec4{0.92f, 0.94f, 0.96f, 1.0f});
-                    if (ImGui::Selectable(label, false, 0, ImVec2{width, 34.0f})) {
-                        menu_page = page;
-                        menu_status.clear();
-                        settings_open = false;
-                    }
-                    ImGui::PopStyleColor();
-                    if (selected) {
-                        const ImVec2 item_min = ImGui::GetItemRectMin();
-                        const ImVec2 item_max = ImGui::GetItemRectMax();
-                        ImGui::GetWindowDrawList()->AddRectFilled(
-                            {item_min.x, item_max.y - 2.0f}, {item_max.x, item_max.y},
-                            IM_COL32(130, 216, 255, 255), 1.0f);
-                    }
-                };
-                ImGui::PushStyleColor(ImGuiCol_Header, ImVec4{0.0f, 0.0f, 0.0f, 0.0f});
-                ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4{1.0f, 1.0f, 1.0f, 0.04f});
-                ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4{0.51f, 0.847f, 1.0f, 0.10f});
-                nav_button("PLAY", menu_page != 4, 0);
-                ImGui::SameLine(0.0f, 18.0f);
-                nav_button("PRACTICE", menu_page == 4, 4);
-                ImGui::SameLine(0.0f, 18.0f);
-                const bool settings_selected = settings_open;
-                ImGui::PushStyleColor(ImGuiCol_Text, settings_selected ? kCs2SelectedNavColor
-                                                                       : kCs2MutedTextColor);
-                if (ImGui::Selectable("SETTINGS", false, 0,
-                                      ImVec2{ImGui::CalcTextSize("SETTINGS").x + 12.0f, 34.0f})) {
-                    settings_open = !settings_open;
-                }
-                ImGui::PopStyleColor();
-                if (settings_selected) {
-                    const ImVec2 item_min = ImGui::GetItemRectMin();
-                    const ImVec2 item_max = ImGui::GetItemRectMax();
-                    ImGui::GetWindowDrawList()->AddRectFilled({item_min.x, item_max.y - 2.0f},
-                                                              {item_max.x, item_max.y},
-                                                              IM_COL32(130, 216, 255, 255), 1.0f);
-                }
-                ImGui::SetWindowFontScale(1.0f);
-
-                const float status_x = std::max(560.0f, display_size.x - 90.0f);
-                ImGui::SetCursorPos({status_x, 20.0f});
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.92f, 0.94f, 0.96f, 1.0f});
-                if (ImGui::Selectable("QUIT", false, 0,
-                                      ImVec2{ImGui::CalcTextSize("QUIT").x + 12.0f, 34.0f})) {
+            if (pause_open && !main_menu_open && !settings_open) {
+                pause_appear = std::min(1.0f, pause_appear + static_cast<float>(frame_time) * 4.0f);
+                switch (ui::fe::pause_menu(session_name(session),
+                                           has_map ? runtime_map.name.c_str() : "", pause_appear)) {
+                case ui::fe::PauseAction::resume:
+                    pause_open = false;
+                    break;
+                case ui::fe::PauseAction::settings:
+                    settings_open = true;
+                    break;
+                case ui::fe::PauseAction::leave:
+                    leave_to_menu();
+                    break;
+                case ui::fe::PauseAction::quit:
                     running = false;
+                    break;
+                case ui::fe::PauseAction::none:
+                    break;
                 }
-                ImGui::PopStyleColor();
-                ImGui::PopStyleColor(3);
+            }
 
-                ImGui::SetCursorPos({left_x, body_top});
-                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {20.0f, 20.0f});
-                ImGui::BeginChild("##home_modes", {left_width, body_height}, true);
-                ImGui::SetWindowFontScale(1.5f);
-                ImGui::TextColored(kCs2SelectedNavColor, "PLAY");
-                ImGui::SetWindowFontScale(1.0f);
-                ImGui::PushStyleColor(ImGuiCol_Text, kCs2MutedTextColor);
-                ImGui::TextWrapped("Choose a mode to play.");
-                ImGui::PopStyleColor();
-                ImGui::Spacing();
-                ImGui::Separator();
-                ImGui::Spacing();
-                if (home_mode_card("CASUAL", "Warmup with practice bots", menu_page == 0, 0)) {
-                    menu_page = 0;
-                    menu_status.clear();
-                    settings_open = false;
-                }
-                if (home_mode_card("MATCHMAKING", "Direct connect", menu_page == 1, 1)) {
-                    menu_page = 1;
-                    menu_status.clear();
-                    settings_open = false;
-                }
-                if (home_mode_card("SCRIMS", "5v5 server or bot match", menu_page == 2, 2)) {
-                    menu_page = 2;
-                    menu_status.clear();
-                    settings_open = false;
-                }
-                if (home_mode_card("MODES", "Surf, KZ and combat", menu_page == 3, 3)) {
-                    menu_page = 3;
-                    menu_status.clear();
-                    settings_open = false;
-                }
-                ImGui::EndChild();
-                ImGui::PopStyleVar();
+            if (console.get_bool("cl_showpos") && !main_menu_open) {
+                const std::string text = std::format(
+                    "name: {}\npos:  {:.2f} {:.2f} {:.2f}\nang:  {:.2f} {:.2f} 0.00\nvel:  {:.2f}",
+                    player_name, state.position.x, state.position.y, state.position.z,
+                    -pitch_degrees, yaw_degrees, length(state.velocity));
+                ImGui::GetForegroundDrawList()->AddText(
+                    {ImGui::GetIO().DisplaySize.x - 260.0f, 120.0f}, IM_COL32(255, 255, 255, 230),
+                    text.c_str());
+            }
 
-                ImGui::SetCursorPos({center_x, body_top});
-                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {28.0f, 24.0f});
-                ImGui::BeginChild("##home_content", {center_width, body_height}, true);
-                ImGui::PushStyleVar(ImGuiStyleVar_Alpha, menu_page_alpha);
-                ImGui::SetCursorPosX(28.0f + menu_page_slide);
-                const char* page_title = menu_page == 0   ? "CASUAL"
-                                         : menu_page == 1 ? "MATCHMAKING"
-                                         : menu_page == 2 ? "SCRIMS"
-                                         : menu_page == 3 ? "MODES"
-                                                          : "PRACTICE";
-                ImGui::TextDisabled("OPEN-STRIKE / PLAY");
-                ImGui::SetWindowFontScale(2.0f);
-                ImGui::TextColored(kCs2SelectedNavColor, "%s", page_title);
-                ImGui::SetWindowFontScale(1.0f);
-                ImGui::Separator();
-                ImGui::SetWindowFontScale(1.15f);
-                if (menu_page == 0) {
-                    ImGui::TextWrapped("Warm up with practice bots.");
-                    ImGui::Spacing();
-                    if (primary_button("START CASUAL", {-1.0f, 46.0f})) {
-                        start_local(true);
-                    }
-                } else if (menu_page == 1) {
-                    ImGui::TextWrapped("Connect directly to a community server running the "
-                                       "Open-Strike dedicated server.");
-                    ImGui::Spacing();
-                    ImGui::TextDisabled("SERVER ADDRESS");
-                    ImGui::SetNextItemWidth(-1.0f);
-                    ImGui::InputText("##matchmaking_address", menu_address, sizeof(menu_address));
-                    if (primary_button("CONNECT", {-1.0f, 46.0f})) {
-                        std::string connect_error;
-                        if (start_network(menu_address, connect_error)) {
-                            menu_status.clear();
-                        } else {
-                            menu_status = connect_error;
-                        }
-                    }
-                } else if (menu_page == 2) {
-                    ImGui::TextWrapped("Direct-connect 5v5 scrims, or host a bot scrim "
-                                       "for practice.");
-                    ImGui::Spacing();
-                    ImGui::TextDisabled("SERVER ADDRESS");
-                    ImGui::SetNextItemWidth(-1.0f);
-                    ImGui::InputText("##scrim_address", menu_address, sizeof(menu_address));
-                    if (primary_button("CONNECT TO SCRIM", {-1.0f, 46.0f})) {
-                        std::string connect_error;
-                        if (start_network(menu_address, connect_error)) {
-                            menu_status.clear();
-                        } else {
-                            menu_status = connect_error;
-                        }
-                    }
-                    if (ImGui::Button("HOST 5V5 BOT SCRIM", {-1.0f, 42.0f})) {
-                        start_local(true);
-                    }
-                } else if (menu_page == 3) {
-                    ImGui::TextWrapped("Surf and KZ use the same movement core.");
-                    ImGui::BeginDisabled();
-                    ImGui::Button("SURF (NO MAPS INSTALLED)", {-1.0f, 42.0f});
-                    ImGui::Button("KZ (NO MAPS INSTALLED)", {-1.0f, 42.0f});
-                    ImGui::EndDisabled();
-                    if (primary_button("START COMBAT", {-1.0f, 46.0f})) {
-                        start_local(false);
-                    }
-                } else {
-                    ImGui::TextWrapped("Warm up with practice bots. Bots strafe and respawn; "
-                                       "use this range to test weapons, crosshair and telemetry.");
-                    ImGui::Spacing();
-                    if (primary_button("START PRACTICE", {-1.0f, 46.0f})) {
-                        start_local(true);
-                    }
+            // Movement-mode timer HUD.
+            if (!main_menu_open && (session == SessionMode::surf || session == SessionMode::kz)) {
+                namespace fe = ui::fe;
+                ImDrawList* draw = ImGui::GetForegroundDrawList();
+                const ImVec2 display = ImGui::GetIO().DisplaySize;
+                const double elapsed = run.running ? now - run.started
+                                       : run.finished ? run.last_time
+                                                      : 0.0;
+                const int minutes = static_cast<int>(elapsed / 60.0);
+                const double seconds = elapsed - minutes * 60.0;
+                const std::string clock = std::format("{:02}:{:06.3f}", minutes, seconds);
+                const float w = 260.0f;
+                const ImVec2 min{display.x * 0.5f - w * 0.5f, display.y - 190.0f};
+                fe::glass(draw, min, {min.x + w, min.y + 74.0f}, 12.0f, fe::kGlassStrong);
+                fe::text_centered(draw, 1, 34.0f, {display.x * 0.5f, min.y + 30.0f},
+                                  run.running ? fe::kText : (run.finished ? fe::kAccent : fe::kMuted),
+                                  clock.c_str());
+                const std::string sub = std::format(
+                    "{}  {:.0f} u/s{}", run.running ? "RUNNING" : run.in_start ? "IN START ZONE" : "READY",
+                    length_2d(state.velocity),
+                    run.best_time > 0.0 ? std::format("   PB {:.3f}", run.best_time) : std::string{});
+                fe::text_centered(draw, 0, 13.0f, {display.x * 0.5f, min.y + 58.0f}, fe::kMuted,
+                                  sub.c_str());
+                if (now < run.message_until) {
+                    fe::text_centered(draw, 1, 28.0f, {display.x * 0.5f, display.y * 0.28f},
+                                      fe::kAccent, run.message.c_str());
                 }
-                ImGui::SetWindowFontScale(1.0f);
-                if (!menu_status.empty()) {
-                    ImGui::Spacing();
-                    ImGui::TextColored({0.98f, 0.45f, 0.35f, 1.0f}, "%s", menu_status.c_str());
-                }
-                ImGui::PopStyleVar();
-                ImGui::EndChild();
-                ImGui::PopStyleVar();
-
-                if (!settings_open) {
-                    ImGui::SetCursorPos({right_x, body_top});
-                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
-                    ImGui::BeginChild("##home_sidebar", {right_width, body_height}, false);
-                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16.0f, 16.0f});
-                    ImGui::BeginChild("##profile_card", {0.0f, 140.0f}, true);
-                    ImGui::TextDisabled("PROFILE");
-                    ImGui::SameLine(ImGui::GetWindowWidth() - 84.0f);
-                    ImGui::TextColored(kCs2SelectedNavColor, "READY");
-                    ImGui::Separator();
-                    ImGui::SetWindowFontScale(1.6f);
-                    ImGui::TextUnformatted(player_name.empty() ? "PLAYER" : player_name.c_str());
-                    ImGui::SetWindowFontScale(1.0f);
-                    ImGui::TextDisabled("Level 1  |  0 XP");
-                    ImGui::EndChild();
-
-                    ImGui::Dummy({0.0f, 10.0f});
-                    ImGui::BeginChild("##party_card", {0.0f, 142.0f}, true);
-                    ImGui::TextDisabled("PARTY");
-                    ImGui::SameLine(ImGui::GetWindowWidth() - 72.0f);
-                    ImGui::TextColored(kCs2SelectedNavColor, "1 / 5");
-                    ImGui::Separator();
-                    ImGui::TextUnformatted("YOU");
-                    ImGui::Spacing();
-                    ImGui::PushStyleColor(ImGuiCol_Text, kCs2MutedTextColor);
-                    ImGui::TextWrapped("Invite friends from the Open-Strike client.");
-                    ImGui::PopStyleColor();
-                    ImGui::EndChild();
-
-                    ImGui::Dummy({0.0f, 10.0f});
-                    ImGui::BeginChild("##session_card", {0.0f, 0.0f}, true);
-                    ImGui::TextDisabled("SESSION");
-                    ImGui::Separator();
-                    if (ImGui::BeginTable("##session_stats", 2,
-                                          ImGuiTableFlags_SizingStretchProp)) {
-                        ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthStretch,
-                                                0.6f);
-                        ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch,
-                                                0.4f);
-                        ImGui::TableNextRow();
-                        ImGui::TableNextColumn();
-                        ImGui::TextDisabled("MODE");
-                        ImGui::TableNextColumn();
-                        ImGui::TextUnformatted(page_title);
-                        ImGui::TableNextRow();
-                        ImGui::TableNextColumn();
-                        ImGui::TextDisabled("MAP");
-                        ImGui::TableNextColumn();
-                        ImGui::TextUnformatted("de_foundry");
-                        ImGui::TableNextRow();
-                        ImGui::TableNextColumn();
-                        ImGui::TextDisabled("BOTS");
-                        ImGui::TableNextColumn();
-                        ImGui::TextUnformatted(menu_page == 1 ? "0" : "5");
-                        ImGui::TableNextRow();
-                        ImGui::TableNextColumn();
-                        ImGui::TextDisabled("BUILD");
-                        ImGui::TableNextColumn();
-                        ImGui::TextUnformatted("ALPHA");
-                        ImGui::EndTable();
-                    }
-                    ImGui::Spacing();
-                    ImGui::Separator();
-                    ImGui::PushStyleColor(ImGuiCol_Text, kCs2MutedTextColor);
-                    ImGui::TextWrapped("Official matchmaking, server browser and match summary are "
-                                       "not implemented yet.");
-                    ImGui::PopStyleColor();
-                    ImGui::EndChild();
-                    ImGui::PopStyleVar();
-                    ImGui::EndChild();
-                    ImGui::PopStyleVar();
-                }
-                ImGui::End();
-                ImGui::PopStyleVar(4);
-                ImGui::PopStyleColor(8);
-                pop_console_style();
             }
 
             if (settings_open) {
-                const bool inline_settings = main_menu_open;
-                const ImVec2 display_size = ImGui::GetIO().DisplaySize;
-                constexpr float outer = 16.0f;
-                constexpr float panel_gap = 16.0f;
-                constexpr float body_top = 80.0f;
-                const float left_width = std::clamp(display_size.x * 0.27f, 300.0f, 460.0f);
-                const float right_width = std::clamp(display_size.x * 0.25f, 280.0f, 420.0f);
-                const float center_x = outer + left_width + panel_gap;
-                const float right_x = display_size.x - outer - right_width;
-                const float panel_right = inline_settings ? display_size.x - outer : right_x;
-                const float center_width = std::max(0.0f, panel_right - panel_gap - center_x);
-                const float body_height = std::max(0.0f, display_size.y - body_top - outer);
-                if (inline_settings) {
-                    push_console_style();
-                    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
-                    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f);
-                    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
-                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {28.0f, 24.0f});
-                    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4{0.035f, 0.043f, 0.055f, 0.98f});
-                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.035f, 0.043f, 0.055f, 0.98f});
-                    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{1.0f, 1.0f, 1.0f, 0.07f});
-                    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4{0.08f, 0.095f, 0.115f, 0.90f});
-                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.12f, 0.145f, 0.175f, 1.0f});
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                                          ImVec4{0.18f, 0.215f, 0.255f, 1.0f});
-                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.24f, 0.29f, 0.34f, 1.0f});
-                    ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4{1.0f, 1.0f, 1.0f, 0.08f});
-                    ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImVec4{0.55f, 0.60f, 0.66f, 1.0f});
-                    ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4{0.51f, 0.847f, 1.0f, 1.0f});
-                    ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4{0.51f, 0.847f, 1.0f, 0.85f});
-                    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive,
-                                          ImVec4{0.63f, 0.90f, 1.0f, 1.0f});
-                    ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4{0.07f, 0.08f, 0.10f, 1.0f});
-                    ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4{0.51f, 0.847f, 1.0f, 0.18f});
-                    ImGui::PushStyleColor(ImGuiCol_TabSelected, ImVec4{0.51f, 0.847f, 1.0f, 0.16f});
-                    ImGui::PushStyleColor(ImGuiCol_TabSelectedOverline,
-                                          ImVec4{0.51f, 0.847f, 1.0f, 1.0f});
-                    ImGui::PushStyleColor(ImGuiCol_TabDimmed, ImVec4{0.04f, 0.05f, 0.06f, 1.0f});
-                    ImGui::PushStyleColor(ImGuiCol_TabDimmedSelected,
-                                          ImVec4{0.51f, 0.847f, 1.0f, 0.10f});
-                    ImGui::PushStyleColor(ImGuiCol_TabDimmedSelectedOverline,
-                                          ImVec4{0.51f, 0.847f, 1.0f, 0.80f});
-                    ImGui::SetNextWindowPos({center_x, body_top}, ImGuiCond_Always);
-                    ImGui::SetNextWindowSize({center_width, body_height}, ImGuiCond_Always);
-                    ImGui::Begin("##inline_settings", nullptr,
-                                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
-                } else {
-                    ImGui::SetNextWindowSize({620.0f, 620.0f}, ImGuiCond_FirstUseEver);
-                    ImGui::SetNextWindowPos({display_size.x * 0.5f, display_size.y * 0.5f},
-                                            ImGuiCond_FirstUseEver, ImVec2{0.5f, 0.5f});
-                    ImGui::Begin("Settings", &settings_open, ImGuiWindowFlags_NoCollapse);
-                }
-
-                const float settings_window_width = ImGui::GetContentRegionAvail().x;
-                const float rail_width = std::clamp(settings_window_width * 0.24f, 160.0f, 220.0f);
-                constexpr float footer_height = 54.0f;
-
-                ImGui::SetWindowFontScale(1.7f);
-                ImGui::TextColored(kCs2SelectedNavColor, "SETTINGS");
-                ImGui::SetWindowFontScale(1.0f);
-                ImGui::TextDisabled("Display, audio, gameplay and input");
-                ImGui::Separator();
-                ImGui::Spacing();
-
-                const float settings_body_height =
-                    std::max(120.0f, ImGui::GetContentRegionAvail().y - footer_height);
-
-                const auto section = [](const char* title) {
-                    ImGui::Spacing();
-                    ImGui::TextDisabled("%s", title);
-                    ImGui::Separator();
-                };
-                const auto start_table = [](const char* id) {
-                    if (!ImGui::BeginTable(id, 2,
-                                           ImGuiTableFlags_RowBg |
-                                               ImGuiTableFlags_SizingStretchProp |
-                                               ImGuiTableFlags_NoBordersInBody)) {
-                        return false;
-                    }
-                    ImGui::TableSetupColumn("##setting", ImGuiTableColumnFlags_WidthStretch, 0.62f);
-                    ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch, 0.38f);
-                    return true;
-                };
-                const auto row = [](const char* label, const char* description, auto&& control) {
-                    ImGui::TableNextRow();
-                    ImGui::TableNextColumn();
-                    ImGui::AlignTextToFramePadding();
-                    ImGui::TextUnformatted(label);
-                    if (description != nullptr && ImGui::IsItemHovered()) {
-                        ImGui::SetTooltip("%s", description);
-                    }
-                    ImGui::TableNextColumn();
-                    control();
-                    if (description != nullptr && ImGui::IsItemHovered()) {
-                        ImGui::SetTooltip("%s", description);
-                    }
-                };
-                const auto bool_row = [&](const char* label, const char* description,
-                                          const char* cvar) {
-                    row(label, description, [&] {
-                        const bool value = console.get_bool(cvar);
-                        ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
-                                             ImGui::GetContentRegionAvail().x - 44.0f);
-                        const bool next = settings_toggle(label, value);
-                        if (next != value) {
-                            (void)console.set_cvar(cvar, next ? "1" : "0");
-                        }
-                    });
-                };
-                const auto combo_row = [&](const char* label, const char* description,
-                                           const char* cvar, int value, const char* const* items,
-                                           int count) {
-                    row(label, description, [&, value] {
-                        int selected = value;
-                        const std::string id = std::string{"##"} + label;
-                        ImGui::SetNextItemWidth(-1.0f);
-                        if (ImGui::Combo(id.c_str(), &selected, items, count)) {
-                            (void)console.set_cvar(cvar, std::to_string(selected));
-                        }
-                    });
-                };
-                const auto float_row = [&](const char* label, const char* description,
-                                           const char* cvar, float value, float minimum,
-                                           float maximum, int precision, ImGuiSliderFlags flags) {
-                    row(label, description, [&, value, precision, flags] {
-                        float current = value;
-                        const std::string id = std::string{"##"} + label;
-                        const std::string display_format = std::format("%.{}f", precision);
-                        ImGui::SetNextItemWidth(-1.0f);
-                        if (ImGui::SliderFloat(id.c_str(), &current, minimum, maximum,
-                                               display_format.c_str(), flags)) {
-                            (void)console.set_cvar(cvar,
-                                                   std::format("{:.{}f}", current, precision));
-                        }
-                    });
-                };
-                const auto int_row = [&](const char* label, const char* description,
-                                         const char* cvar, int value, int minimum, int maximum,
-                                         int step) {
-                    row(label, description, [&, value] {
-                        int current = value;
-                        const std::string id = std::string{"##"} + label;
-                        ImGui::SetNextItemWidth(-1.0f);
-                        if (ImGui::InputInt(id.c_str(), &current, step, step * 4)) {
-                            current = std::clamp(current, minimum, maximum);
-                            (void)console.set_cvar(cvar, std::to_string(current));
-                        }
-                    });
-                };
-
-                std::vector<DisplayResolution> unique_resolutions;
-                for (const DisplayResolution& resolution : resolutions) {
-                    const bool exists =
-                        std::any_of(unique_resolutions.begin(), unique_resolutions.end(),
-                                    [&](const DisplayResolution& existing) {
-                                        return existing.width == resolution.width &&
-                                               existing.height == resolution.height;
-                                    });
-                    if (!exists) {
-                        unique_resolutions.push_back(resolution);
-                    }
-                }
-                std::vector<int> refresh_rates;
-                for (const DisplayResolution& resolution : resolutions) {
-                    if (resolution.width != settings_width ||
-                        resolution.height != settings_height || resolution.refresh_hz <= 0) {
-                        continue;
-                    }
-                    if (std::find(refresh_rates.begin(), refresh_rates.end(),
-                                  resolution.refresh_hz) == refresh_rates.end()) {
-                        refresh_rates.push_back(resolution.refresh_hz);
-                    }
-                }
-                std::sort(refresh_rates.begin(), refresh_rates.end(),
-                          [](int a, int b) { return a > b; });
-
-                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
-                ImGui::BeginChild("##settings_rail", {rail_width, settings_body_height}, false);
-                ImGui::TextDisabled("CATEGORIES");
-                ImGui::Spacing();
-                if (settings_category_button(0, "Video", settings_category == 0)) {
-                    settings_category = 0;
-                    settings_feedback.clear();
-                }
-                if (settings_category_button(1, "Advanced", settings_category == 1)) {
-                    settings_category = 1;
-                    settings_feedback.clear();
-                }
-                if (settings_category_button(2, "Audio", settings_category == 2)) {
-                    settings_category = 2;
-                    settings_feedback.clear();
-                }
-                if (settings_category_button(3, "Crosshair", settings_category == 3)) {
-                    settings_category = 3;
-                    settings_feedback.clear();
-                }
-                if (settings_category_button(4, "Input", settings_category == 4)) {
-                    settings_category = 4;
-                    settings_feedback.clear();
-                }
-                ImGui::EndChild();
-
-                ImGui::SameLine(0.0f, 18.0f);
-                ImGui::BeginChild("##settings_body", {0.0f, settings_body_height}, false);
-                const char* category_title = settings_category == 0   ? "VIDEO"
-                                             : settings_category == 1 ? "ADVANCED"
-                                             : settings_category == 2 ? "AUDIO"
-                                             : settings_category == 3 ? "CROSSHAIR"
-                                                                      : "INPUT";
-                const char* category_description =
-                    settings_category == 0   ? "Display mode, resolution and frame pacing."
-                    : settings_category == 1 ? "Quality, lighting and graphics features."
-                    : settings_category == 2 ? "Output and voice settings."
-                    : settings_category == 3 ? "Crosshair style, colour and outline."
-                                             : "Mouse, sensitivity and key bindings.";
-                ImGui::SetWindowFontScale(1.45f);
-                ImGui::TextColored(kCs2SelectedNavColor, "%s", category_title);
-                ImGui::SetWindowFontScale(1.0f);
-                ImGui::TextDisabled("%s", category_description);
-                ImGui::Spacing();
-                ImGui::Separator();
-
-                if (settings_category == 0) {
-                    section("DISPLAY");
-                    if (start_table("##display_table")) {
-                        row("Window Mode", "Choose how the game fills the display.", [&] {
-                            int mode = static_cast<int>(current_display_mode);
-                            static constexpr const char* modes[] = {"Windowed", "Fullscreen",
-                                                                    "Borderless"};
-                            ImGui::SetNextItemWidth(-1.0f);
-                            if (ImGui::Combo("##window_mode", &mode, modes,
-                                             static_cast<int>(std::size(modes)))) {
-                                current_display_mode = static_cast<DisplayMode>(mode);
-                                settings_feedback.clear();
-                            }
-                        });
-                        row("Resolution", "Rendering resolution. Apply Display to activate.", [&] {
-                            const std::string current_label =
-                                std::format("{} x {}", settings_width, settings_height);
-                            ImGui::SetNextItemWidth(-1.0f);
-                            if (ImGui::BeginCombo("##resolution", current_label.c_str())) {
-                                for (const DisplayResolution& resolution : unique_resolutions) {
-                                    const bool selected = settings_width == resolution.width &&
-                                                          settings_height == resolution.height;
-                                    const std::string label =
-                                        std::format("{} x {}", resolution.width, resolution.height);
-                                    if (ImGui::Selectable(label.c_str(), selected)) {
-                                        settings_width = resolution.width;
-                                        settings_height = resolution.height;
-                                    }
-                                    if (selected) {
-                                        ImGui::SetItemDefaultFocus();
-                                    }
-                                }
-                                ImGui::EndCombo();
-                            }
-                        });
-                        row("Refresh Rate", "Preferred refresh rate for the resolution.", [&] {
-                            const std::string current_label =
-                                settings_refresh_hz == 0
-                                    ? "Desktop"
-                                    : std::format("{} Hz", settings_refresh_hz);
-                            ImGui::SetNextItemWidth(-1.0f);
-                            if (ImGui::BeginCombo("##refresh_rate", current_label.c_str())) {
-                                if (ImGui::Selectable("Desktop", settings_refresh_hz == 0)) {
-                                    settings_refresh_hz = 0;
-                                }
-                                for (int refresh_hz : refresh_rates) {
-                                    const std::string label = std::format("{} Hz", refresh_hz);
-                                    if (ImGui::Selectable(label.c_str(),
-                                                          settings_refresh_hz == refresh_hz)) {
-                                        settings_refresh_hz = refresh_hz;
-                                    }
-                                }
-                                ImGui::EndCombo();
-                            }
-                        });
-                        row("Apply Display",
-                            "Apply the selected mode, resolution and refresh rate.", [&] {
-                                if (ImGui::Button("Apply Display", {-1.0f, 32.0f})) {
-                                    std::string display_error;
-                                    if (!platform.set_display_mode(
-                                            current_display_mode, settings_width, settings_height,
-                                            settings_refresh_hz, display_error)) {
-                                        log::warn("Display change failed: {}", display_error);
-                                        settings_feedback = "Display change failed.";
-                                    } else {
-                                        settings_feedback = "Display applied.";
-                                    }
-                                }
-                            });
-                        ImGui::EndTable();
-                    }
-
-                    section("PERFORMANCE");
-                    if (start_table("##performance_table")) {
-                        bool_row("VSync", "Synchronize presentation with the display refresh.",
-                                 "vsync");
-                        const bool fps_locked = network && network->welcome_received();
-                        row("FPS Limit", "Maximum rendered frames per second.", [&] {
-                            ImGui::BeginDisabled(fps_locked);
-                            float current = console.get_float("fps_max", 400.0f);
-                            ImGui::SetNextItemWidth(-1.0f);
-                            if (ImGui::SliderFloat("##fps_max", &current, 0.0f, 1000.0f, "%.0f")) {
-                                (void)console.set_cvar("fps_max", std::format("{:.0f}", current));
-                            }
-                            ImGui::EndDisabled();
-                        });
-                        float_row("UI FPS Limit", "Menu and interface frame limit.", "fps_max_ui",
-                                  console.get_float("fps_max_ui", 200.0f), 0.0f, 1000.0f, 0, 0);
-                        ImGui::EndTable();
-                    }
-
-                    section("HUD");
-                    if (start_table("##hud_table")) {
-                        bool_row("FPS Counter", "Show the current frame rate.", "cl_showfps");
-                        float_row("Radar Scale", "Size of the radar.", "cl_radar_scale",
-                                  console.get_float("cl_radar_scale", 1.0f), 0.5f, 2.0f, 2, 0);
-                        float_row("HUD Safe Zone X", "Horizontal HUD inset.", "safezonex",
-                                  console.get_float("safezonex", 1.0f), 0.5f, 1.0f, 2, 0);
-                        float_row("HUD Safe Zone Y", "Vertical HUD inset.", "safezoney",
-                                  console.get_float("safezoney", 1.0f), 0.5f, 1.0f, 2, 0);
-                        ImGui::EndTable();
-                    }
-                } else if (settings_category == 1) {
-                    section("PRESET");
-                    {
-                        static constexpr const char* preset_names[] = {"Very Low", "Low", "Medium",
-                                                                       "High", "Very High"};
-                        static constexpr std::array<std::array<int, 13>, 5> preset_values = {{
-                            {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-                            {0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0},
-                            {1, 2, 2, 1, 2, 1, 1, 0, 0, 0, 1, 1, 1},
-                            {2, 3, 2, 2, 4, 2, 2, 1, 1, 0, 1, 1, 1},
-                            {4, 3, 2, 2, 5, 2, 2, 3, 1, 0, 2, 1, 1},
-                        }};
-                        const auto preset_matches = [&](const std::array<int, 13>& values) {
-                            return console.get_int("r_anti_aliasing", 1) == values[0] &&
-                                   console.get_int("r_shadow_quality", 3) == values[1] &&
-                                   console.get_int("r_dynamic_shadows", 2) == values[2] &&
-                                   console.get_int("r_model_texture_detail", 2) == values[3] &&
-                                   console.get_int("r_texture_filtering", 4) == values[4] &&
-                                   console.get_int("r_shader_detail", 2) == values[5] &&
-                                   console.get_int("r_particle_detail", 2) == values[6] &&
-                                   console.get_int("r_ambient_occlusion", 0) == values[7] &&
-                                   console.get_int("r_hdr", 1) == values[8] &&
-                                   console.get_int("r_fsr", 0) == values[9] &&
-                                   console.get_int("r_reflex", 1) == values[10] &&
-                                   console.get_bool("r_boost_player_contrast") ==
-                                       (values[11] != 0) &&
-                                   console.get_bool("r_shadows") == (values[12] != 0);
-                        };
-                        const auto apply_preset = [&](const std::array<int, 13>& values) {
-                            (void)console.set_cvar("r_anti_aliasing", std::to_string(values[0]));
-                            (void)console.set_cvar("r_shadow_quality", std::to_string(values[1]));
-                            (void)console.set_cvar("r_dynamic_shadows", std::to_string(values[2]));
-                            (void)console.set_cvar("r_model_texture_detail",
-                                                   std::to_string(values[3]));
-                            (void)console.set_cvar("r_texture_filtering",
-                                                   std::to_string(values[4]));
-                            (void)console.set_cvar("r_shader_detail", std::to_string(values[5]));
-                            (void)console.set_cvar("r_particle_detail", std::to_string(values[6]));
-                            (void)console.set_cvar("r_ambient_occlusion",
-                                                   std::to_string(values[7]));
-                            (void)console.set_cvar("r_hdr", std::to_string(values[8]));
-                            (void)console.set_cvar("r_fsr", std::to_string(values[9]));
-                            (void)console.set_cvar("r_reflex", std::to_string(values[10]));
-                            (void)console.set_cvar("r_boost_player_contrast",
-                                                   std::to_string(values[11]));
-                            (void)console.set_cvar("r_shadows", std::to_string(values[12]));
-                            settings_feedback = "Graphics preset applied.";
-                        };
-                        const float button_spacing = ImGui::GetStyle().ItemSpacing.x;
-                        const float button_width =
-                            (ImGui::GetContentRegionAvail().x - button_spacing * 4.0f) / 5.0f;
-                        for (int i = 0; i < 5; ++i) {
-                            if (i > 0) {
-                                ImGui::SameLine();
-                            }
-                            const bool selected = preset_matches(preset_values[i]);
-                            if (selected) {
-                                ImGui::PushStyleColor(ImGuiCol_Button, kCs2SelectedNavColor);
-                                ImGui::PushStyleColor(ImGuiCol_Text,
-                                                      ImVec4{0.02f, 0.05f, 0.08f, 1.0f});
-                            }
-                            if (ImGui::Button(preset_names[i], {button_width, 32.0f})) {
-                                apply_preset(preset_values[i]);
-                            }
-                            if (selected) {
-                                ImGui::PopStyleColor(2);
-                            }
-                        }
-                    }
-
-                    section("QUALITY");
-                    if (start_table("##advanced_quality_table")) {
-                        static constexpr const char* aa_modes[] = {"None", "CMAA2", "2x MSAA",
-                                                                   "4x MSAA", "8x MSAA"};
-                        combo_row("Anti-Aliasing", "Smooths geometric edges.", "r_anti_aliasing",
-                                  console.get_int("r_anti_aliasing", 1), aa_modes,
-                                  static_cast<int>(std::size(aa_modes)));
-                        static constexpr const char* shadow_quality_modes[] = {"Low", "Medium",
-                                                                               "High", "Ultra"};
-                        combo_row("Global Shadow Quality", "Shadow resolution and filtering.",
-                                  "r_shadow_quality", console.get_int("r_shadow_quality", 3),
-                                  shadow_quality_modes,
-                                  static_cast<int>(std::size(shadow_quality_modes)));
-                        static constexpr const char* dynamic_shadow_modes[] = {"Off", "Sun Only",
-                                                                               "All"};
-                        combo_row("Dynamic Shadows", "Which objects cast moving shadows.",
-                                  "r_dynamic_shadows", console.get_int("r_dynamic_shadows", 2),
-                                  dynamic_shadow_modes,
-                                  static_cast<int>(std::size(dynamic_shadow_modes)));
-                        static constexpr const char* detail_modes[] = {"Low", "Medium", "High"};
-                        combo_row("Model / Texture Detail", "Model and texture quality.",
-                                  "r_model_texture_detail",
-                                  console.get_int("r_model_texture_detail", 2), detail_modes,
-                                  static_cast<int>(std::size(detail_modes)));
-                        static constexpr const char* filtering_modes[] = {
-                            "Bilinear",       "Trilinear",      "Anisotropic 2x",
-                            "Anisotropic 4x", "Anisotropic 8x", "Anisotropic 16x"};
-                        combo_row("Texture Filtering", "Texture sampling quality.",
-                                  "r_texture_filtering", console.get_int("r_texture_filtering", 4),
-                                  filtering_modes, static_cast<int>(std::size(filtering_modes)));
-                        combo_row("Shader Detail", "Shader complexity and effects.",
-                                  "r_shader_detail", console.get_int("r_shader_detail", 2),
-                                  detail_modes, static_cast<int>(std::size(detail_modes)));
-                        combo_row("Particle Detail", "Particle count and quality.",
-                                  "r_particle_detail", console.get_int("r_particle_detail", 2),
-                                  detail_modes, static_cast<int>(std::size(detail_modes)));
-                        static constexpr const char* ao_modes[] = {"Off", "Low", "Medium", "High"};
-                        combo_row("Ambient Occlusion", "Contact shadows in creases.",
-                                  "r_ambient_occlusion", console.get_int("r_ambient_occlusion", 0),
-                                  ao_modes, static_cast<int>(std::size(ao_modes)));
-                        static constexpr const char* hdr_modes[] = {"Performance", "Quality"};
-                        combo_row("High Dynamic Range", "HDR rendering quality.", "r_hdr",
-                                  console.get_int("r_hdr", 1), hdr_modes,
-                                  static_cast<int>(std::size(hdr_modes)));
-                        static constexpr const char* fsr_modes[] = {"Disabled", "Quality",
-                                                                    "Balanced", "Performance"};
-                        combo_row("FidelityFX Super Resolution", "AMD upscaling mode.", "r_fsr",
-                                  console.get_int("r_fsr", 0), fsr_modes,
-                                  static_cast<int>(std::size(fsr_modes)));
-                        static constexpr const char* reflex_modes[] = {"Off", "Enabled",
-                                                                       "Enabled + Boost"};
-                        combo_row("NVIDIA Reflex Low Latency", "Reduce input latency.", "r_reflex",
-                                  console.get_int("r_reflex", 1), reflex_modes,
-                                  static_cast<int>(std::size(reflex_modes)));
-                        bool_row("Boost Player Contrast",
-                                 "Improve player visibility against the environment.",
-                                 "r_boost_player_contrast");
-                        bool_row("Render Shadows", "Enable dynamic shadow rendering.", "r_shadows");
-                        ImGui::EndTable();
-                    }
-
-                } else if (settings_category == 2) {
-                    section("OUTPUT");
-                    if (start_table("##audio_output_table")) {
-                        float_row("Master Volume", "Overall game volume.", "volume",
-                                  console.get_float("volume", 1.0f), 0.0f, 1.0f, 2, 0);
-                        float_row("Music Volume", "Menu and match music.", "snd_musicvolume",
-                                  console.get_float("snd_musicvolume", 1.0f), 0.0f, 1.0f, 2, 0);
-                        bool_row("Mute All Audio", "Silence all game output.", "snd_mute");
-                        ImGui::EndTable();
-                    }
-                    section("VOICE");
-                    if (start_table("##audio_voice_table")) {
-                        bool_row("Voice Chat", "Enable incoming and outgoing voice.",
-                                 "voice_modenable");
-                        ImGui::EndTable();
-                    }
-                } else if (settings_category == 3) {
-                    const int crosshair_style = console.get_int("cl_crosshairstyle", 4);
-                    const ImU32 crosshair_color =
-                        IM_COL32(std::clamp(console.get_int("cl_crosshaircolor_r", 80), 0, 255),
-                                 std::clamp(console.get_int("cl_crosshaircolor_g", 255), 0, 255),
-                                 std::clamp(console.get_int("cl_crosshaircolor_b", 120), 0, 255),
-                                 std::clamp(console.get_int("cl_crosshaircolor_a", 230), 0, 255));
-                    const ImU32 crosshair_outline_color =
-                        IM_COL32(std::clamp(console.get_int("cl_crosshairoutline_r", 0), 0, 255),
-                                 std::clamp(console.get_int("cl_crosshairoutline_g", 0), 0, 255),
-                                 std::clamp(console.get_int("cl_crosshairoutline_b", 0), 0, 255),
-                                 std::clamp(console.get_int("cl_crosshairoutline_a", 180), 0, 255));
-
-                    section("PREVIEW");
-                    {
-                        constexpr float preview_size = 220.0f;
-                        ImGui::Dummy({preview_size, preview_size});
-                        const ImVec2 preview_min = ImGui::GetItemRectMin();
-                        const ImVec2 preview_max = ImGui::GetItemRectMax();
-                        const ImVec2 preview_center{(preview_min.x + preview_max.x) * 0.5f,
-                                                    (preview_min.y + preview_max.y) * 0.5f};
-                        ImDrawList* draw = ImGui::GetWindowDrawList();
-                        draw->AddRectFilled(preview_min, preview_max, IM_COL32(14, 17, 21, 255),
-                                            8.0f);
-                        draw->AddRect(preview_min, preview_max, IM_COL32(255, 255, 255, 26), 8.0f,
-                                      0, 1.0f);
-                        draw->AddLine({preview_min.x, preview_center.y},
-                                      {preview_max.x, preview_center.y},
-                                      IM_COL32(255, 255, 255, 12), 1.0f);
-                        draw->AddLine({preview_center.x, preview_min.y},
-                                      {preview_center.x, preview_max.y},
-                                      IM_COL32(255, 255, 255, 12), 1.0f);
-                        draw_crosshair_preview(draw, preview_center, 4.0f, crosshair_style,
-                                               console.get_float("cl_crosshair_length", 5.0f),
-                                               console.get_float("cl_crosshair_gap", 0.0f),
-                                               console.get_float("cl_crosshair_thickness", 0.5f),
-                                               console.get_bool("cl_crosshair_t"),
-                                               console.get_bool("cl_crosshairdot"),
-                                               console.get_bool("cl_crosshair_drawoutline", true),
-                                               crosshair_color, crosshair_outline_color);
-                    }
-                    section("CROSSHAIR");
-                    if (start_table("##gameplay_crosshair_table")) {
-                        static constexpr const char* styles[] = {"Cross", "Dynamic Cross", "Dot",
-                                                                 "Circle", "Square"};
-                        static constexpr int style_values[] = {4, 2, 6, 3, 8};
-                        row("Style", "Crosshair shape.", [&] {
-                            int style_index = 0;
-                            for (int i = 0; i < 5; ++i) {
-                                if (style_values[i] == crosshair_style) {
-                                    style_index = i;
-                                    break;
-                                }
-                            }
-                            ImGui::SetNextItemWidth(-1.0f);
-                            if (ImGui::Combo("##crosshair_style", &style_index, styles, 5)) {
-                                (void)console.set_cvar("cl_crosshairstyle",
-                                                       std::to_string(style_values[style_index]));
-                            }
-                        });
-                        float_row("Length", "Crosshair line length.", "cl_crosshair_length",
-                                  console.get_float("cl_crosshair_length", 5.0f), 0.0f, 20.0f, 1,
-                                  0);
-                        float_row("Gap", "Space between lines.", "cl_crosshair_gap",
-                                  console.get_float("cl_crosshair_gap", 0.0f), -10.0f, 20.0f, 1, 0);
-                        float_row(
-                            "Thickness", "Crosshair line thickness.", "cl_crosshair_thickness",
-                            console.get_float("cl_crosshair_thickness", 0.5f), 0.0f, 8.0f, 1, 0);
-                        bool_row("T-Style", "Hide the top crosshair line.", "cl_crosshair_t");
-                        bool_row("Center Dot", "Draw a centre dot.", "cl_crosshairdot");
-                        bool_row("Outline", "Draw a dark outline.", "cl_crosshair_drawoutline");
-                        row("Colour", "Crosshair colour and opacity.", [&] {
-                            float color[4] = {
-                                static_cast<float>(console.get_int("cl_crosshaircolor_r", 80)) /
-                                    255.0f,
-                                static_cast<float>(console.get_int("cl_crosshaircolor_g", 255)) /
-                                    255.0f,
-                                static_cast<float>(console.get_int("cl_crosshaircolor_b", 120)) /
-                                    255.0f,
-                                static_cast<float>(console.get_int("cl_crosshaircolor_a", 230)) /
-                                    255.0f};
-                            ImGui::SetNextItemWidth(-1.0f);
-                            if (ImGui::ColorEdit4("##crosshair_colour", color,
-                                                  ImGuiColorEditFlags_NoInputs)) {
-                                (void)console.set_cvar(
-                                    "cl_crosshaircolor_r",
-                                    std::to_string(static_cast<int>(color[0] * 255.0f)));
-                                (void)console.set_cvar(
-                                    "cl_crosshaircolor_g",
-                                    std::to_string(static_cast<int>(color[1] * 255.0f)));
-                                (void)console.set_cvar(
-                                    "cl_crosshaircolor_b",
-                                    std::to_string(static_cast<int>(color[2] * 255.0f)));
-                                (void)console.set_cvar(
-                                    "cl_crosshaircolor_a",
-                                    std::to_string(static_cast<int>(color[3] * 255.0f)));
-                            }
-                        });
-                        row("Outline Colour", "Outline colour and opacity.", [&] {
-                            float color[4] = {
-                                static_cast<float>(console.get_int("cl_crosshairoutline_r", 0)) /
-                                    255.0f,
-                                static_cast<float>(console.get_int("cl_crosshairoutline_g", 0)) /
-                                    255.0f,
-                                static_cast<float>(console.get_int("cl_crosshairoutline_b", 0)) /
-                                    255.0f,
-                                static_cast<float>(console.get_int("cl_crosshairoutline_a", 180)) /
-                                    255.0f};
-                            ImGui::SetNextItemWidth(-1.0f);
-                            if (ImGui::ColorEdit4("##crosshair_outline_colour", color,
-                                                  ImGuiColorEditFlags_NoInputs)) {
-                                (void)console.set_cvar(
-                                    "cl_crosshairoutline_r",
-                                    std::to_string(static_cast<int>(color[0] * 255.0f)));
-                                (void)console.set_cvar(
-                                    "cl_crosshairoutline_g",
-                                    std::to_string(static_cast<int>(color[1] * 255.0f)));
-                                (void)console.set_cvar(
-                                    "cl_crosshairoutline_b",
-                                    std::to_string(static_cast<int>(color[2] * 255.0f)));
-                                (void)console.set_cvar(
-                                    "cl_crosshairoutline_a",
-                                    std::to_string(static_cast<int>(color[3] * 255.0f)));
-                            }
-                        });
-                        ImGui::EndTable();
-                    }
-                } else {
-                    section("MOUSE");
-                    if (start_table("##input_mouse_table")) {
-                        row("Keyboard Layout", "Displayed key names follow this layout.", [&] {
-                            ImGui::TextUnformatted(platform.keyboard_layout_name().c_str());
-                        });
-                        float_row("Sensitivity", "CS2 mouse sensitivity multiplier.", "sensitivity",
-                                  console.get_float("sensitivity", 2.5f), 0.0001f, 8.0f, 2,
-                                  ImGuiSliderFlags_Logarithmic);
-                        float_row("Horizontal Sensitivity", "Degrees per mouse count.", "m_yaw",
-                                  console.get_float("m_yaw", 0.022f), 0.001f, 1.0f, 3, 0);
-                        float_row("Vertical Sensitivity", "Vertical degrees per mouse count.",
-                                  "m_pitch", console.get_float("m_pitch", 0.022f), 0.001f, 1.0f, 3,
-                                  0);
-                        bool_row("Invert Vertical Look", "Reverse vertical mouse movement.",
-                                 "mouse_inverty");
-                        float_row("Vertical Scale", "Scale vertical sensitivity.",
-                                  "sensitivity_y_scale",
-                                  console.get_float("sensitivity_y_scale", 1.0f), 0.1f, 2.0f, 2, 0);
-                        int_row("Mouse DPI", "Mouse DPI used for the distance readout.", "dpi",
-                                console.get_int("dpi", mouse_dpi), 100, 32000, 100);
-                        row("360 Distance", "Approximate distance for a full turn.", [&] {
-                            const int dpi = std::max(console.get_int("dpi", mouse_dpi), 100);
-                            const float sensitivity =
-                                std::max(console.get_float("sensitivity", 2.5f), 0.0001f);
-                            const float yaw = std::max(console.get_float("m_yaw", 0.022f), 0.001f);
-                            const float cm360 =
-                                914.4f / (static_cast<float>(dpi) * sensitivity * yaw);
-                            ImGui::Text("%.2f cm", cm360);
-                        });
-                        ImGui::EndTable();
-                    }
-                    section("KEY BINDINGS");
-                    ImGui::TextDisabled("Keyboard layout: %s",
-                                        platform.keyboard_layout_name().c_str());
-                    ImGui::TextDisabled("Bindings use physical key positions.");
-                    ImGui::Spacing();
-                    if (ImGui::BeginTable("bindings", 2,
-                                          ImGuiTableFlags_RowBg |
-                                              ImGuiTableFlags_SizingStretchProp |
-                                              ImGuiTableFlags_BordersInnerH)) {
-                        ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch,
-                                                0.55f);
-                        ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthStretch, 0.45f);
-                        ImGui::TableHeadersRow();
-                        for (int i = 0; i < static_cast<int>(InputAction::count); ++i) {
-                            const auto action = static_cast<InputAction>(i);
-                            ImGui::TableNextRow();
-                            ImGui::TableSetColumnIndex(0);
-                            ImGui::AlignTextToFramePadding();
-                            ImGui::TextUnformatted(input_action_name(action));
-                            ImGui::TableSetColumnIndex(1);
-                            if (action == InputAction::fire) {
-                                ImGui::TextUnformatted("Mouse 1");
-                                continue;
-                            }
-                            const std::string key =
-                                platform.scancode_display_name(platform.binding(action));
-                            if (ImGui::Button((key + "##bind" + std::to_string(i)).c_str(),
-                                              {-1.0f, 26.0f})) {
-                                g_binding_action = i;
-                            }
-                            if (g_binding_action == i) {
-                                ImGui::SameLine();
-                                ImGui::TextColored({1.0f, 0.8f, 0.3f, 1.0f}, "Press a key");
-                            }
-                        }
-                        ImGui::EndTable();
-                    }
-                    if (g_binding_action >= 0) {
-                        ImGui::TextColored({1.0f, 0.8f, 0.3f, 1.0f},
-                                           "Waiting for key... Esc cancels the bind.");
-                    }
-                    if (ImGui::Button("Reset Key Bindings", {-1.0f, 32.0f})) {
-                        platform.reset_bindings();
-                        save_bindings_now();
-                        g_binding_action = -1;
-                        settings_feedback = "Key bindings reset.";
-                    }
-                }
-
-                ImGui::EndChild();
-                ImGui::PopStyleVar();
-
-                ImGui::SetCursorPosY(ImGui::GetWindowHeight() - 46.0f);
-                ImGui::Separator();
-                if (ImGui::Button("Reset Section", {132.0f, 32.0f})) {
-                    const auto set_default = [&](const char* cvar, const char* value) {
-                        (void)console.set_cvar(cvar, value);
-                    };
-                    if (settings_category == 0) {
-                        set_default("vsync", "0");
-                        set_default("fps_max", "400");
-                        set_default("fps_max_ui", "200");
-                        set_default("cl_showfps", "0");
-                        set_default("cl_radar_scale", "1.0");
-                        set_default("safezonex", "1.0");
-                        set_default("safezoney", "1.0");
-                        current_display_mode = DisplayMode::windowed;
-                        settings_width = 1280;
-                        settings_height = 720;
-                        settings_refresh_hz = 0;
-                    } else if (settings_category == 1) {
-                        set_default("r_anti_aliasing", "1");
-                        set_default("r_shadow_quality", "3");
-                        set_default("r_dynamic_shadows", "2");
-                        set_default("r_model_texture_detail", "2");
-                        set_default("r_texture_filtering", "4");
-                        set_default("r_shader_detail", "2");
-                        set_default("r_particle_detail", "2");
-                        set_default("r_ambient_occlusion", "0");
-                        set_default("r_hdr", "1");
-                        set_default("r_fsr", "0");
-                        set_default("r_reflex", "1");
-                        set_default("r_boost_player_contrast", "1");
-                        set_default("r_shadows", "1");
-                    } else if (settings_category == 2) {
-                        set_default("volume", "1.0");
-                        set_default("snd_musicvolume", "1.0");
-                        set_default("snd_mute", "0");
-                        set_default("voice_modenable", "1");
-                    } else if (settings_category == 3) {
-                        set_default("cl_crosshairstyle", "4");
-                        set_default("cl_crosshair_length", "5");
-                        set_default("cl_crosshair_gap", "0");
-                        set_default("cl_crosshair_thickness", "0.5");
-                        set_default("cl_crosshair_t", "0");
-                        set_default("cl_crosshairdot", "0");
-                        set_default("cl_crosshair_drawoutline", "1");
-                        set_default("cl_crosshaircolor_r", "80");
-                        set_default("cl_crosshaircolor_g", "255");
-                        set_default("cl_crosshaircolor_b", "120");
-                        set_default("cl_crosshaircolor_a", "230");
-                        set_default("cl_crosshairoutline_r", "0");
-                        set_default("cl_crosshairoutline_g", "0");
-                        set_default("cl_crosshairoutline_b", "0");
-                        set_default("cl_crosshairoutline_a", "180");
-                    } else {
-                        set_default("sensitivity", "2.50");
-                        set_default("m_yaw", "0.022");
-                        set_default("m_pitch", "0.022");
-                        set_default("mouse_inverty", "0");
-                        set_default("sensitivity_y_scale", "1.0");
-                        set_default("dpi", "800");
-                    }
-                    settings_feedback = "Section reset.";
-                }
-                if (!settings_feedback.empty()) {
-                    ImGui::SameLine();
-                    ImGui::TextDisabled("%s", settings_feedback.c_str());
-                }
-                ImGui::SameLine(ImGui::GetWindowWidth() - 206.0f);
-                if (primary_button("Apply", {88.0f, 32.0f})) {
-                    std::string settings_error;
-                    if (!platform.set_display_mode(current_display_mode, settings_width,
-                                                   settings_height, settings_refresh_hz,
-                                                   settings_error)) {
-                        log::warn("Display change failed: {}", settings_error);
-                        settings_feedback = "Display change failed.";
-                    } else if (!console.save_config(settings_error)) {
-                        log::warn("Could not save settings: {}", settings_error);
-                        settings_feedback = "Could not save settings.";
-                    } else {
-                        settings_feedback = "Applied.";
-                    }
-                }
-                ImGui::SameLine();
-                if (ImGui::Button(inline_settings ? "Close" : "Resume", {100.0f, 32.0f})) {
-                    settings_open = false;
-                }
-
-                ImGui::End();
-                if (inline_settings) {
-                    ImGui::PopStyleColor(19);
-                    ImGui::PopStyleVar(4);
-                    pop_console_style();
-                }
-                if (!settings_open) {
-                    g_binding_action = -1;
-                    platform.set_relative_mouse(true);
-                }
+                SettingsContext settings_context{console, platform, network, settings_open, main_menu_open,
+                                                 settings_category, settings_feedback, settings_width,
+                                                 settings_height, settings_refresh_hz, current_display_mode,
+                                                 resolutions, mouse_dpi, g_binding_action, &save_bindings_now};
+                draw_settings_screen(settings_context);
             }
 
             if (console_open) {
-                if (!console_window_placed) {
-                    ImGui::SetNextWindowSize({820.0f, 560.0f});
-                    ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x * 0.08f,
-                                             ImGui::GetIO().DisplaySize.y * 0.08f});
-                    console_window_placed = true;
-                }
-                const auto make_suggestions = [&]() {
-                    const std::string input_text{console_input};
-                    const std::size_t token_start = input_text.find_last_of(' ');
-                    const std::string prefix = token_start == std::string::npos
-                                                   ? input_text
-                                                   : input_text.substr(token_start + 1);
-                    std::vector<std::string> result =
-                        prefix.empty() ? std::vector<std::string>{} : console.complete(prefix);
-                    if (result.size() > 8) {
-                        result.resize(8);
-                    }
-                    return result;
-                };
-                std::vector<std::string> suggestions = make_suggestions();
-                const float suggestions_height =
-                    suggestions.empty()
-                        ? 0.0f
-                        : std::min<float>(8.0f, static_cast<float>(suggestions.size())) * 20.0f +
-                              6.0f;
-                push_console_style();
-                ImGui::Begin("CONSOLE", &console_open, ImGuiWindowFlags_NoCollapse);
-                ImGui::BeginChild("##console_output", {0.0f, -(48.0f + suggestions_height)}, true,
-                                  ImGuiWindowFlags_HorizontalScrollbar);
-                const auto& output = console.output();
-                const auto& colors = console.output_colors();
-                for (std::size_t i = 0; i < output.size(); ++i) {
-                    const ConsoleColor color = i < colors.size() ? colors[i] : ConsoleColor::normal;
-                    ImGui::TextColored(console_color(color), "%s", output[i].c_str());
-                }
-                if (console_scroll_to_bottom) {
-                    ImGui::SetScrollHereY(1.0f);
-                    console_scroll_to_bottom = false;
-                }
-                ImGui::EndChild();
-
-                if (console_focus) {
-                    ImGui::SetKeyboardFocusHere();
-                    console_focus = false;
-                }
-                ImGui::SetNextItemWidth(-1.0f);
-                if (ImGui::InputText("##console_input", console_input, sizeof(console_input),
-                                     ImGuiInputTextFlags_EnterReturnsTrue)) {
-                    const std::string command = console_input;
-                    if (!command.empty()) {
-                        console.print("] " + command, ConsoleColor::command);
-                        (void)console.execute(command);
-                        console_history.push_back(command);
-                        console_history_index = -1;
-                    }
-                    console_input[0] = '\0';
-                    console_scroll_to_bottom = true;
-                    console_focus = true;
-                }
-
-                const auto apply_suggestion = [&](const std::string& suggestion) {
-                    const std::string input_text{console_input};
-                    const std::size_t token_start = input_text.find_last_of(' ');
-                    const std::string replacement =
-                        (token_start == std::string::npos ? std::string{}
-                                                          : input_text.substr(0, token_start + 1)) +
-                        suggestion + " ";
-                    std::snprintf(console_input, sizeof(console_input), "%s", replacement.c_str());
-                    console_scroll_to_bottom = true;
-                    console_focus = true;
-                };
-
-                const std::string input_after_edit{console_input};
-                if (input_after_edit != console_last_input) {
-                    console_last_input = input_after_edit;
-                    console_suggestion_index = -1;
-                }
-                suggestions = make_suggestions();
-                if (suggestions.empty()) {
-                    console_suggestion_index = -1;
-                } else {
-                    const int count = static_cast<int>(suggestions.size());
-                    if (console_suggestion_index >= count) {
-                        console_suggestion_index = count - 1;
-                    }
-                    if (ImGui::IsWindowFocused()) {
-                        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
-                            console_suggestion_index = console_suggestion_index < 0
-                                                           ? 0
-                                                           : (console_suggestion_index + 1) % count;
-                        }
-                        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
-                            console_suggestion_index = console_suggestion_index <= 0
-                                                           ? count - 1
-                                                           : console_suggestion_index - 1;
-                        }
-                    }
-                }
-
-                if (!suggestions.empty() && ImGui::IsWindowFocused() &&
-                    ImGui::IsKeyPressed(ImGuiKey_Tab)) {
-                    const int chosen = console_suggestion_index >= 0 ? console_suggestion_index : 0;
-                    apply_suggestion(suggestions[static_cast<std::size_t>(chosen)]);
-                }
-                if (!suggestions.empty()) {
-                    const float height =
-                        std::min<float>(8.0f, static_cast<float>(suggestions.size())) * 20.0f +
-                        6.0f;
-                    const float width = std::min(600.0f, ImGui::GetContentRegionAvail().x);
-                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.239f, 0.267f, 0.282f, 1.0f});
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{1.0f, 1.0f, 1.0f, 0.60f});
-                    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4{0.345f, 0.369f, 0.384f, 1.0f});
-                    ImGui::PushStyleColor(ImGuiCol_HeaderHovered,
-                                          ImVec4{0.345f, 0.369f, 0.384f, 1.0f});
-                    ImGui::PushStyleColor(ImGuiCol_HeaderActive,
-                                          ImVec4{0.345f, 0.369f, 0.384f, 1.0f});
-                    ImGui::BeginChild("##console_suggestions", {width, height}, true,
-                                      ImGuiWindowFlags_NoScrollbar);
-                    for (std::size_t i = 0; i < suggestions.size(); ++i) {
-                        const std::string label = console.suggestion_label(suggestions[i]);
-                        if (ImGui::Selectable(label.c_str(),
-                                              console_suggestion_index == static_cast<int>(i))) {
-                            apply_suggestion(suggestions[i]);
-                        }
-                    }
-                    ImGui::EndChild();
-                    ImGui::PopStyleColor(5);
-                }
-                if (suggestions.empty() && ImGui::IsKeyPressed(ImGuiKey_UpArrow) &&
-                    !console_history.empty()) {
-                    console_history_index = std::min(console_history_index + 1,
-                                                     static_cast<int>(console_history.size()) - 1);
-                    const std::string& previous = console_history[static_cast<std::size_t>(
-                        console_history.size() - 1 - console_history_index)];
-                    std::snprintf(console_input, sizeof(console_input), "%s", previous.c_str());
-                    console_last_input = console_input;
-                }
-                if (suggestions.empty() && ImGui::IsKeyPressed(ImGuiKey_DownArrow) &&
-                    console_history_index >= 0) {
-                    --console_history_index;
-                    if (console_history_index < 0) {
-                        console_input[0] = '\0';
-                    } else {
-                        const std::string& next = console_history[static_cast<std::size_t>(
-                            console_history.size() - 1 - console_history_index)];
-                        std::snprintf(console_input, sizeof(console_input), "%s", next.c_str());
-                    }
-                    console_last_input = console_input;
-                }
-                ImGui::End();
-                pop_console_style();
-                if (!console_open) {
-                    platform.set_relative_mouse(true);
-                }
+                ConsoleWindowContext console_context{console, platform, console_open, console_focus,
+                                                     console_scroll_to_bottom, console_window_placed,
+                                                     console_input, console_history, console_history_index,
+                                                     console_last_input, console_suggestion_index};
+                draw_console_window(console_context);
             }
 
             if (console.get_bool("cl_showmovement") && !main_menu_open) {
@@ -3384,8 +3647,10 @@ int main(int argc, char** argv) {
                              ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                                  ImGuiWindowFlags_NoSavedSettings |
                                  ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
-                ImGui::Text("FPS %.0f  frame %.2f ms", ImGui::GetIO().Framerate,
-                            1000.0f / std::max(ImGui::GetIO().Framerate, 1.0f));
+                if (console.get_int("cl_showfps", 0) <= 0) {
+                    ImGui::Text("FPS %.0f  frame %.2f ms", ImGui::GetIO().Framerate,
+                                1000.0f / std::max(ImGui::GetIO().Framerate, 1.0f));
+                }
                 ImGui::Text("tick %llu  sim %.0f Hz", static_cast<unsigned long long>(sim_tick),
                             1.0 / rules.fixed_dt);
                 if (network) {
@@ -3394,7 +3659,7 @@ int main(int argc, char** argv) {
                     ImGui::Text("pred err %.2f  ack %u", network->last_prediction_error(),
                                 network->last_acknowledged());
                 } else {
-                    ImGui::Text("local  bots %zu  kills %d", practice_bots.size(),
+                    ImGui::Text("local  bots %zu  kills %d", bot_manager.bots().size(),
                                 practice_bot_kills);
                 }
                 ImGui::End();
@@ -3448,9 +3713,8 @@ int main(int argc, char** argv) {
                 if (network->bomb().planted) {
                     bomb = std::format(" bomb{:.0f}s", network->bomb().timer);
                 }
-                const char* weapon_name = network->weapon_slot() == 1 ? "rifle" : "pistol";
-                const std::string buy_hint =
-                    buy_menu_open ? " BUY[1 rifle $2700 | 2 armor $650]" : "";
+                const char* weapon_name = loadout.weapon().def().name.c_str();
+                const std::string buy_hint = buy_menu_open ? " BUY" : "";
                 match_status =
                     std::format("{} r{} {} {}:{} {:.0f}s ${} {} | {} {}/{}{}{}{}", team,
                                 network->round_number(), phase, network->score_terrorists(),
@@ -3473,7 +3737,7 @@ int main(int argc, char** argv) {
                     match_status, fps, frame_stats.average_ms(), frame_stats.percentile_ms(0.99),
                     frame_stats.one_percent_low_fps(), tps, sim_tick, state.position.x,
                     state.position.y, state.position.z, speed, state.grounded ? "yes" : "no",
-                    state.ducking, weapon_state.ammo_in_mag, weapon_state.reserve_ammo,
+                    state.ducking, loadout.state().ammo_in_mag, loadout.state().reserve_ammo,
                     last_shot_status));
             }
             title_timer = 0.0;
@@ -3482,7 +3746,7 @@ int main(int argc, char** argv) {
         }
 
         // Allow Alt+F4 / window close to be handled promptly next iteration.
-        running = platform.valid();
+        running = running && platform.valid(); // keep a quit requested this frame
         ++frame_count;
         if (max_frames > 0 && frame_count >= max_frames) {
             log::info("Smoke frame limit reached ({}).", max_frames);
@@ -3490,6 +3754,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    log::info("Main loop ended; shutting down");
     std::string config_save_error;
     if (!console.save_config(config_save_error)) {
         log::warn("Could not save config: {}", config_save_error);
@@ -3503,7 +3768,7 @@ int main(int argc, char** argv) {
     platform.destroy();
     log::info("Client exited after {} simulation ticks and {} shots; frames {} "
               "(avg {:.2f} ms, p99 {:.2f} ms, 1% low {:.0f} FPS).",
-              sim_tick, weapon_state.shots_fired, frame_stats.count(), frame_stats.average_ms(),
+              sim_tick, loadout.state().shots_fired, frame_stats.count(), frame_stats.average_ms(),
               frame_stats.percentile_ms(0.99), frame_stats.one_percent_low_fps());
     if (network) {
         log::info("Network: player {} | snapshots {} | avg correction {:.2f} | hp {:.0f}",

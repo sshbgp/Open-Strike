@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -430,6 +431,17 @@ bool Console::execute_one(std::string_view line) {
         command->second.handler(*this, tokens);
         return true;
     }
+    if (const auto alias = aliases_.find(name); alias != aliases_.end()) {
+        if (alias_depth_ > 16) {
+            print("alias recursion limit reached: " + name, ConsoleColor::error);
+            return false;
+        }
+        ++alias_depth_;
+        std::string error;
+        const bool ok = exec_text(alias->second, "alias", error);
+        --alias_depth_;
+        return ok;
+    }
     if (Cvar* cvar = find_cvar(name); cvar != nullptr) {
         if (tokens.size() == 1) {
             print(cvar->name + " = " + cvar->value + "  // " + cvar->help);
@@ -598,15 +610,98 @@ void Console::register_default_commands() {
                          });
     }
     if (!has_command("toggle")) {
-        register_command("toggle", "Toggle a boolean cvar",
+        register_command("toggle",
+                         "Toggle a cvar: toggle <cvar> (0/1) or toggle <cvar> <v1> <v2> ... (cycle)",
                          [](Console& c, const std::vector<std::string>& args) {
                              if (args.size() < 2) {
-                                 c.print("usage: toggle <cvar>", ConsoleColor::warning);
+                                 c.print("usage: toggle <cvar> [values...]", ConsoleColor::warning);
                                  return;
                              }
-                             const std::string value = c.get_bool(args[1]) ? "0" : "1";
+                             std::string value;
+                             if (args.size() == 2) {
+                                 value = c.get_bool(args[1]) ? "0" : "1";
+                             } else {
+                                 const std::string current = c.get_cvar(args[1]);
+                                 value = args[2];
+                                 for (std::size_t i = 2; i < args.size(); ++i) {
+                                     if (args[i] == current) {
+                                         value = args[i + 1 < args.size() ? i + 1 : 2];
+                                         break;
+                                     }
+                                 }
+                             }
                              if (c.set_cvar(args[1], value)) {
                                  c.print(args[1] + " = " + value, ConsoleColor::success);
+                             }
+                         });
+    }
+    if (!has_command("incrementvar")) {
+        register_command(
+            "incrementvar", "incrementvar <cvar> <min> <max> <step>: step a cvar, wrapping",
+            [](Console& c, const std::vector<std::string>& args) {
+                if (args.size() < 5) {
+                    c.print("usage: incrementvar <cvar> <min> <max> <step>",
+                            ConsoleColor::warning);
+                    return;
+                }
+                const float low = std::strtof(args[2].c_str(), nullptr);
+                const float high = std::strtof(args[3].c_str(), nullptr);
+                const float step = std::strtof(args[4].c_str(), nullptr);
+                float value = c.get_float(args[1]) + step;
+                if (value > high + 1e-4f) {
+                    value = low;
+                } else if (value < low - 1e-4f) {
+                    value = high;
+                }
+                char buffer[32];
+                std::snprintf(buffer, sizeof(buffer), "%g", static_cast<double>(value));
+                if (c.set_cvar(args[1], buffer)) {
+                    c.print(args[1] + " = " + buffer, ConsoleColor::success);
+                }
+            });
+    }
+    if (!has_command("alias")) {
+        register_command("alias", "alias <name> \"<commands>\": define a command alias",
+                         [](Console& c, const std::vector<std::string>& args) {
+                             if (args.size() == 1) {
+                                 for (const auto& [name, body] : c.aliases_) {
+                                     c.print(name + " : " + body);
+                                 }
+                                 return;
+                             }
+                             const std::string name = Console::lower(args[1]);
+                             if (args.size() == 2) {
+                                 const auto it = c.aliases_.find(name);
+                                 c.print(it != c.aliases_.end() ? name + " : " + it->second
+                                                                : "No alias " + name);
+                                 return;
+                             }
+                             std::string body;
+                             for (std::size_t i = 2; i < args.size(); ++i) {
+                                 if (!body.empty()) {
+                                     body.push_back(' ');
+                                 }
+                                 body += args[i];
+                             }
+                             c.aliases_[name] = body;
+                         });
+    }
+    if (!has_command("unalias")) {
+        register_command("unalias", "Remove an alias",
+                         [](Console& c, const std::vector<std::string>& args) {
+                             if (args.size() > 1) {
+                                 c.aliases_.erase(Console::lower(args[1]));
+                             }
+                         });
+    }
+    if (!has_command("differences")) {
+        register_command("differences", "List cvars that differ from their defaults",
+                         [](Console& c, const std::vector<std::string>&) {
+                             for (const auto& [name, cvar] : c.cvars_) {
+                                 if (cvar.value != cvar.default_value) {
+                                     c.print(name + " = " + cvar.value + "  (default " +
+                                             cvar.default_value + ")");
+                                 }
                              }
                          });
     }

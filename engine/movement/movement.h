@@ -13,6 +13,9 @@ struct MovementInput {
     bool jump = false;
     bool crouch = false;
     bool walk = false;
+    // Held weapon's max speed (WeaponDef::move_speed); 0 = rules max_speed. Not networked: the
+    // server fills it from its own loadout.
+    float max_speed = 0.0f;
 };
 
 enum class MovementProfile {

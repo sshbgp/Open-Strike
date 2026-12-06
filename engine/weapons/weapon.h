@@ -4,6 +4,7 @@
 #include "engine/weapons/weapon_def.h"
 
 #include <cstdint>
+#include <vector>
 
 namespace ose {
 
@@ -31,6 +32,7 @@ struct FireContext {
     float horizontal_speed = 0.0f;
     bool grounded = true;
     bool crouched = false;
+    bool scoped = false; // only matters for weapons with a zoom FOV; unscoped shots get a penalty
     uint64_t rng_seed = 0;
 };
 
@@ -63,6 +65,9 @@ class Weapon {
 
     // Attempts a shot. Returns false when on cooldown, reloading or empty.
     // A successful shot fills `event`; hit resolution is a separate step.
+    // One direction per pellet (a single entry for non-shotguns), derived from the shot seed.
+    [[nodiscard]] std::vector<Vec3> pellet_directions(const ShotEvent& event) const;
+
     [[nodiscard]] bool try_fire(WeaponState& state, double now_seconds, const FireContext& context,
                                 ShotEvent& event);
 

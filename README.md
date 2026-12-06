@@ -1,86 +1,80 @@
 # Open-Strike
 
-Open-source competitive tactical FPS built on an original C++26 engine with Direct3D 11
-(Windows) and Vulkan (Linux) renderers. No Valve code, maps, models, textures, sounds
-or other assets are used.
+Open-Strike is an open-source competitive tactical FPS built on **Briscard**, its own C++26 engine
+(edited with **Wrench**, the Briscard editor).
+It targets the feel of modern tactical shooters (CS:GO / CS2 era) with original code,
+maps, models and formats. No Valve code, assets or file formats are used.
+
+| | |
+|---|---|
+| **Language** | C++26 (GCC 16 / Clang), CMake 3.30+, Ninja |
+| **Renderers** | Direct3D 11 |
+| **Platforms** | Windows 10/11 (64-bit) |
+| **Licence** | Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE) |
 
 ## Features
 
-- 128 Hz deterministic movement and collision with client-side prediction and server
-  reconciliation.
-- Authoritative UDP dedicated server with lag compensation and interpolation.
-- Weapons, recoil/spread, hitscan, armour, penetration and MR12 competitive rules.
-- Original HUD, scoreboard, kill feed, buy menu and console.
-- Open-Strike Wrench: map and weapon editor with a deterministic map compiler.
-- Original content pipeline: `.wmap` maps compiled to the OSBSP1 `.bsp` package,
-  TrenchBroom import, and glTF models.
+**Gameplay**
+- 128 Hz deterministic movement and collision (boxes and arbitrary convex brushes).
+- Weapons with recoil patterns, spread, armour, penetration and hit groups.
+- MR12 competitive rules: bomb plant/defuse, economy, buy menu, halftime.
 
-## Build
+**Networking**
+- Authoritative UDP dedicated server with client prediction and reconciliation.
+- Snapshot interpolation and server-side lag compensation.
 
-Current supported build path is Windows 11 with MSYS2 UCRT64 GCC (C++26), CMake and
-Ninja. Linux presets are also provided.
+**Presentation**
+- Original HUD, scoreboard, kill feed, buy menu, settings and developer console.
+- First-person arms/viewmodels, GPU-skinned characters, shadows and sky.
+
+**Tools**
+- **Wrench** — the map and weapon editor: 2D/3D/first-person views, convex brush
+  editing (vertex and clip tools), per-face textures, entities, layers, prefabs and
+  one-click playtest. See [docs/wrench.md](docs/wrench.md).
+- Map compiler to the original OSBSP1 `.bsp` package, TrenchBroom import,
+  asset validator, movement/shooting labs and a network simulator.
+
+## Quick start (Windows)
 
 ```powershell
+# 1. One-time toolchain install (per-user, no admin): MSYS2 GCC, CMake, Ninja
 powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
+
+# 2. Configure, build and run the tests
 powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1
-```
 
-Release build:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1 -Preset windows-gcc-release
-```
-
-See `BUILDING.txt` for manual builds, tool requirements and troubleshooting.
-
-## Run
-
-```powershell
+# 3. Play, host, or edit
 .\build\windows-gcc-debug\game\client\openstrike.exe
 .\build\windows-gcc-debug\server\dedicated\openstrike_server.exe --port 27015
 .\scripts\run_wrench.cmd
 ```
 
-Windows defaults to the Direct3D 11 renderer (feature level 11.0+); Linux uses Vulkan.
-To force Vulkan on Windows:
-
-```powershell
-cmake --preset windows-gcc-debug -DOS_RENDERER_BACKEND=vulkan
-```
-
-## Content
-
-Compile a map to the original OSBSP1 `.bsp` package:
-
-```powershell
-.\build\windows-gcc-debug\tools\bsp_compiler\openstrike_bsp_compiler.exe `
-  assets\maps\de_foundry.wmap assets\maps\de_foundry.bsp
-```
-
-Validate assets:
-
-```powershell
-.\build\windows-gcc-debug\tools\asset_validator\openstrike_asset_validator.exe assets
-```
-
-OSBSP1 is independent of Valve/Source BSP and is not a Valve format.
+Full instructions and troubleshooting: [docs/building.md](docs/building.md).
 
 ## Documentation
 
-- `BUILDING.txt` — build, test and run instructions.
-- `ARCHITECTURE.md` — engine layers and data flow.
-- `docs/WRENCH.txt` — editor guide, formats and shortcuts.
-- `docs/CONSOLE.txt` — console commands and configuration.
-- `docs/BSP_FORMAT.md` — OSBSP1 map package format.
-- `THIRD_PARTY_ASSETS.md` and `NOTICE` — third-party asset provenance.
-- `CONTRIBUTING.txt` — contribution guidelines.
-- `SECURITY.txt` — security policy.
+| Document | Contents |
+|---|---|
+| [docs/building.md](docs/building.md) | Toolchain, build presets, tests, running every executable |
+| [docs/architecture.md](docs/architecture.md) | Modules, data flow, invariants, repository layout |
+| [docs/wrench.md](docs/wrench.md) | Editor guide: tools, shortcuts, brushes, faces, playtest |
+| [docs/map-format.md](docs/map-format.md) | `.wmap` source format, OSBSP1 `.bsp` package, map conventions |
+| [docs/content-pipeline.md](docs/content-pipeline.md) | Materials, models, prefabs, Blender scripts, audio |
+| [docs/3d-production-architecture.md](docs/3d-production-architecture.md) | Blender → Wrench → game for 3D art, animated viewmodels, design policy |
+| [docs/asset-completeness-report.md](docs/asset-completeness-report.md) | Per-asset status (what is really finished) |
+| [docs/asset-pipeline.md](docs/asset-pipeline.md) | Blender → Wrench → game workflow, Blender add-on, conventions, status, roadmap |
+| [docs/console.md](docs/console.md) | Developer console, config files, key bindings |
+| [docs/console-reference.md](docs/console-reference.md) | Every command and cvar (generated) |
+| [docs/tools.md](docs/tools.md) | Movement lab, shooting lab, network simulator, net client |
+| [docs/core-game-roadmap.md](docs/core-game-roadmap.md) | **Central roadmap**: gameplay/graphics audit, milestones, priorities |
+| [docs/online.md](docs/online.md) | Online play and matchmaking plan for a self-hosted VPS |
+| [docs/steam-integration.md](docs/steam-integration.md) | Steamworks readiness audit, architecture and roadmap |
+| [CONTRIBUTING.md](.github/CONTRIBUTING.md) | How to contribute, code style, checks |
+| [SECURITY.md](.github/SECURITY.md) | Reporting vulnerabilities |
+| [third-party-assets.md](docs/third-party-assets.md) | Provenance and licence of every bundled asset |
 
 ## Contributing
 
-Contributions are welcome. Please read `CONTRIBUTING.txt` first. Keep all content
-original or properly licensed; do not submit Valve or other proprietary assets.
-
-## License
-
-Apache-2.0. See `LICENSE` and `NOTICE`.
+Contributions are welcome. Read [CONTRIBUTING.md](.github/CONTRIBUTING.md) first. All content
+must be original or permissively licensed — never submit Valve or other proprietary
+assets.

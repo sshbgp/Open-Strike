@@ -1,6 +1,9 @@
 #include "game/maps/skinned_gltf.h"
+#include "game/maps/viewmodel_animator.h"
 
 #include <gtest/gtest.h>
+
+#include <utility>
 
 namespace {
 
@@ -40,3 +43,47 @@ TEST(SkinnedBlend, CrossfadesTranslation) {
 }
 
 } // namespace
+
+namespace {
+ose::maps::SkinnedModel viewmodel_with_clips() {
+    ose::maps::SkinnedModel model;
+    for (const auto& [name, duration] : {std::pair{"idle", 2.0f}, {"draw", 0.5f}, {"fire", 0.1f}, {"reload", 2.0f}}) {
+        ose::maps::AnimationClip clip;
+        clip.name = name;
+        clip.duration = duration;
+        model.clips.push_back(clip);
+    }
+    return model;
+}
+} // namespace
+
+TEST(ViewmodelAnimator, PlaysOneShotsThenReturnsToIdle) {
+    using ose::maps::ViewmodelAction;
+    const auto model = viewmodel_with_clips();
+    const auto clips = ose::maps::find_viewmodel_clips(model);
+    EXPECT_EQ(clips[ViewmodelAction::fire], 2);
+    EXPECT_EQ(clips[ViewmodelAction::inspect], -1);
+
+    ose::maps::ViewmodelAnimator animator{0.05f};
+    animator.update(0.0f, clips, model);
+    EXPECT_EQ(animator.action(), ViewmodelAction::idle);
+
+    animator.play(ViewmodelAction::fire, clips, model);
+    EXPECT_EQ(animator.clip(), 2);
+    EXPECT_FLOAT_EQ(animator.blend(), 0.0f); // crossfades from idle
+    animator.update(0.06f, clips, model);
+    EXPECT_FLOAT_EQ(animator.blend(), 1.0f);
+    animator.update(0.06f, clips, model);
+    EXPECT_EQ(animator.action(), ViewmodelAction::idle);
+
+    // Missing clips are ignored; reload_empty falls back to reload.
+    animator.play(ViewmodelAction::inspect, clips, model);
+    EXPECT_EQ(animator.action(), ViewmodelAction::idle);
+    animator.play(ViewmodelAction::reload_empty, clips, model, 4.0f);
+    EXPECT_EQ(animator.clip(), 3);
+    // Stretched to the 4 s gameplay reload: still reloading after 3 s, idle after 4 s.
+    animator.update(3.0f, clips, model);
+    EXPECT_EQ(animator.action(), ViewmodelAction::reload_empty);
+    animator.update(1.01f, clips, model);
+    EXPECT_EQ(animator.action(), ViewmodelAction::idle);
+}

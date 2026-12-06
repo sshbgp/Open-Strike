@@ -19,9 +19,11 @@ add_library(os_mapdoc STATIC
     maps/gltf_loader.cpp
     maps/trenchbroom_import.cpp
     maps/skinned_gltf.cpp
+    maps/ragdoll.cpp
     maps/player_model.cpp
     maps/asset_validation.cpp
     maps/animation_state_machine.cpp
+    maps/viewmodel_animator.cpp
     maps/bsp.cpp
 )
 
@@ -46,13 +48,24 @@ target_link_libraries(os_game_rules PUBLIC os_core)
 os_set_warnings(os_game_rules)
 add_library(OpenStrike::GameRules ALIAS os_game_rules)
 
+add_library(os_game_bots STATIC
+    bots/bots.cpp
+)
+
+target_include_directories(os_game_bots PUBLIC ${PROJECT_SOURCE_DIR})
+target_compile_features(os_game_bots PUBLIC cxx_std_26)
+target_link_libraries(os_game_bots PUBLIC os_core os_sim os_weapons)
+os_set_warnings(os_game_bots)
+
 add_library(os_game_ui STATIC
     ui/hud.cpp
+    ui/front_end.cpp
+    ui/training.cpp
 )
 
 target_include_directories(os_game_ui PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_features(os_game_ui PUBLIC cxx_std_26)
-target_link_libraries(os_game_ui PUBLIC os_core os_imgui)
+target_link_libraries(os_game_ui PUBLIC os_core os_imgui os_weapons)
 os_set_warnings(os_game_ui)
 add_library(OpenStrike::GameUi ALIAS os_game_ui)
 

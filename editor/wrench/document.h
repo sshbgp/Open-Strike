@@ -1,5 +1,9 @@
 #pragma once
 
+#include "engine/weapons/weapon_file.h"
+
+#include "engine/collision/collision.h"
+#include "game/maps/wmap_loader.h"
 #include "engine/core/math.h"
 #include "engine/weapons/weapon_def.h"
 
@@ -17,6 +21,7 @@ enum class ObjectKind {
     buyzone,
     light,
     prop_static,
+    bot_spawn,
 };
 
 [[nodiscard]] const char* object_kind_name(ObjectKind kind);
@@ -50,6 +55,7 @@ struct MapObject {
     float h = 0.0f;
     float slope_height = 0.0f;
     std::vector<Plane> planes;
+    std::vector<maps::FaceTexture> faces; // parallel to planes (convex brushes only)
     float angle = 0.0f;
     std::string material = "dev_grey";
     std::string property;
@@ -74,12 +80,19 @@ void ensure_document_ids(WrenchMap& map);
 
 // Axis-aligned blockout CSG. These are intentionally conservative operations for
 // the current AABB brush model; they always produce valid positive-size volumes.
+// Convex brushes keep `planes` in the unit cube of their x/y/z/w/d/h box (see brush_geometry.h).
+[[nodiscard]] Aabb object_box(const MapObject& object);
+[[nodiscard]] std::vector<Plane> world_planes(const MapObject& object);
+// Replaces the brush shape with world-space `planes`; refits the box. False if no volume.
+bool set_world_planes(MapObject& object, const std::vector<Plane>& planes);
+// "faces" array as written to .wmap files.
+[[nodiscard]] nlohmann::json faces_json(const std::vector<maps::FaceTexture>& faces);
+
 [[nodiscard]] std::vector<MapObject> hollow_brush(const MapObject& brush, float thickness);
 [[nodiscard]] std::vector<MapObject> subtract_brush(const MapObject& target,
                                                     const MapObject& cutter);
 
-[[nodiscard]] bool save_weapon(const std::string& path, const WeaponDef& weapon,
-                               std::string& error);
-[[nodiscard]] bool load_weapon(const std::string& path, WeaponDef& weapon, std::string& error);
+using ose::load_weapon; // now in engine/weapons/weapon_file.h
+using ose::save_weapon;
 
 } // namespace ose::editor

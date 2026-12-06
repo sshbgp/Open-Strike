@@ -2,6 +2,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "game/maps/wmap_loader.h"
+
 #include <algorithm>
 #include <filesystem>
 #include <format>
@@ -87,6 +89,7 @@ CompileResult compile_document(const WrenchMap& source) {
     std::size_t bombsite_a = 0;
     std::size_t bombsite_b = 0;
     std::size_t buyzones = 0;
+    std::size_t bot_spawns = 0;
     for (const MapObject& object : map.objects) {
         switch (object.kind) {
         case ObjectKind::brush:
@@ -118,6 +121,10 @@ CompileResult compile_document(const WrenchMap& source) {
         case ObjectKind::light:
             ++result.stats.lights;
             break;
+        case ObjectKind::bot_spawn:
+            ++bot_spawns;
+            ++result.stats.spawns;
+            break;
         case ObjectKind::prop_static:
             ++result.stats.props;
             if (object.model.empty()) {
@@ -132,15 +139,18 @@ CompileResult compile_document(const WrenchMap& source) {
     if (counter_spawns == 0) {
         issue("Map has no counter-terrorist spawn.");
     }
-    if (bombsite_a == 0 || bombsite_b == 0) {
+    // Practice/aim maps don't need bombsites or buy zones; competitive maps do.
+    const bool defuse = !maps::is_practice_map(map.name, bot_spawns > 0);
+    if (defuse && (bombsite_a == 0 || bombsite_b == 0)) {
         issue("Map must define bombsite A and bombsite B.");
     }
-    if (buyzones == 0) {
+    if (defuse && buyzones == 0) {
         issue("Map has no buy zone.");
     }
     for (const MapObject& object : map.objects) {
         if (object.kind != ObjectKind::terrorist_spawn &&
-            object.kind != ObjectKind::counter_terrorist_spawn) {
+            object.kind != ObjectKind::counter_terrorist_spawn &&
+            object.kind != ObjectKind::bot_spawn) {
             continue;
         }
         for (const MapObject& brush : map.objects) {
@@ -187,7 +197,7 @@ CompileResult compile_document(const WrenchMap& source) {
                                    {"planes",
                                     [&] {
                                         json values = json::array();
-                                        for (const Plane& plane : object.planes) {
+                                        for (const Plane& plane : world_planes(object)) {
                                             values.push_back({{"nx", plane.normal.x},
                                                               {"ny", plane.normal.y},
                                                               {"nz", plane.normal.z},
@@ -195,6 +205,7 @@ CompileResult compile_document(const WrenchMap& source) {
                                         }
                                         return values;
                                     }()},
+                                   {"faces", faces_json(object.faces)},
                                    {"angle", object.angle},
                                    {"material", object.material},
                                    {"property", object.property},

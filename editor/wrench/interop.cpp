@@ -36,7 +36,54 @@ namespace {
 }
 #endif
 
+#ifdef _WIN32
+// Wrench's bundled Blender, else the newest installed under Program Files, else PATH.
+[[nodiscard]] std::wstring find_blender() {
+    std::error_code ec;
+    if (const char* profile = std::getenv("USERPROFILE"); profile != nullptr) {
+        const std::filesystem::path bundled =
+            std::filesystem::path(profile) / "tools" / "blender-5.3.0" / "blender.exe";
+        if (std::filesystem::exists(bundled, ec)) {
+            return bundled.wstring();
+        }
+    }
+    std::filesystem::path best;
+    for (const char* root : {"ProgramFiles", "ProgramW6432"}) {
+        const char* base = std::getenv(root);
+        if (base == nullptr) {
+            continue;
+        }
+        const std::filesystem::path foundation = std::filesystem::path(base) / "Blender Foundation";
+        for (const auto& entry : std::filesystem::directory_iterator(foundation, ec)) {
+            const auto exe = entry.path() / "blender.exe";
+            if (std::filesystem::exists(exe, ec) && (best.empty() || entry.path().filename() > best.parent_path().filename())) {
+                best = exe;
+            }
+        }
+    }
+    return best.empty() ? L"blender.exe" : best.wstring();
+}
+#endif
+
 } // namespace
+
+std::string blender_source_for(const std::string& asset_path, const std::string& sources) {
+    std::string stem = std::filesystem::path(asset_path).stem().string();
+    if (std::filesystem::path(asset_path).extension() == ".blend") {
+        return asset_path;
+    }
+    if (stem.ends_with("_dropped")) {
+        stem.resize(stem.size() - 8);
+    }
+    std::error_code ec;
+    for (auto it = std::filesystem::recursive_directory_iterator(sources, ec);
+         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        if (it->path().extension() == ".blend" && it->path().stem() == stem) {
+            return it->path().generic_string();
+        }
+    }
+    return {};
+}
 
 bool open_external(const std::string& path, ExternalTool tool, std::string& error) {
 #ifdef _WIN32
@@ -46,18 +93,19 @@ bool open_external(const std::string& path, ExternalTool tool, std::string& erro
         return false;
     }
     if (tool == ExternalTool::blender) {
-        std::wstring blender;
-        if (const char* profile = std::getenv("USERPROFILE"); profile != nullptr) {
-            const std::filesystem::path bundled =
-                std::filesystem::path(profile) / "tools" / "blender-5.3.0" / "blender.exe";
-            std::error_code ec;
-            if (std::filesystem::exists(bundled, ec)) {
-                blender = bundled.wstring();
-            }
+        // Open the editable .blend when there is one; otherwise import the exported file.
+        const std::string source = blender_source_for(path);
+        std::wstring arguments;
+        if (!source.empty()) {
+            arguments = L"\"" + widen(std::filesystem::absolute(source).string()) + L"\"";
+        } else {
+            std::string absolute = std::filesystem::absolute(path).generic_string();
+            arguments = L"--python-expr \"import bpy; bpy.ops.wm.read_homefile(use_empty=True); "
+                        L"bpy.ops.import_scene.gltf(filepath=r'" + widen(absolute) + L"')\"";
         }
+        const std::wstring blender = find_blender();
         const HINSTANCE result =
-            ShellExecuteW(nullptr, L"open", blender.empty() ? L"blender.exe" : blender.c_str(),
-                          target.c_str(), nullptr, SW_SHOWNORMAL);
+            ShellExecuteW(nullptr, L"open", blender.c_str(), arguments.c_str(), nullptr, SW_SHOWNORMAL);
         if (reinterpret_cast<std::intptr_t>(result) <= 32) {
             error = "could not launch Blender";
             return false;

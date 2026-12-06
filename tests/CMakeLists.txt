@@ -15,7 +15,10 @@ add_executable(os_tests
     movement/movement_advanced_tests.cpp
     input/input_tests.cpp
     shooting/weapon_tests.cpp
+    shooting/weapon_catalog_tests.cpp
     shooting/combat_tests.cpp
+    shooting/grenade_tests.cpp
+    shooting/dropped_weapon_tests.cpp
     networking/clock_sync_tests.cpp
     networking/protocol_tests.cpp
     networking/networking_tests.cpp
@@ -26,13 +29,16 @@ add_executable(os_tests
     game/match_tests.cpp
     ui/hud_layout_tests.cpp
     editor/wrench_document_tests.cpp
+    editor/brush_geometry_tests.cpp
     maps/skinned_blend_tests.cpp
     maps/wmap_loader_tests.cpp
     maps/map_pipeline_tests.cpp
     console/console_tests.cpp
+    bots/bot_tests.cpp
+    audio/audio_tests.cpp
 )
 
-target_link_libraries(os_tests PRIVATE os_wrench_core os_mapdoc os_game_rules os_server os_net os_weapons os_sim os_input GTest::gtest_main)
+target_link_libraries(os_tests PRIVATE os_audio os_game_bots os_wrench_core os_mapdoc os_game_rules os_server os_net os_weapons os_sim os_input GTest::gtest_main)
 target_compile_definitions(os_tests PRIVATE OS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 target_compile_features(os_tests PRIVATE cxx_std_26)
 os_set_warnings(os_tests)

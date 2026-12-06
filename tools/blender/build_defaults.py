@@ -1,0 +1,1402 @@
+# Builds Open-Strike's default "starter content" (like an engine's default mannequin):
+#   assets/models/characters/default.glb   grey mannequin: skeleton, body and all clips
+#   assets/models/weapons/{knife,pistol,rifle}.glb       world / third-person weapon models
+#   assets/models/viewmodels/{knife,pistol,rifle}.glb    first-person arms + weapon
+#
+# Run headless (no Blender window needed), from the repository root on Windows:
+#   blender.exe -b --python tools\blender\build_defaults.py
+#
+# Everything here is original and built from code: the mannequin (skeleton, segmented body and
+# every animation clip), the weapons and the first-person arms. No third-party models or clips.
+#
+# Axis conventions (see docs/content-pipeline.md):
+#   world weapon : metres, barrel along -X, up +Z, origin at the grip
+#   viewmodel    : metres, eye at the origin, looking +Y, up +Z, screen-right = +X
+#   character    : metres, faces +X after export, feet at the origin
+import bpy, bmesh, math, os, sys
+from mathutils import Vector
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+OUT = os.path.join(ROOT, "assets", "models")
+
+# Mannequin palette (linear RGB): light grey shell, dark joints, like engine mannequins.
+MANNEQUIN = {"body": (0.42, 0.43, 0.45), "joints": (0.05, 0.05, 0.055), "head": (0.30, 0.31, 0.33),
+             "gear": (0.15, 0.16, 0.13)}
+
+def reset():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def material(name, color, roughness=0.6, metallic=0.0):
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True
+    bsdf = m.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+    bsdf.inputs["Roughness"].default_value = roughness
+    bsdf.inputs["Metallic"].default_value = metallic
+    m.diffuse_color = (*color, 1.0)
+    return m
+
+
+def select_only(objs, active=None):
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = active or objs[0]
+
+
+def export(path, objs, animations=False):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    select_only(objs)
+    kwargs = dict(filepath=path, export_format='GLB', use_selection=True, export_yup=True,
+                  export_apply=not animations)
+    if animations:
+        kwargs.update(export_animation_mode='NLA_TRACKS', export_skins=True)
+    else:
+        kwargs.update(export_animations=False)
+    bpy.ops.export_scene.gltf(**kwargs)
+    print("wrote", os.path.relpath(path, ROOT))
+
+
+# --- Mannequin -------------------------------------------------------------------------------
+
+CHAR_FPS = 30
+# Grip points in character space (metres, facing +X, left +Y): right hand on the grip, left hand on
+# the handguard. Hands are IK targets parented to the chest, so they follow torso motion.
+GRIP_R = (0.18, -0.11, 1.44)
+GRIP_L = (0.50, -0.06, 1.46)
+
+
+def mannequin_skeleton(eb):
+    """Original skeleton (UE-style bone names, which the engine's mask and aim code use)."""
+    def bone(name, parent, head, tail, deform=True, roll_up=None):
+        b = eb.new(name)
+        b.head, b.tail = Vector(head), Vector(tail)
+        b.parent = eb[parent] if parent else None
+        b.use_deform = deform
+        if roll_up is not None:
+            b.align_roll(Vector(roll_up))
+        return b
+    bone("root", None, (0, 0, 0), (0, 0, 0.1))
+    bone("pelvis", "root", (0, 0, 0.97), (0, 0, 1.07))
+    bone("spine_01", "pelvis", (0, 0, 1.07), (0, 0, 1.19))
+    bone("spine_02", "spine_01", (0, 0, 1.19), (0, 0, 1.32))
+    bone("spine_03", "spine_02", (0, 0, 1.32), (0, 0, 1.48))
+    bone("neck_01", "spine_03", (0, 0, 1.50), (0, 0, 1.58))
+    bone("head", "neck_01", (0, 0, 1.58), (0, 0, 1.80))
+    for side, s in (("l", 1.0), ("r", -1.0)):
+        bone("clavicle_" + side, "spine_03", (0, 0.03 * s, 1.45), (0, 0.18 * s, 1.45))
+        bone("upperarm_" + side, "clavicle_" + side, (0, 0.19 * s, 1.45), (-0.03, 0.20 * s, 1.16))
+        bone("lowerarm_" + side, "upperarm_" + side, (-0.03, 0.20 * s, 1.16), (0, 0.20 * s, 0.88))
+        # Hands point back (-X) with Z up: then the weapon socket's frame is a +90 degree yaw.
+        bone("hand_" + side, "lowerarm_" + side, (0, 0.20 * s, 0.88), (-0.08, 0.20 * s, 0.88), roll_up=(0, 0, 1))
+        bone("thigh_" + side, "pelvis", (0, 0.10 * s, 0.95), (0.03, 0.10 * s, 0.52))
+        bone("calf_" + side, "thigh_" + side, (0.03, 0.10 * s, 0.52), (0, 0.10 * s, 0.09))
+        bone("foot_" + side, "calf_" + side, (0, 0.10 * s, 0.09), (0.15, 0.10 * s, 0.03), roll_up=(0, 0, 1))
+    eb["upperarm_l"].use_connect = eb["upperarm_r"].use_connect = False
+    for side in ("l", "r"):
+        eb["lowerarm_" + side].use_connect = True
+        eb["calf_" + side].use_connect = True
+    # Fingers, built curled into a grip (the hand hangs down from the wrist in the rest pose; the
+    # grip axis is vertical just in front of the palm). Four fingers + thumb, two segments each.
+    for side, s in (("l", 1.0), ("r", -1.0)):
+        wrist = Vector(eb["hand_" + side].head)
+        outer = Vector((0, 0.028 * s, 0))
+        for i, finger in enumerate(("index", "middle", "ring", "pinky")):
+            z = -0.045 - 0.017 * i
+            base = wrist + Vector((0.022, 0, z)) + outer
+            knuckle = wrist + Vector((0.058, 0.010 * s, z - 0.004))
+            tip = wrist + Vector((0.052, -0.022 * s, z - 0.008))
+            bone(finger + "_01_" + side, "hand_" + side, base, knuckle)
+            b2 = bone(finger + "_02_" + side, finger + "_01_" + side, knuckle, tip)
+        bone("thumb_01_" + side, "hand_" + side, wrist + Vector((0.012, -0.026 * s, -0.030)),
+             wrist + Vector((0.040, -0.034 * s, -0.045)))
+        bone("thumb_02_" + side, "thumb_01_" + side, wrist + Vector((0.040, -0.034 * s, -0.045)),
+             wrist + Vector((0.062, -0.022 * s, -0.050)))
+    sock = bone("weapon_socket", "hand_r", eb["hand_r"].head, eb["hand_r"].head + Vector((-0.05, 0, 0)),
+                roll_up=(0, 0, 1))
+    # Controls (not skinned): hand and foot IK targets, elbow and knee poles.
+    bone("ik_hand_r", "spine_01", GRIP_R, Vector(GRIP_R) + Vector((-0.08, 0, 0)), False, (0, 0, 1))
+    bone("ik_hand_l", "spine_01", GRIP_L, Vector(GRIP_L) + Vector((-0.08, 0, 0)), False, (0, 0, 1))
+    bone("pole_arm_r", "spine_01", (-0.10, -0.55, 0.95), (-0.10, -0.55, 1.0), False)
+    bone("pole_arm_l", "spine_01", (0.30, 0.15, 0.70), (0.30, 0.15, 0.75), False)
+    for side, s in (("l", 1.0), ("r", -1.0)):
+        bone("ik_foot_" + side, "root", (0, 0.10 * s, 0.09), (0.15, 0.10 * s, 0.03), False, (0, 0, 1))
+        bone("pole_leg_" + side, "root", (0.7, 0.10 * s, 0.55), (0.7, 0.10 * s, 0.6), False)
+    return sock
+
+
+def blob(name, center, radii, mat):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, location=center)
+    o = bpy.context.active_object
+    o.name = name
+    o.scale = radii
+    o.data.materials.append(mat)
+    return o
+
+
+def mannequin_body(arm, mats):
+    """Segmented mannequin shell: each part rigidly skinned to one bone (joints hide the seams)."""
+    bones = arm.data.bones
+    head_of = lambda b: bones[b].head_local
+    tail_of = lambda b: bones[b].tail_local
+    body, joint, skull = mats["body"], mats["joints"], mats["head"]
+    parts = [  # (bone, object)
+        ("pelvis", blob("pelvis", (0, 0, 0.98), (0.15, 0.18, 0.12), body)),
+        ("spine_01", blob("abdomen", (0, 0, 1.13), (0.13, 0.16, 0.09), joint)),
+        ("spine_02", blob("ribs", (0, 0, 1.25), (0.14, 0.18, 0.10), body)),
+        ("spine_03", blob("chest", (0.01, 0, 1.39), (0.15, 0.22, 0.12), body)),
+        ("neck_01", arm_segment("neck", (0, 0, 1.47), (0, 0, 1.62), 0.05, joint)),
+        ("head", blob("skull", (0.0, 0, 1.70), (0.11, 0.095, 0.125), skull)),
+        ("head", blob("visor", (0.075, 0, 1.715), (0.045, 0.08, 0.03), joint)),
+        # Kit: helmet, plate carrier, belt.
+        ("head", blob("helmet", (-0.008, 0, 1.745), (0.128, 0.112, 0.098), mats["gear"])),
+        ("spine_03", blob("plate_carrier", (0.025, 0, 1.33), (0.158, 0.205, 0.165), mats["gear"])),
+        ("spine_03", blob("pouches", (0.135, 0, 1.24), (0.05, 0.15, 0.05), mats["gear"])),
+        ("pelvis", blob("belt", (0, 0, 1.05), (0.158, 0.188, 0.04), mats["gear"])),
+    ]
+    for side in ("l", "r"):
+        parts += [
+            ("upperarm_" + side, blob("shoulder_" + side, head_of("upperarm_" + side), (0.065,) * 3, joint)),
+            ("upperarm_" + side, arm_segment("upperarm_" + side, head_of("upperarm_" + side),
+                                             tail_of("upperarm_" + side), 0.05, body)),
+            ("lowerarm_" + side, blob("elbow_" + side, head_of("lowerarm_" + side), (0.047,) * 3, joint)),
+            ("lowerarm_" + side, arm_segment("forearm_" + side, head_of("lowerarm_" + side),
+                                             tail_of("lowerarm_" + side), 0.042, body)),
+            ("hand_" + side, blob("glove_" + side, head_of("hand_" + side) + Vector((0.012, 0, -0.045)),
+                                  (0.022, 0.04, 0.05), mats["gear"])),
+            ("lowerarm_" + side, blob("cuff_" + side, head_of("hand_" + side) + Vector((0, 0, 0.03)),
+                                      (0.045, 0.045, 0.03), mats["gear"])),
+            ("thigh_" + side, blob("hip_" + side, head_of("thigh_" + side), (0.08,) * 3, joint)),
+            ("thigh_" + side, arm_segment("thigh_" + side, head_of("thigh_" + side), tail_of("thigh_" + side),
+                                          0.075, body)),
+            ("calf_" + side, blob("knee_" + side, head_of("calf_" + side), (0.062,) * 3, joint)),
+            ("calf_" + side, arm_segment("calf_" + side, head_of("calf_" + side), tail_of("calf_" + side),
+                                         0.055, body)),
+            ("foot_" + side, blob("boot_" + side, head_of("foot_" + side) + Vector((0.05, 0, -0.045)),
+                                  (0.13, 0.055, 0.05), mats["gear"])),
+            ("calf_" + side, blob("boot_cuff_" + side, tail_of("calf_" + side) + Vector((0, 0, 0.06)),
+                                  (0.065, 0.062, 0.07), mats["gear"])),
+            ("calf_" + side, blob("knee_pad_" + side, head_of("calf_" + side) + Vector((0.045, 0, -0.01)),
+                                  (0.04, 0.058, 0.07), mats["gear"])),
+        ]
+        for finger in ("index", "middle", "ring", "pinky", "thumb"):
+            for seg in ("01", "02"):
+                b = f"{finger}_{seg}_{side}"
+                parts.append((b, arm_segment(b, head_of(b), tail_of(b), 0.0095 if finger != "thumb" else 0.011,
+                                             mats["gear"])))
+    objs = []
+    for bone, o in parts:
+        select_only([o])
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        bpy.ops.object.shade_smooth()
+        skin_rigid(o, bone)
+        objs.append(o)
+    mesh = join(objs, "Mannequin")
+    mesh.parent = arm
+    mesh.modifiers.new("Armature", 'ARMATURE').object = arm
+    return mesh
+
+
+# --- Mannequin clips ---------------------------------------------------------------------------
+# Key format: (frame, bone, location offset, rotation degrees), both in character space (metres,
+# +X forward, +Y left, +Z up). Converted to each bone's local space when keyed.
+
+def gait(period, step, lift, bob, direction, crouch=0.0, lean=0.0, sway=0.0):
+    """Looping two-step cycle: each foot plants at +step/2 along `direction`, slides back to
+    -step/2 while planted (stance), then lifts and swings forward. Pelvis is lowest at contact.
+    Feet roll heel-to-toe (heel strike, flat, toe push-off). `lean` flexes the hips forward;
+    spine_01 takes it back so the weapon (hands hang off spine_01) stays level."""
+    d = Vector((direction[0], direction[1], 0.0))
+    # Foot pitch over the cycle (q: 0 = contact at the front, 0.5 = toe-off); - = toe up.
+    roll = [(0.0, -15), (0.1, 0), (0.35, 0), (0.5, 25), (0.6, 10), (0.9, -12), (1.0, -15)]
+
+    def foot_pitch(q):
+        for (q0, a0), (q1, a1) in zip(roll, roll[1:]):
+            if q <= q1:
+                return a0 + (a1 - a0) * (q - q0) / (q1 - q0)
+        return roll[-1][1]
+    keys = []
+    samples = 16
+    for k in range(samples + 1):
+        f = round(period * k / samples)
+        p = k / samples
+        for side, offset in (("l", 0.0), ("r", 0.5)):
+            q = (p + offset) % 1.0
+            if q < 0.5:
+                s, z = step / 2 - step * (q / 0.5), 0.0
+            else:
+                u = (q - 0.5) / 0.5
+                s, z = -step / 2 + step * u, lift * math.sin(math.pi * u)
+            # Backwards the roll reverses (toe lands first); sideways it fades out.
+            keys.append((f, "ik_foot_" + side, tuple(d * s + Vector((0, 0, z))), (0, foot_pitch(q) * d.x, 0)))
+        drop = -crouch - bob * (math.cos(4 * math.pi * p) + 1) / 2
+        keys.append((f, "pelvis", (0, 0, drop), (0, lean, sway * math.sin(2 * math.pi * p))))
+        keys.append((f, "spine_01", (0, 0, 0), (0, -lean, 0)))
+    return keys
+
+
+def mannequin_clips():
+    crouch = 0.32
+    clips = {}
+    breathe = lambda depth, extra=(): [(0, "spine_03", (0, 0, 0), (0, 0, 0)), (30, "spine_03", (0, 0, 0), (0, -1.5, 0)),
+                                       (60, "spine_03", (0, 0, 0), (0, 0, 0)),
+                                       (0, "pelvis", (0, 0, -depth), (0, 0, 0)), (60, "pelvis", (0, 0, -depth), (0, 0, 0))]
+    def stance(depth, lean, width=1.0):
+        keys = []
+        for f in (0, 60):
+            # Hips sit back a little so the shoulders end up over the front (left) foot.
+            keys += [(f, "ik_foot_l", (0.20 * width, 0.04, 0), (0, 0, 10)),
+                     (f, "ik_foot_r", (-0.16 * width, -0.08, 0), (0, 0, -35)),
+                     (f, "pelvis", (-0.06, 0, -depth), (0, lean, -25)),
+                     (f, "spine_01", (0, 0, 0), (0, -lean, 25))]
+        keys += [(0, "spine_03", (0, 0, 0), (0, 0, 0)), (30, "spine_03", (0, 0, 0), (0, -1.5, 0)),
+                 (60, "spine_03", (0, 0, 0), (0, 0, 0))]
+        return keys
+    clips["idle"] = stance(0.05, 8)
+    clips["crouch_idle"] = stance(crouch, 20, 1.3)
+    # Directions: forward +X, left +Y, back -X, right -Y. Side and back steps are shorter.
+    directions = {"": ((1, 0), 1.0), "_left": ((0, 1), 0.55), "_back": ((-1, 0), 0.8), "_right": ((0, -1), 0.55)}
+    for suffix, (d, scale) in directions.items():
+        side = suffix in ("_left", "_right")
+        clips["walk" + suffix] = gait(22, 0.75 * scale, 0.10, 0.025, d, lean=4, sway=0 if side else 4)
+        clips["run" + suffix] = gait(16, 1.10 * scale, 0.20, 0.05, d, lean=6 if side else 12, sway=0 if side else 7)
+        clips["crouch_walk" + suffix] = gait(24, 0.60 * scale, 0.07, 0.015, d, crouch=crouch, lean=18)
+    tuck = [(0, "ik_foot_l", (0.06, 0, 0.22), (0, 0, 0)), (0, "ik_foot_r", (-0.08, 0, 0.16), (0, 0, 0)),
+            (10, "ik_foot_l", (0.06, 0, 0.22), (0, 0, 0)), (10, "ik_foot_r", (-0.08, 0, 0.16), (0, 0, 0))]
+    clips["jump"] = tuck
+    clips["fall"] = [(0, "ik_foot_l", (0.10, 0, 0.12), (0, 0, 0)), (0, "ik_foot_r", (-0.10, 0, 0.08), (0, 0, 0)),
+                     (20, "ik_foot_l", (0.12, 0, 0.10), (0, 0, 0)), (20, "ik_foot_r", (-0.12, 0, 0.10), (0, 0, 0))]
+    clips["land"] = [(0, "pelvis", (0, 0, 0), (0, 0, 0)), (3, "pelvis", (0, 0, -0.14), (0, 0, 0)),
+                     (14, "pelvis", (0, 0, 0), (0, 0, 0)),
+                     (0, "spine_01", (0, 0, 0), (0, 0, 0)), (3, "spine_01", (0, 0, 0), (0, 10, 0)),
+                     (14, "spine_01", (0, 0, 0), (0, 0, 0))]
+    # Death: knees give, the body falls backwards and the arms drop away from the weapon.
+    clips["death"] = [(0, "pelvis", (0, 0, 0), (0, 0, 0)), (8, "pelvis", (-0.05, 0, -0.30), (0, -15, 0)),
+                      (20, "pelvis", (-0.35, 0, -0.80), (0, -80, 0)), (30, "pelvis", (-0.38, 0, -0.84), (0, -86, 0)),
+                      (0, "ik_hand_r", (0, 0, 0), (0, 0, 0)), (14, "ik_hand_r", (-0.15, -0.30, -0.35), (0, 0, 0)),
+                      (30, "ik_hand_r", (-0.15, -0.35, -0.40), (0, 0, 0)),
+                      (0, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (14, "ik_hand_l", (-0.40, 0.45, -0.35), (0, 0, 0)),
+                      (30, "ik_hand_l", (-0.42, 0.50, -0.40), (0, 0, 0)),
+                      (0, "ik_foot_l", (0, 0, 0), (0, 0, 0)), (20, "ik_foot_l", (0.25, 0.05, 0), (0, 0, 0)),
+                      (0, "ik_foot_r", (0, 0, 0), (0, 0, 0)), (20, "ik_foot_r", (0.10, -0.08, 0), (0, 0, 0))]
+    # Upper-body actions (played on the engine's upper-body layer over any movement).
+    clips["fire"] = [(0, "ik_hand_r", (0, 0, 0), (0, 0, 0)), (1, "ik_hand_r", (-0.035, 0, 0.012), (0, -4, 0)),
+                     (6, "ik_hand_r", (0, 0, 0), (0, 0, 0)),
+                     (0, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (1, "ik_hand_l", (-0.035, 0, 0.02), (0, 0, 0)),
+                     (6, "ik_hand_l", (0, 0, 0), (0, 0, 0)),
+                     (0, "spine_03", (0, 0, 0), (0, 0, 0)), (1, "spine_03", (0, 0, 0), (0, -2.5, 0)),
+                     (6, "spine_03", (0, 0, 0), (0, 0, 0))]
+    mag = (-0.22, -0.02, -0.12)       # left hand from the handguard to the magazine well
+    pouch = (-0.45, 0.10, -0.40)      # down to the belt for a fresh magazine
+    clips["reload"] = [(0, "ik_hand_r", (0, 0, 0), (0, 0, 0)), (8, "ik_hand_r", (-0.04, 0.03, -0.04), (25, 0, 0)),
+                       (46, "ik_hand_r", (-0.04, 0.03, -0.04), (25, 0, 0)), (56, "ik_hand_r", (0, 0, 0), (0, 0, 0)),
+                       (0, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (8, "ik_hand_l", mag, (0, 0, 0)),
+                       (16, "ik_hand_l", (mag[0], mag[1], mag[2] - 0.08), (0, 0, 0)), (26, "ik_hand_l", pouch, (0, 0, 0)),
+                       (36, "ik_hand_l", (mag[0], mag[1], mag[2] - 0.06), (0, 0, 0)), (42, "ik_hand_l", mag, (0, 0, 0)),
+                       (52, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (56, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+    clips["hit"] = [(0, "spine_03", (0, 0, 0), (0, 0, 0)), (3, "spine_03", (0, 0, 0), (6, -10, 0)),
+                    (14, "spine_03", (0, 0, 0), (0, 0, 0)),
+                    (0, "neck_01", (0, 0, 0), (0, 0, 0)), (3, "neck_01", (0, 0, 0), (0, -12, 0)),
+                    (14, "neck_01", (0, 0, 0), (0, 0, 0))]
+    clips["switching"] = [(0, "ik_hand_r", (0, 0, 0), (0, 0, 0)), (6, "ik_hand_r", (-0.10, 0.02, -0.22), (40, 0, 0)),
+                          (14, "ik_hand_r", (0, 0, 0), (0, 0, 0)),
+                          (0, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (6, "ik_hand_l", (-0.30, 0.05, -0.25), (0, 0, 0)),
+                          (14, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+    clips.update(weapon_type_clips(clips))
+    return clips
+
+
+# Per-weapon-type upper body: a hold pose plus fire/reload/switching played from that hold.
+# Offsets move the hand IK targets from the rest (rifle) grips; rotations are degrees.
+HOLDS = {
+    # Rifle-class: stock in the shoulder pocket (the rest grips), chest bladed 20 degrees, head
+    # turned back to the target and dropped onto the stock (cheek weld).
+    "rifle":   {"ik_hand_r": ((0, 0, 0), (0, 0, 0)), "ik_hand_l": ((0, 0, 0), (0, 0, 0)),
+                "spine_02": ((0, 0, 0), (0, 10, 0)), "spine_03": ((0, 0, 0), (0, 18, -20)), "neck_01": ((0, 0, 0), (0, 6, 20)),
+                "head": ((0, 0, 0), (-8, 10, 0))},
+    "shotgun": {"ik_hand_r": ((0, 0, -0.01), (0, 0, 0)), "ik_hand_l": ((-0.04, 0, -0.02), (0, 0, 0)),
+                "spine_02": ((0, 0, 0), (0, 10, 0)), "spine_03": ((0, 0, 0), (0, 20, -22)), "neck_01": ((0, 0, 0), (0, 6, 22)),
+                "head": ((0, 0, 0), (-8, 10, 0))},
+    # Sniper: tighter, lower cheek weld behind the scope.
+    "sniper":  {"ik_hand_r": ((0, 0, 0.01), (0, 0, 0)), "ik_hand_l": ((0.02, 0, 0.0), (0, 0, 0)),
+                "spine_02": ((0, 0, 0), (0, 10, 0)), "spine_03": ((0, 0, 0), (0, 18, -25)), "neck_01": ((0, 0, 0), (0, 18, 25)),
+                "head": ((0, 0, 0), (-10, 16, 0))},
+    # Weaver: gun arm nearly straight at eye level, support hand wrapped under it with the elbow
+    # bent down (push-pull), chest bladed, head upright over the sights.
+    "pistol":  {"ik_hand_r": ((0.38, 0.06, 0.06), (0, 0, 0)), "ik_hand_l": ((0.02, 0.03, 0.03), (0, 0, 0)),
+                "spine_02": ((0, 0, 0), (0, 10, 0)), "spine_03": ((0, 0, 0), (0, 14, -18)), "neck_01": ((0, 0, 0), (0, -7, 18)),
+                "head": ((0, 0, 0), (0, 2, 0))},
+    # Knife: blade low and forward, free arm up as a guard.
+    "knife":   {"ik_hand_r": ((0.12, -0.08, -0.29), (0, 10, 0)), "ik_hand_l": ((-0.22, 0.17, -0.14), (0, 0, 0)),
+                "spine_02": ((0, 0, 0), (0, 10, 0)), "spine_03": ((0, 0, 0), (0, 16, -15)), "neck_01": ((0, 0, 0), (0, -8, 15)),
+                "head": ((0, 0, 0), (0, 0, 0))},
+}
+
+
+def from_hold(kind, keys):
+    """Action keys authored relative to a weapon type's hold; hand keys get the hold added and
+    both hands are always keyed so the hold never drops out mid-clip."""
+    hold = HOLDS[kind]
+    last = max(k[0] for k in keys)
+    out = []
+    for frame, bone, loc, rot in keys:
+        if bone in hold:
+            (hx, hy, hz), (rx, ry, rz) = hold[bone]
+            loc = (loc[0] + hx, loc[1] + hy, loc[2] + hz)
+            rot = (rot[0] + rx, rot[1] + ry, rot[2] + rz)
+        out.append((frame, bone, loc, rot))
+    for bone, (loc, rot) in hold.items():
+        if not any(k[1] == bone for k in keys):
+            out += [(0, bone, loc, rot), (last, bone, loc, rot)]
+    return out
+
+
+def weapon_type_clips(clips):
+    def kick(back, up, pitch, length=6, left=True):
+        k = [(0, "ik_hand_r", (0, 0, 0), (0, 0, 0)), (1, "ik_hand_r", (-back, 0, up), (0, -pitch, 0)),
+             (length, "ik_hand_r", (0, 0, 0), (0, 0, 0)),
+             (0, "spine_03", (0, 0, 0), (0, 0, 0)), (1, "spine_03", (0, 0, 0), (0, -pitch * 0.5, 0)),
+             (length, "spine_03", (0, 0, 0), (0, 0, 0))]
+        if left:
+            k += [(0, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (1, "ik_hand_l", (-back, 0, up), (0, 0, 0)),
+                  (length, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+        return k
+
+    def switching():
+        return [(0, "ik_hand_r", (0, 0, 0), (0, 0, 0)), (6, "ik_hand_r", (-0.10, 0.02, -0.22), (40, 0, 0)),
+                (14, "ik_hand_r", (0, 0, 0), (0, 0, 0)),
+                (0, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (6, "ik_hand_l", (-0.30, 0.05, -0.25), (0, 0, 0)),
+                (14, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+
+    hold_pose = lambda: [(0, "spine_03", (0, 0, 0), (0, 0, 0)), (2, "spine_03", (0, 0, 0), (0, 0, 0))]
+    pump = [(0, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (8, "ik_hand_l", (0, 0, 0), (0, 0, 0)),
+            (12, "ik_hand_l", (-0.10, 0, 0), (0, 0, 0)), (17, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+    bolt = [(0, "ik_hand_r", (0, 0, 0), (0, 0, 0)), (1, "ik_hand_r", (-0.05, 0, 0.02), (0, -6, 0)),
+            (10, "ik_hand_r", (0, 0, 0), (0, 0, 0)), (14, "ik_hand_r", (-0.02, -0.05, 0.09), (0, 0, 0)),
+            (18, "ik_hand_r", (-0.02, -0.07, 0.11), (-40, 0, 0)), (23, "ik_hand_r", (-0.10, -0.07, 0.11), (-40, 0, 0)),
+            (28, "ik_hand_r", (-0.02, -0.07, 0.11), (-40, 0, 0)), (31, "ik_hand_r", (-0.02, -0.05, 0.09), (0, 0, 0)),
+            (38, "ik_hand_r", (0, 0, 0), (0, 0, 0)),
+            (0, "spine_03", (0, 0, 0), (0, 0, 0)), (1, "spine_03", (0, 0, 0), (0, -4, 0)), (10, "spine_03", (0, 0, 0), (0, 0, 0))]
+    port = (-0.12, -0.06, -0.10)         # left hand from the pump to the loading port
+    belt = (-0.40, 0.10, -0.35)
+    shells = [(0, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (4, "ik_hand_r", (0, 0, 0), (-20, 0, 0)),
+              (0, "ik_hand_r", (0, 0, 0), (0, 0, 0)), (80, "ik_hand_r", (0, 0, 0), (-20, 0, 0)),
+              (90, "ik_hand_r", (0, 0, 0), (0, 0, 0))]
+    for i in range(4):
+        f = 6 + i * 20
+        shells += [(f, "ik_hand_l", belt, (0, 0, 0)), (f + 10, "ik_hand_l", port, (0, 0, 0)),
+                   (f + 14, "ik_hand_l", (port[0] - 0.03, port[1], port[2] + 0.02), (0, 0, 0))]
+    shells += [(90, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+    pistol_reload = [(0, "ik_hand_r", (0, 0, 0), (0, 0, 0)), (8, "ik_hand_r", (-0.08, 0, -0.04), (0, 0, 20)),
+                     (34, "ik_hand_r", (-0.08, 0, -0.04), (0, 0, 20)), (42, "ik_hand_r", (0, 0, 0), (0, 0, 0)),
+                     (0, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (12, "ik_hand_l", (-0.40, 0.15, -0.30), (0, 0, 0)),
+                     (24, "ik_hand_l", (-0.10, -0.02, -0.12), (0, 0, 0)), (30, "ik_hand_l", (-0.08, -0.02, -0.06), (0, 0, 0)),
+                     (42, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+    slash = [(0, "ik_hand_r", (0, 0, 0), (0, 0, 0)), (3, "ik_hand_r", (0.0, -0.12, 0.28), (0, -30, -30)),
+             (7, "ik_hand_r", (0.25, 0.25, 0.05), (0, 20, 50)), (10, "ik_hand_r", (0.20, 0.25, 0.0), (0, 20, 45)),
+             (16, "ik_hand_r", (0, 0, 0), (0, 0, 0)),
+             (0, "spine_03", (0, 0, 0), (0, 0, 0)), (3, "spine_03", (0, 0, 0), (0, 0, -15)),
+             (7, "spine_03", (0, 0, 0), (0, 4, 20)), (16, "spine_03", (0, 0, 0), (0, 0, 0))]
+    actions = {
+        "rifle":   {"fire": clips["fire"], "reload": clips["reload"]},
+        "shotgun": {"fire": kick(0.06, 0.02, 7, 8, left=False) + pump, "reload": shells},
+        "sniper":  {"fire": bolt, "reload": clips["reload"]},
+        "pistol":  {"fire": kick(0.025, 0.02, 8, 5), "reload": pistol_reload},
+        "knife":   {"fire": slash},
+    }
+    out = {}
+    for kind, acts in actions.items():
+        out["hold_" + kind] = from_hold(kind, hold_pose())
+        out["switching_" + kind] = from_hold(kind, switching())
+        for action, keys in acts.items():
+            out[f"{action}_{kind}"] = from_hold(kind, keys)
+    return out
+
+
+CONTROLS = ("pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head",
+            "ik_hand_r", "ik_hand_l", "ik_foot_l", "ik_foot_r")
+
+
+def animate_character(arm, clips):
+    """One NLA track per clip. Every control is keyed in every clip (rest where unspecified), so no
+    pose leaks between clips. Offsets are converted from character space to bone-local space."""
+    from mathutils import Euler, Matrix
+    arm.animation_data_create()
+    bpy.context.scene.render.fps = CHAR_FPS
+    for name, keys in clips.items():
+        act = bpy.data.actions.new(name)
+        arm.animation_data.action = act
+        last = max(k[0] for k in keys)
+        keyed = {k[1] for k in keys}
+        keys = list(keys) + [(f, b, (0, 0, 0), (0, 0, 0)) for b in CONTROLS if b not in keyed for f in (0, last)]
+        for frame, bone, loc, rot in sorted(keys, key=lambda k: k[0]):
+            pb = arm.pose.bones[bone]
+            basis = pb.bone.matrix_local.to_3x3()
+            inv = basis.inverted()
+            pb.rotation_mode = 'QUATERNION'
+            pb.location = inv @ Vector(loc)
+            world = Euler(tuple(math.radians(r) for r in rot), 'XYZ').to_matrix()
+            pb.rotation_quaternion = (inv @ world @ basis).to_quaternion()
+            pb.keyframe_insert("location", frame=frame)
+            pb.keyframe_insert("rotation_quaternion", frame=frame)
+        track = arm.animation_data.nla_tracks.new()
+        track.name = name
+        track.strips.new(name, 0, act)
+        arm.animation_data.action = None
+
+
+def build_mannequin():
+    reset()
+    bpy.ops.object.armature_add(location=(0, 0, 0))
+    arm = bpy.context.active_object
+    arm.name = "mannequin_rig"
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb = arm.data.edit_bones
+    eb.remove(eb[0])
+    mannequin_skeleton(eb)
+    bpy.ops.object.mode_set(mode='POSE')
+    for side in ("l", "r"):
+        ik = arm.pose.bones["lowerarm_" + side].constraints.new('IK')
+        ik.target, ik.subtarget = arm, "ik_hand_" + side
+        ik.pole_target, ik.pole_subtarget = arm, "pole_arm_" + side
+        ik.pole_angle, ik.chain_count = math.pi, 2  # elbows down and out
+        cr = arm.pose.bones["hand_" + side].constraints.new('COPY_ROTATION')
+        cr.target, cr.subtarget = arm, "ik_hand_" + side
+        ik = arm.pose.bones["calf_" + side].constraints.new('IK')
+        ik.target, ik.subtarget = arm, "ik_foot_" + side
+        ik.pole_target, ik.pole_subtarget = arm, "pole_leg_" + side
+        ik.pole_angle, ik.chain_count = 0.0, 2
+        cr = arm.pose.bones["foot_" + side].constraints.new('COPY_ROTATION')
+        cr.target, cr.subtarget = arm, "ik_foot_" + side
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+    mats = {k: material("os_mannequin_" + k, c, 0.55) for k, c in MANNEQUIN.items()}
+    body = mannequin_body(arm, mats)
+    clips = mannequin_clips()
+    animate_character(arm, clips)
+
+    # Sanity report: elbows should sit below and outside the hands, knees in front of the shins.
+    arm.animation_data.action = bpy.data.actions["idle"]
+    bpy.context.scene.frame_set(0)
+    bpy.context.view_layer.update()
+    for b in ("lowerarm_r", "lowerarm_l", "hand_r", "calf_l", "foot_l", "weapon_socket"):
+        pb = arm.pose.bones[b]
+        print("pose", b, tuple(round(v, 3) for v in pb.head), "y-axis", tuple(round(v, 2) for v in pb.matrix.col[1][:3]))
+    arm.animation_data.action = None
+
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import openstrike_addon as addon
+    print("wrote", os.path.relpath(addon.export_glb([arm, body], "character", "default", os.path.join(ROOT, "assets")), ROOT))
+    print("character clips:", list(clips))
+
+
+# --- Weapons (built from primitives; world space = barrel -X, up +Z, grip at origin) ---------
+
+def box(name, size, location, mat, rotation=(0.0, 0.0, 0.0)):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=location, rotation=rotation)
+    o = bpy.context.active_object
+    o.name = name
+    o.scale = size
+    o.data.materials.append(mat)
+    return o
+
+
+def cylinder(name, radius, length, location, mat, axis='X', vertices=16):
+    rotation = {'X': (0.0, math.pi / 2, 0.0), 'Y': (math.pi / 2, 0.0, 0.0), 'Z': (0.0, 0.0, 0.0)}[axis]
+    bpy.ops.mesh.primitive_cylinder_add(vertices=vertices, radius=radius, depth=length,
+                                        location=location, rotation=rotation)
+    o = bpy.context.active_object
+    o.name = name
+    o.data.materials.append(mat)
+    return o
+
+
+def join(objs, name):
+    select_only(objs)
+    bpy.ops.object.join()
+    o = bpy.context.view_layer.objects.active
+    o.name = name
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    bpy.ops.object.shade_flat()
+    return o
+
+
+def noise(size, cells, seed):
+    """Smooth value noise in [0, 1]: random grid upsampled bilinearly."""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    grid = rng.random((cells + 1, cells + 1))
+    t = np.linspace(0, cells, size, endpoint=False)
+    i = t.astype(int); f = t - i
+    f = f * f * (3 - 2 * f)
+    a = grid[i][:, i]; b = grid[i][:, i + 1]; c = grid[i + 1][:, i]; d = grid[i + 1][:, i + 1]
+    fx = f[None, :]; fy = f[:, None]
+    return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
+
+
+def image_from(name, rgb, non_color=False):
+    import numpy as np
+    size = rgb.shape[0]
+    img = bpy.data.images.new(name, size, size, alpha=True)
+    if non_color:  # set before writing pixels: changing it afterwards resets a generated image
+        img.colorspace_settings.name = 'Non-Color'
+    px = np.ones((size, size, 4), dtype=np.float32)
+    px[:, :, :3] = rgb
+    img.pixels.foreach_set(px.ravel())
+    img.pack()
+    return img
+
+
+def textured_material(name, base_rgb, metallic, rough_base, seed, wear=0.0):
+    """Principled material with base colour, roughness and normal images (what an artist
+    would paint in Substance/Blender); the add-on turns these into engine layer files."""
+    import numpy as np
+    size = 512
+    height = 0.5 * noise(size, 128, seed) + 0.3 * noise(size, 32, seed + 1) + 0.2 * noise(size, 256, seed + 2)
+    scratches = np.clip((noise(size, 96, seed + 3) - 0.78) * 6.0, 0.0, 1.0) * wear
+    base = np.array(base_rgb, dtype=np.float32)[None, None, :] * (0.9 + 0.2 * height[:, :, None])
+    base = base * (1 - scratches[:, :, None]) + np.float32(0.55) * scratches[:, :, None]
+    rough = np.clip(rough_base + 0.25 * (height - 0.5) - 0.3 * scratches, 0.05, 1.0)
+    gy, gx = np.gradient(height * 0.9)  # gentle cast/moulded surface relief
+    n = np.stack([-gx, gy, np.ones_like(gx)], axis=2)  # OpenGL (Blender) convention
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nodes, links = m.node_tree.nodes, m.node_tree.links
+    bsdf = nodes.get("Principled BSDF")
+    tex = nodes.new("ShaderNodeTexImage"); tex.image = image_from(name + "_base", base)
+    links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    rtex = nodes.new("ShaderNodeTexImage"); rtex.image = image_from(name + "_rough", np.repeat(rough[:, :, None], 3, 2), True)
+    links.new(rtex.outputs["Color"], bsdf.inputs["Roughness"])
+    ntex = nodes.new("ShaderNodeTexImage"); ntex.image = image_from(name + "_normal", n * 0.5 + 0.5, True)
+    nmap = nodes.new("ShaderNodeNormalMap")
+    links.new(ntex.outputs["Color"], nmap.inputs["Color"])
+    links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    bsdf.inputs["Metallic"].default_value = metallic
+    m.diffuse_color = (*base_rgb, 1.0)
+    return m
+
+
+def textured_weapon_materials():
+    return {"metal": textured_material("metal", (0.05, 0.052, 0.056), 1.0, 0.38, 11, wear=0.6),
+            "wood": textured_material("wood", (0.30, 0.14, 0.06), 0.0, 0.55, 37),
+            "polymer": textured_material("polymer", (0.07, 0.068, 0.062), 0.0, 0.72, 23),
+            "accent": material("os_weapon_accent", (0.55, 0.36, 0.12), 0.5),
+            "blade": material("os_weapon_blade", (0.6, 0.62, 0.65), 0.25, 1.0),
+            "green": textured_material("green_polymer", (0.10, 0.13, 0.07), 0.0, 0.7, 41)}
+
+
+def unwrap(obj, cube_size=0.25):
+    select_only([obj])
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.cube_project(cube_size=cube_size)
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+
+def rifle_parts(m):
+    """Original 7.62 mm-class assault rifle (long-stroke gas piston layout): stamped receiver with
+    ribbed dust cover, gas tube over the barrel, slant muzzle brake, curved steel magazine,
+    wood furniture. World space: barrel -X, up +Z, origin at the grip. Moving parts are named
+    'magazine*' and 'bolt*' so the viewmodel rig can skin them to their own bones."""
+    w = m.get("wood", m["polymer"])
+    parts = [
+        box("receiver", (0.30, 0.048, 0.07), (-0.10, 0, 0.045), m["metal"]),
+        box("dust_cover", (0.27, 0.044, 0.025), (-0.09, 0, 0.092), m["metal"]),
+        box("trunnion", (0.06, 0.05, 0.075), (-0.27, 0, 0.05), m["metal"]),
+        box("trigger_guard", (0.09, 0.012, 0.01), (-0.04, 0, -0.005), m["metal"]),
+        box("trigger", (0.008, 0.006, 0.025), (-0.03, 0, 0.005), m["metal"]),
+        box("selector", (0.12, 0.004, 0.018), (-0.10, 0.026, 0.065), m["metal"]),
+        box("handguard_lower", (0.22, 0.06, 0.05), (-0.42, 0, 0.035), w),
+        box("handguard_upper", (0.17, 0.05, 0.03), (-0.40, 0, 0.098), w),
+        cylinder("gas_tube", 0.011, 0.24, (-0.42, 0, 0.098), m["metal"]),
+        cylinder("barrel", 0.0115, 0.34, (-0.66, 0, 0.06), m["metal"]),
+        box("gas_block", (0.03, 0.03, 0.06), (-0.55, 0, 0.08), m["metal"]),
+        box("front_sight", (0.025, 0.02, 0.07), (-0.72, 0, 0.09), m["metal"]),
+        cylinder("muzzle_brake", 0.016, 0.07, (-0.86, 0, 0.06), m["metal"]),
+        box("rear_sight", (0.05, 0.03, 0.02), (-0.25, 0, 0.112), m["metal"]),
+        box("grip", (0.045, 0.04, 0.12), (0.02, 0, -0.035), w, (0, math.radians(20), 0)),
+        box("stock", (0.30, 0.04, 0.085), (0.21, 0, 0.02), w, (0, math.radians(6), 0)),
+        box("stock_butt", (0.025, 0.045, 0.13), (0.36, 0, 0.0), m["metal"]),
+        box("bolt_handle", (0.03, 0.035, 0.014), (-0.02, 0.04, 0.075), m["metal"]),
+    ]
+    for i, z in enumerate((-0.03, -0.09, -0.15)):  # curved magazine from three tilted segments
+        parts.append(box(f"magazine_{i}", (0.07, 0.036, 0.07), (-0.19 - i * 0.022, 0, z), m["metal"],
+                         (0, math.radians(-10 - 9 * i), 0)))
+    for i in range(5):  # dust cover ribs
+        parts.append(box(f"rib_{i}", (0.006, 0.046, 0.006), (-0.03 - i * 0.035, 0, 0.106), m["metal"]))
+    return parts
+
+
+def build_rifle(m):
+    return join(rifle_parts(m), "rifle")
+
+
+def shotgun_parts(m):
+    """Original 12-gauge pump shotgun: round-topped steel receiver with an ejection port, long barrel
+    over a tube magazine, ribbed wood fore-end (named 'pump*' so it slides on its own bone),
+    polymer pistol-grip stock. World space: barrel -X, up +Z, origin at the grip."""
+    w = m.get("wood", m["polymer"])
+    parts = [
+        box("receiver", (0.24, 0.05, 0.075), (-0.10, 0, 0.05), m["metal"]),
+        cylinder("receiver_top", 0.025, 0.24, (-0.10, 0, 0.088), m["metal"]),
+        box("ejection_port", (0.07, 0.004, 0.03), (-0.09, 0.026, 0.065), m["polymer"]),
+        box("loading_port", (0.08, 0.03, 0.004), (-0.12, 0, 0.011), m["polymer"]),
+        box("trigger_guard", (0.08, 0.012, 0.01), (-0.04, 0, -0.005), m["metal"]),
+        box("trigger", (0.008, 0.006, 0.025), (-0.03, 0, 0.005), m["metal"]),
+        cylinder("barrel", 0.014, 0.50, (-0.47, 0, 0.075), m["metal"]),
+        box("vent_rib", (0.48, 0.008, 0.006), (-0.46, 0, 0.094), m["metal"]),
+        box("bead_sight", (0.008, 0.008, 0.008), (-0.71, 0, 0.1), m["accent"]),
+        cylinder("tube_magazine", 0.012, 0.44, (-0.43, 0, 0.042), m["metal"]),
+        cylinder("tube_cap", 0.015, 0.03, (-0.665, 0, 0.042), m["metal"]),
+        box("barrel_clamp", (0.02, 0.03, 0.05), (-0.62, 0, 0.06), m["metal"]),
+        box("pump", (0.17, 0.055, 0.045), (-0.36, 0, 0.04), w),
+        box("grip", (0.045, 0.04, 0.12), (0.02, 0, -0.035), m["polymer"], (0, math.radians(18), 0)),
+        box("stock", (0.28, 0.042, 0.08), (0.19, 0, 0.03), m["polymer"], (0, math.radians(5), 0)),
+        box("stock_pad", (0.02, 0.046, 0.13), (0.335, 0, 0.015), m["polymer"]),
+    ]
+    for i in range(6):  # grip grooves on the fore-end
+        parts.append(box(f"pump_rib_{i}", (0.008, 0.058, 0.04), (-0.30 - i * 0.024, 0, 0.04), w))
+    return parts
+
+
+def build_shotgun(m):
+    return join(shotgun_parts(m), "shotgun")
+
+
+def pistol_parts(m):
+    """Original polymer-frame 9 mm service pistol. 'slide*' parts recoil on their own bone and
+    'magazine*' parts drop out of the grip. World space: barrel -X, up +Z, origin at the grip."""
+    parts = [
+        box("slide", (0.19, 0.03, 0.035), (-0.06, 0, 0.055), m["metal"]),
+        box("slide_rear_sight", (0.012, 0.024, 0.008), (0.025, 0, 0.076), m["metal"]),
+        box("slide_front_sight", (0.01, 0.006, 0.008), (-0.14, 0, 0.076), m["accent"]),
+        cylinder("muzzle", 0.007, 0.012, (-0.16, 0, 0.055), m["metal"]),
+        box("frame", (0.16, 0.028, 0.025), (-0.05, 0, 0.025), m["polymer"]),
+        box("rail", (0.05, 0.024, 0.01), (-0.10, 0, 0.008), m["polymer"]),
+        box("grip", (0.045, 0.03, 0.10), (0.02, 0, -0.025), m["polymer"], (0, math.radians(15), 0)),
+        box("guard", (0.05, 0.01, 0.01), (-0.04, 0, -0.005), m["polymer"]),
+        box("trigger", (0.006, 0.006, 0.02), (-0.03, 0, 0.005), m["metal"]),
+        box("magazine", (0.034, 0.024, 0.105), (0.028, 0, -0.035), m["metal"], (0, math.radians(15), 0)),
+        box("magazine_base", (0.04, 0.032, 0.01), (0.04, 0, -0.088), m["polymer"], (0, math.radians(15), 0)),
+    ]
+    return parts
+
+
+def build_pistol(m):
+    return join(pistol_parts(m), "pistol")
+
+
+def sniper_parts(m):
+    """Original bolt-action .338-class sniper rifle: heavy fluted barrel with brake, long receiver,
+    scope on rings, detachable box magazine, polymer stock with cheek riser. 'bolt*' parts cycle on
+    their own bone (handle on the right), 'magazine*' parts drop. Barrel -X, up +Z, grip at origin."""
+    p = m["polymer"]
+    parts = [
+        box("receiver", (0.26, 0.05, 0.06), (-0.12, 0, 0.05), m["metal"]),
+        cylinder("barrel", 0.015, 0.62, (-0.56, 0, 0.055), m["metal"]),
+        cylinder("brake", 0.022, 0.07, (-0.90, 0, 0.055), m["metal"]),
+        box("forend", (0.36, 0.06, 0.06), (-0.40, 0, 0.03), p),
+        box("grip", (0.045, 0.04, 0.12), (0.02, 0, -0.035), p, (0, math.radians(18), 0)),
+        box("trigger_guard", (0.08, 0.012, 0.01), (-0.04, 0, -0.005), m["metal"]),
+        box("stock", (0.32, 0.045, 0.09), (0.21, 0, 0.03), p, (0, math.radians(4), 0)),
+        box("cheek_riser", (0.16, 0.04, 0.03), (0.18, 0, 0.09), p),
+        box("butt_pad", (0.02, 0.05, 0.14), (0.38, 0, 0.02), m["polymer"]),
+        cylinder("scope_tube", 0.016, 0.30, (-0.12, 0, 0.13), m["metal"]),
+        cylinder("scope_objective", 0.026, 0.09, (-0.30, 0, 0.13), m["metal"]),
+        cylinder("scope_eyepiece", 0.021, 0.07, (0.06, 0, 0.13), m["metal"]),
+        box("scope_turret", (0.025, 0.025, 0.03), (-0.12, 0, 0.155), m["metal"]),
+        box("scope_ring_front", (0.015, 0.035, 0.05), (-0.20, 0, 0.1), m["metal"]),
+        box("scope_ring_rear", (0.015, 0.035, 0.05), (-0.04, 0, 0.1), m["metal"]),
+        box("magazine", (0.08, 0.035, 0.06), (-0.12, 0, -0.01), m["metal"]),
+        box("bolt_body", (0.10, 0.02, 0.02), (0.02, 0.02, 0.07), m["metal"]),
+        box("bolt_handle", (0.012, 0.05, 0.012), (0.0, 0.05, 0.07), m["metal"]),
+        box("bolt_knob", (0.022, 0.022, 0.022), (0.0, 0.08, 0.07), m["metal"]),
+    ]
+    for i in range(4):  # barrel flutes
+        parts.append(box(f"flute_{i}", (0.42, 0.004, 0.004), (-0.56, 0.014 if i < 2 else -0.014, 0.05 + 0.01 * (i % 2)), m["polymer"]))
+    return parts
+
+
+def build_sniper(m):
+    return join(sniper_parts(m), "sniper")
+
+
+def knife_parts(m):
+    """Original fixed-blade utility knife: drop-point blade, steel guard, polymer handle.
+    World space: blade -X, edge down, origin near the handle centre."""
+    return [
+        box("handle", (0.11, 0.025, 0.03), (0.04, 0, 0), m["polymer"]),
+        box("guard", (0.012, 0.03, 0.05), (-0.02, 0, 0), m["metal"]),
+        box("blade", (0.17, 0.004, 0.035), (-0.11, 0, 0.004), m["blade"]),
+        box("tip", (0.04, 0.004, 0.02), (-0.205, 0, 0.012), m["blade"], (0, math.radians(25), 0)),
+        box("pommel", (0.015, 0.028, 0.032), (0.10, 0, 0), m["metal"]),
+    ]
+
+
+def build_knife(m):
+    return join(knife_parts(m), "knife")
+
+
+def usp_s_parts(m):
+    """USP-S style suppressed service pistol (defenders): long slide with rear serrations, polymer
+    frame, and a long cylindrical suppressor. Barrel -X, up +Z, origin at the grip."""
+    parts = [
+        box("slide", (0.20, 0.031, 0.036), (-0.065, 0, 0.056), m["metal"]),
+        box("slide_rear_sight", (0.012, 0.026, 0.009), (0.025, 0, 0.078), m["metal"]),
+        box("slide_front_sight", (0.01, 0.006, 0.008), (-0.15, 0, 0.078), m["metal"]),
+        box("frame", (0.17, 0.029, 0.026), (-0.055, 0, 0.025), m["polymer"]),
+        box("rail", (0.055, 0.025, 0.012), (-0.11, 0, 0.008), m["polymer"]),
+        box("grip", (0.048, 0.032, 0.105), (0.02, 0, -0.026), m["polymer"], (0, math.radians(16), 0)),
+        box("guard", (0.055, 0.011, 0.011), (-0.045, 0, -0.006), m["polymer"]),
+        box("trigger", (0.006, 0.006, 0.02), (-0.03, 0, 0.005), m["metal"]),
+        box("decocker", (0.016, 0.006, 0.008), (0.0, 0.019, 0.05), m["metal"]),
+        cylinder("suppressor", 0.0175, 0.17, (-0.25, 0, 0.056), m["metal"], vertices=24),
+        cylinder("suppressor_cap", 0.0185, 0.012, (-0.33, 0, 0.056), m["polymer"], vertices=24),
+        box("magazine", (0.034, 0.024, 0.11), (0.03, 0, -0.037), m["metal"], (0, math.radians(16), 0)),
+        box("magazine_base", (0.042, 0.033, 0.01), (0.043, 0, -0.092), m["polymer"], (0, math.radians(16), 0)),
+    ]
+    return parts
+
+
+def glock17_parts(m):
+    """Glock-17 style striker pistol (attackers): flat-topped boxy slide, polymer frame with
+    finger grooves, squared trigger guard, steeper grip angle. Barrel -X, up +Z, grip origin."""
+    parts = [
+        box("slide", (0.186, 0.026, 0.032), (-0.058, 0, 0.054), m["metal"]),
+        box("slide_rear_sight", (0.01, 0.022, 0.008), (0.028, 0, 0.073), m["metal"]),
+        box("slide_front_sight", (0.008, 0.005, 0.008), (-0.145, 0, 0.073), m["accent"]),
+        cylinder("muzzle", 0.0065, 0.01, (-0.153, 0, 0.054), m["polymer"]),
+        box("frame", (0.165, 0.027, 0.024), (-0.05, 0, 0.026), m["polymer"]),
+        box("rail", (0.05, 0.024, 0.01), (-0.105, 0, 0.009), m["polymer"]),
+        box("grip", (0.046, 0.03, 0.10), (0.022, 0, -0.026), m["polymer"], (0, math.radians(22), 0)),
+        box("guard", (0.06, 0.012, 0.012), (-0.045, 0, -0.007), m["polymer"]),
+        box("guard_front", (0.012, 0.012, 0.026), (-0.075, 0, 0.004), m["polymer"]),
+        box("trigger", (0.006, 0.006, 0.02), (-0.03, 0, 0.005), m["metal"]),
+        box("magazine", (0.033, 0.023, 0.105), (0.03, 0, -0.035), m["metal"], (0, math.radians(22), 0)),
+        box("magazine_base", (0.04, 0.031, 0.01), (0.048, 0, -0.085), m["polymer"], (0, math.radians(22), 0)),
+    ]
+    for i in range(3):  # finger grooves on the front strap
+        parts.append(box(f"finger_groove_{i}", (0.008, 0.031, 0.01), (-0.005 + i * 0.008, 0, -0.02 - i * 0.025),
+                         m["polymer"], (0, math.radians(22), 0)))
+    return parts
+
+
+def awp_parts(m):
+    """AWP style magnum bolt-action sniper: heavy barrel with large brake, big scope, olive-green
+    polymer stock with a thumbhole (open frame) and adjustable cheek piece. 'bolt*' cycles,
+    'magazine*' drops. Barrel -X, up +Z, grip at origin."""
+    g = m.get("green", m["polymer"])
+    parts = [
+        box("receiver", (0.28, 0.05, 0.062), (-0.12, 0, 0.05), m["metal"]),
+        cylinder("barrel", 0.018, 0.56, (-0.54, 0, 0.055), m["metal"]),
+        cylinder("brake", 0.026, 0.085, (-0.86, 0, 0.055), m["metal"]),
+        box("brake_port_l", (0.05, 0.004, 0.012), (-0.86, 0.026, 0.055), m["polymer"]),
+        box("brake_port_r", (0.05, 0.004, 0.012), (-0.86, -0.026, 0.055), m["polymer"]),
+        box("forend", (0.38, 0.065, 0.07), (-0.41, 0, 0.025), g),
+        box("forend_rail", (0.2, 0.03, 0.01), (-0.45, 0, -0.012), m["metal"]),
+        box("grip", (0.05, 0.045, 0.13), (0.03, 0, -0.03), g, (0, math.radians(8), 0)),  # thumbhole grip, near vertical
+        box("trigger_guard", (0.08, 0.012, 0.01), (-0.04, 0, -0.005), m["metal"]),
+        box("stock_top", (0.30, 0.05, 0.04), (0.21, 0, 0.075), g),
+        box("stock_bottom", (0.26, 0.05, 0.035), (0.24, 0, -0.07), g),
+        box("stock_rear", (0.05, 0.055, 0.19), (0.37, 0, 0.0), g),
+        box("butt_pad", (0.02, 0.058, 0.2), (0.405, 0, 0.0), m["polymer"]),
+        box("cheek_piece", (0.14, 0.046, 0.025), (0.2, 0, 0.108), g),
+        box("monopod", (0.02, 0.02, 0.06), (0.32, 0, -0.11), m["metal"]),
+        cylinder("scope_tube", 0.017, 0.34, (-0.12, 0, 0.14), m["metal"]),
+        cylinder("scope_objective", 0.032, 0.10, (-0.33, 0, 0.14), m["metal"], vertices=24),
+        cylinder("scope_eyepiece", 0.023, 0.08, (0.08, 0, 0.14), m["metal"]),
+        box("scope_turret_top", (0.028, 0.028, 0.035), (-0.12, 0, 0.17), m["metal"]),
+        box("scope_turret_side", (0.028, 0.035, 0.028), (-0.12, 0.03, 0.14), m["metal"]),
+        box("scope_ring_front", (0.016, 0.038, 0.06), (-0.22, 0, 0.105), m["metal"]),
+        box("scope_ring_rear", (0.016, 0.038, 0.06), (-0.03, 0, 0.105), m["metal"]),
+        box("magazine", (0.09, 0.038, 0.065), (-0.12, 0, -0.012), m["metal"]),
+        box("bolt_body", (0.11, 0.022, 0.022), (0.02, 0.02, 0.072), m["metal"]),
+        box("bolt_handle", (0.012, 0.055, 0.012), (0.0, 0.05, 0.072), m["metal"]),
+        box("bolt_knob", (0.026, 0.026, 0.026), (0.0, 0.082, 0.072), m["polymer"]),
+    ]
+    return parts
+
+
+def m9_bayonet_parts(m):
+    """M9 bayonet style knife (defenders): long clip-point blade with saw-back spine, steel guard
+    with a muzzle ring, ribbed black handle and pommel. Blade -X, edge down, origin at the handle."""
+    parts = [
+        box("handle", (0.125, 0.026, 0.032), (0.045, 0, 0), m["polymer"]),
+        box("guard", (0.014, 0.034, 0.075), (-0.022, 0, 0.012), m["metal"]),
+        cylinder("guard_ring", 0.011, 0.012, (-0.022, 0, 0.05), m["metal"], axis='X', vertices=16),
+        box("blade", (0.19, 0.0045, 0.034), (-0.12, 0, 0.0), m["blade"]),
+        box("tip", (0.05, 0.0045, 0.022), (-0.23, 0, 0.008), m["blade"], (0, math.radians(-18), 0)),
+        box("fuller", (0.11, 0.0055, 0.006), (-0.10, 0, 0.004), m["metal"]),
+        box("pommel", (0.02, 0.03, 0.034), (0.115, 0, 0), m["metal"]),
+    ]
+    for i in range(8):  # saw teeth on the spine
+        parts.append(box(f"saw_{i}", (0.006, 0.005, 0.006), (-0.06 - i * 0.012, 0, 0.019), m["blade"], (0, math.radians(45), 0)))
+    for i in range(5):  # handle ribs
+        parts.append(box(f"rib_{i}", (0.004, 0.028, 0.034), (0.0 + i * 0.022, 0, 0), m["metal"]))
+    return parts
+
+
+def butterfly_parts(m):
+    """Butterfly (balisong) style knife (attackers): slim blade between two skeletonised handle
+    halves (named 'handle_safe'/'handle_bite') with a latch at the end. Blade -X, origin at handle."""
+    parts = [
+        box("blade", (0.10, 0.004, 0.026), (-0.075, 0, 0.004), m["blade"]),
+        box("tip", (0.035, 0.004, 0.018), (-0.14, 0, 0.009), m["blade"], (0, math.radians(20), 0)),
+        box("tang", (0.02, 0.012, 0.02), (-0.018, 0, 0.0), m["metal"]),
+        box("latch", (0.03, 0.022, 0.004), (0.115, 0, -0.012), m["metal"]),
+    ]
+    for side, y in (("safe", 0.0075), ("bite", -0.0075)):
+        parts.append(box(f"handle_{side}_top", (0.13, 0.006, 0.008), (0.06, y, 0.009), m["metal"]))
+        parts.append(box(f"handle_{side}_bottom", (0.13, 0.006, 0.008), (0.06, y, -0.009), m["metal"]))
+        parts.append(box(f"handle_{side}_end", (0.012, 0.006, 0.026), (0.12, y, 0.0), m["metal"]))
+        for i in range(3):  # skeleton cross-braces
+            parts.append(box(f"handle_{side}_brace_{i}", (0.006, 0.006, 0.018), (0.02 + i * 0.035, y, 0.0), m["metal"]))
+    return parts
+
+
+# --- First-person arms (view space: eye at origin, +Y forward, +Z up, screen-right = +X) -----
+
+def arm_segment(name, start, end, radius, mat):
+    start, end = Vector(start), Vector(end)
+    mid = (start + end) * 0.5
+    direction = end - start
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=radius, depth=direction.length, location=mid)
+    o = bpy.context.active_object
+    o.name = name
+    o.rotation_mode = 'QUATERNION'
+    o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(direction.normalized())
+    o.data.materials.append(mat)
+    return o
+
+
+FPS = 30
+VIEW_OFFSET = Vector((0.11, 0.26, -0.17))   # grip position in view space
+
+
+def to_view(p):
+    """Weapon world space (barrel -X) -> view space (barrel +Y), offset to the grip position."""
+    return Vector((p[1], -p[0], p[2])) + VIEW_OFFSET
+
+
+def rig_bone(eb, name, head, parent=None, length=0.06, deform=False):
+    b = eb.new(name)
+    b.head = Vector(head)
+    b.tail = Vector(head) + Vector((0, length, 0))
+    b.roll = 0.0
+    b.parent = parent
+    b.use_deform = deform
+    return b
+
+
+def arm_chain(eb, side, hand_pos, root, shoulder=None):
+    sign = 1.0 if side == "r" else -1.0
+    if shoulder is None:
+        reach = Vector((0.26 * sign, -1.0, -0.5)).normalized()
+        shoulder = hand_pos + reach * 0.50
+    shoulder = Vector(shoulder)
+    mid = (shoulder + hand_pos) * 0.5
+    elbow = mid + Vector((0.08 * sign, 0.0, -0.12))  # bent outward and down
+    up = eb.new("upperarm_" + side); up.head, up.tail, up.parent = shoulder, elbow, root
+    fo = eb.new("forearm_" + side); fo.head, fo.tail, fo.parent, fo.use_connect = elbow, hand_pos, up, True
+    hd = rig_bone(eb, "hand_" + side, hand_pos, fo, 0.09, deform=True)
+    pole = rig_bone(eb, "pole_" + side, elbow + Vector((0.25 * sign, 0.0, -0.25)), root)
+    return up, fo, hd, pole
+
+
+# Fingers in view space, offsets from the hand position (right +X, forward +Y, up +Z).
+# Right hand: palm on the right of the pistol grip, fingers round the front, index on the
+# trigger, thumb over the left. Left hand: palm under the handguard, fingers curled up the right
+# side, thumb along the left. (bone, head, mid, tip)
+def finger_layout(side):
+    if side == "r":
+        out = [("index", (0.020, 0.010, 0.012), (0.012, 0.040, 0.012), (-0.002, 0.050, 0.006))]
+        for i, f in enumerate(("middle", "ring", "pinky")):
+            z = -0.022 - 0.018 * i
+            out.append((f, (0.022, 0.006, z), (0.012, 0.032, z), (-0.012, 0.030, z - 0.002)))
+        out.append(("thumb", (0.015, -0.006, 0.020), (-0.010, 0.0, 0.030), (-0.026, 0.020, 0.030)))
+        return out
+    # Left: back of the hand on the handguard's left (visible) side, fingers under it and up the
+    # right side, thumb over the top-left.
+    out = []
+    for i, f in enumerate(("index", "middle", "ring", "pinky")):
+        y = 0.026 - 0.017 * i
+        out.append((f, (-0.022, y, -0.032), (0.012, y, -0.036), (0.030, y, -0.008)))
+    out.append(("thumb", (-0.032, -0.026, -0.004), (-0.030, 0.0, 0.022), (-0.008, 0.026, 0.032)))
+    return out
+
+
+def finger_bones(eb, side, hand):
+    """Two bones per finger (<finger>_01_<side>, _02_<side>) under hand_<side>."""
+    base = Vector(eb["hand_" + side].head)
+    for finger, head, mid, tip in finger_layout(side):
+        b1 = eb.new(f"{finger}_01_{side}")
+        b1.head, b1.tail, b1.parent = base + Vector(head), base + Vector(mid), hand
+        b2 = eb.new(f"{finger}_02_{side}")
+        b2.head, b2.tail, b2.parent, b2.use_connect = base + Vector(mid), base + Vector(tip), b1, True
+
+
+def finger_keys(side, frame, open_amount):
+    """Opens (+) or re-curls (0) the fingers of one hand at `frame` (degrees about the bones' X)."""
+    keys = []
+    for finger in ("index", "middle", "ring", "pinky", "thumb"):
+        if side == "r" and finger == "index":
+            continue  # the trigger finger is posed by its own keys
+        keys.append((frame, f"{finger}_01_{side}", (0, 0, 0), (-open_amount, 0, 0)))
+        keys.append((frame, f"{finger}_02_{side}", (0, 0, 0), (-open_amount * 0.6, 0, 0)))
+    return keys
+
+
+def fp_hold(left="handguard"):
+    """Hand hints for fp_arms (view space). Right hand: palm on the pistol grip's right side,
+    fingers round the front. left: "handguard" (cupped under the fore-end), "pistol" (wrapped
+    round the right hand from the left) or "away" (relaxed, out of view: one-handed weapons).
+    Shoulders are placed relative to the hands so the arms always reach and stay off screen."""
+    V = Vector
+
+    def hands(gr, gl, weapon_id=None):
+        right = dict(grip=gr + V((0.024, 0.0, -0.01)), fingers=V((0.0, 1.0, -0.35)), palm=V((-1.0, 0.0, 0.0)),
+                     shoulder=gr + V((0.13, -0.30, -0.16)), pole=gr + V((0.34, -0.24, -0.38)))
+        if left == "handguard":
+            l = dict(grip=gl + V((-0.004, 0.0, -0.016)), fingers=V((0.30, 0.95, 0.05)), palm=V((0.25, 0.0, 1.0)),
+                     shoulder=gl + V((-0.33, -0.31, -0.20)), pole=gl + V((-0.61, -0.31, -0.44)))
+        elif left == "pistol":
+            l = dict(grip=gl + V((-0.02, 0.0, 0.0)), fingers=V((0.25, 0.8, -0.45)), palm=V((1.0, 0.0, 0.25)),
+                     shoulder=gl + V((-0.30, -0.28, -0.22)), pole=gl + V((-0.55, -0.25, -0.45)))
+        else:
+            l = dict(grip=gl, fingers=V((0.2, 1.0, 0.0)), palm=V((0.3, 0.0, 1.0)),
+                     shoulder=gl + V((-0.30, -0.25, -0.15)), pole=gl + V((-0.55, -0.25, -0.40)))
+        out = {"r": right, "l": l}
+        # Per-weapon adjustments edited in Wrench (Model Inspector > Hands): metre offsets in
+        # view space added to the preset ("grip", "shoulder"), or replacement directions
+        # ("fingers", "palm").
+        override = load_hold(weapon_id)
+        for side in ("r", "l"):
+            for key, value in override.get(side, {}).items():
+                if key in ("grip", "shoulder", "pole"):
+                    out[side][key] = out[side][key] + V(value)
+                elif key in ("fingers", "palm"):
+                    out[side][key] = V(value)
+        return out
+    return hands
+
+
+HOLDS_DIR = os.path.join(ROOT, "assets_src", "viewmodel_holds")
+
+
+def load_hold(weapon_id):
+    """assets_src/viewmodel_holds/<weapon_id>.json, or {} (see fp_hold)."""
+    import json
+    path = os.path.join(HOLDS_DIR, f"{weapon_id}.json") if weapon_id else ""
+    if not path or not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def skin_rigid(obj, bone):
+    vg = obj.vertex_groups.new(name=bone)
+    vg.add(list(range(len(obj.data.vertices))), 1.0, 'REPLACE')
+
+
+def build_rifle_viewmodel_rig():
+    build_viewmodel_rig("rifle", rifle_parts, {"magazine": "magazine", "bolt": "bolt"},
+                        grip_r=(0.02, 0.0, -0.02), grip_l=(-0.42, 0.0, 0.0),
+                        bones={"magazine": (-0.19, 0.0, 0.01), "bolt": (-0.02, 0.04, 0.075)},
+                        clips=rifle_viewmodel_clips(), fp_hands=fp_hold("handguard"))
+
+
+def build_viewmodel_rig(weapon_id, parts_fn, roles, grip_r, grip_l, bones, clips, offset=None,
+                        materials=None, sockets=None, keep_scene=False, mesh_hook=None, export=True, keep_uvs=False, shoulders=None, fp_hands=None):
+    """Animated first-person rig: weapon parts whose names start with a key of `roles` are skinned to
+    that bone (child of 'weapon', head at bones[bone], weapon space); arms follow ik_hand_r/l by IK.
+    sockets: {name: weapon-space position} -> non-deforming bones under 'weapon' (muzzle, eject...).
+    mesh_hook(meshes) runs on the posed weapon meshes before skinning (e.g. an AO bake)."""
+    global VIEW_OFFSET
+    default_offset = VIEW_OFFSET
+    if offset is not None:  # where the grip sits in view space (short guns sit higher and closer)
+        VIEW_OFFSET = Vector(offset)
+    if not keep_scene:
+        reset()
+    m = materials() if materials else textured_weapon_materials()
+    sleeve = material("os_arms_sleeve", (0.10, 0.11, 0.12), 0.85)
+    glove = material("os_arms_glove", (0.03, 0.03, 0.03), 0.7)
+    groups = {"weapon": []}
+    for part in parts_fn(m):
+        role = next((bone for prefix, bone in roles.items() if part.name.startswith(prefix)), "weapon")
+        groups.setdefault(role, []).append(part)
+    meshes = {}
+    for role, objs in groups.items():
+        o = join(objs, "vm_" + role)
+        if not keep_uvs:  # imported models keep their authored UVs
+            unwrap(o)
+        o.rotation_euler = (0.0, 0.0, -math.pi / 2)
+        o.location = VIEW_OFFSET
+        select_only([o])
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        meshes[role] = o
+
+    grip_r = to_view(grip_r)
+    grip_l = to_view(grip_l)
+    fp = None
+    if fp_hands:  # realistic MPFB arms posed onto this weapon, fingers gripping it
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import fp_arms
+        fp = fp_arms.build_arms(list(meshes.values()), fp_hands(grip_r, grip_l, weapon_id))
+
+    bpy.ops.object.armature_add(location=(0, 0, 0))
+    arm = bpy.context.active_object
+    arm.name = "vm_rig"
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb = arm.data.edit_bones
+    eb.remove(eb[0])
+    root = rig_bone(eb, "root", (0, 0, 0), None, 0.05, deform=True)
+    weapon = rig_bone(eb, "weapon", grip_r, root, 0.1, deform=True)
+    for bone, head in bones.items():
+        rig_bone(eb, bone, to_view(head), weapon, 0.05, deform=True)
+    for name, head in (sockets or {}).items():
+        rig_bone(eb, name, to_view(head), weapon, 0.03)
+    if fp:
+        for name, head, tail, z_axis, parent in fp[0]:
+            b = eb.new(name)
+            b.head, b.tail = head, tail
+            b.align_roll(z_axis)
+            b.parent = eb[parent] if parent else root
+        # IK targets sit at the wrists so the rest pose is exactly the baked grip.
+        rig_bone(eb, "ik_hand_r", eb["forearm_r"].tail, weapon, 0.09)
+        rig_bone(eb, "ik_hand_l", eb["forearm_l"].tail, weapon, 0.09)
+    else:
+        rig_bone(eb, "ik_hand_r", grip_r, weapon, 0.09)
+        rig_bone(eb, "ik_hand_l", grip_l, weapon, 0.09)
+        chains = {side: arm_chain(eb, side, pos, root, (shoulders or {}).get(side))
+                  for side, pos in (("r", grip_r), ("l", grip_l))}
+        for side in ("r", "l"):
+            finger_bones(eb, side, eb["hand_" + side])
+    rest = {name: (b.head.copy(), b.tail.copy()) for name, b in eb.items()}
+    bpy.ops.object.mode_set(mode='POSE')
+    for side in ("r", "l"):
+        ik = arm.pose.bones["forearm_" + side].constraints.new('IK')
+        ik.target, ik.subtarget = arm, "ik_hand_" + side
+        if not fp:
+            ik.pole_target, ik.pole_subtarget = arm, "pole_" + side
+            ik.pole_angle = math.radians(-90)
+        ik.chain_count = 2
+        cr = arm.pose.bones["hand_" + side].constraints.new('COPY_ROTATION')
+        cr.target, cr.subtarget = arm, "ik_hand_" + side
+        if fp:  # keep the baked hand orientation; follow only the target's rotation deltas
+            cr.target_space = cr.owner_space = 'LOCAL'
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+    # Arms: sleeves on the arm bones, gloved hands (palm + finger block + thumb) on the hands.
+    arm_meshes = [fp[1]] if fp else []
+    for side in (() if fp else ("r", "l")):
+        sign = 1.0 if side == "r" else -1.0
+        for bone, radius, mat in (("upperarm_" + side, 0.040, sleeve), ("forearm_" + side, 0.029, sleeve)):
+            head, tail = rest[bone]
+            seg = arm_segment(bone + "_mesh", head, tail, radius, mat)
+            skin_rigid(seg, bone)
+            arm_meshes.append(seg)
+        head, _ = rest["hand_" + side]
+        # Palm: back of the hand to the right of the grip (right) / under the handguard (left).
+        palm_size, palm_offset = (((0.026, 0.075, 0.080), (0.030, 0.0, -0.018)) if side == "r"
+                                  else ((0.024, 0.080, 0.070), (-0.034, 0.0, -0.012)))
+        h = box(f"hand_{side}_palm", palm_size, head + Vector(palm_offset), glove)
+        h.modifiers.new("bevel", 'BEVEL').width = 0.008
+        select_only([h])
+        bpy.ops.object.modifier_apply(modifier="bevel")
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        skin_rigid(h, "hand_" + side)
+        arm_meshes.append(h)
+        for finger, *_ in finger_layout(side):
+            for seg, radius in (("01", 0.0095), ("02", 0.0085)):
+                bone = f"{finger}_{seg}_{side}"
+                f_head, f_tail = rest[bone]
+                seg_mesh = arm_segment(bone + "_mesh", f_head, f_tail, radius, glove)
+                bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+                skin_rigid(seg_mesh, bone)
+                arm_meshes.append(seg_mesh)
+    if mesh_hook:
+        mesh_hook(list(meshes.values()), arm_meshes)
+    for role, o in meshes.items():
+        skin_rigid(o, role)
+    body = join(list(meshes.values()) + arm_meshes, "vm_" + weapon_id)
+    if fp:  # MPFB arms are organic: smooth them (gun edges above 60 degrees stay sharp)
+        bpy.ops.object.shade_smooth_by_angle(angle=math.radians(60))
+    body.parent = arm
+    mod = body.modifiers.new("Armature", 'ARMATURE')
+    mod.object = arm
+
+    VIEW_OFFSET = default_offset
+    animate_rig(arm, clips)
+    if export:
+        import openstrike_addon as addon
+        print("wrote", os.path.relpath(addon.export_glb([arm, body], "viewmodel", weapon_id, os.path.join(ROOT, "assets")), ROOT))
+    print("viewmodel clips:", list(clips))
+    return arm, body
+
+
+def rifle_viewmodel_clips():
+    """Keyframes per clip: {clip: [(frame, bone, location, rotation_degrees), ...]}.
+    Bones not listed in a clip stay at rest. Timings are authored at 30 fps; reload clips are
+    stretched by the game to the weapon's gameplay reload time."""
+    rest = ((0, 0, 0), (0, 0, 0))
+    hand_l_on_mag = (0.01, -0.39, -0.08)    # ik_hand_l offset from the handguard to the magazine
+    hand_l_down = (0.02, -0.40, -0.32)
+    hand_l_bolt = (0.07, -0.02, 0.07)       # reach over to the charging handle (right side)
+    clip = {}
+    clip["idle"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (30, "weapon", (0, 0.002, 0.003), (0.6, 0, 0)),
+                    (60, "weapon", (0, 0, 0), (0, 0, 0))]
+    clip["draw"] = [(0, "weapon", (0.04, -0.12, -0.28), (-55, 0, 25)), (12, "weapon", (0, 0.01, 0.005), (3, 0, 0)),
+                    (18, "weapon", (0, 0, 0), (0, 0, 0))]
+    clip["fire"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (1, "weapon", (0, -0.022, 0.004), (2.5, 0, 0.4)),
+                    (5, "weapon", (0, 0, 0), (0, 0, 0)),
+                    (0, "bolt", (0, 0, 0), (0, 0, 0)), (1, "bolt", (0, -0.07, 0), (0, 0, 0)), (4, "bolt", (0, 0, 0), (0, 0, 0))]
+    tilt = (0.0, 0.03, 0.02)
+    reload = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (10, "weapon", tilt, (8, 28, 0)), (52, "weapon", tilt, (8, 28, 0)),
+              (64, "weapon", (0, 0, 0), (0, 0, 0)),
+              (0, "magazine", (0, 0, 0), (0, 0, 0)), (14, "magazine", (0, 0, 0), (0, 0, 0)),
+              (18, "magazine", (0, -0.02, -0.06), (-15, 0, 0)), (26, "magazine", (0, -0.03, -0.45), (-40, 0, 0)),
+              (30, "magazine", (0.01, -0.02, -0.30), (-20, 0, 0)), (40, "magazine", (0, -0.01, -0.06), (-8, 0, 0)),
+              (46, "magazine", (0, 0, 0), (0, 0, 0)),
+              (0, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (12, "ik_hand_l", hand_l_on_mag, (0, 0, 0)),
+              (18, "ik_hand_l", (0.01, -0.41, -0.14), (0, 0, 0)), (26, "ik_hand_l", hand_l_down, (0, 0, 0)),
+              (32, "ik_hand_l", (0.01, -0.40, -0.30), (0, 0, 0)), (40, "ik_hand_l", (0.01, -0.40, -0.14), (0, 0, 0)),
+              (46, "ik_hand_l", hand_l_on_mag, (0, 0, 0)), (56, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+    clip["reload"] = reload + [(64, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+    # Empty: same magazine change, then the left hand racks the bolt before returning.
+    clip["reload_empty"] = [k for k in reload if not (k[1] == "weapon" and k[0] >= 52) and
+                            not (k[1] == "ik_hand_l" and k[0] >= 56)] + [
+        (60, "ik_hand_l", hand_l_bolt, (0, 0, 0)), (64, "ik_hand_l", (hand_l_bolt[0], hand_l_bolt[1] - 0.08, hand_l_bolt[2]), (0, 0, 0)),
+        (70, "ik_hand_l", (0, 0, 0), (0, 0, 0)),
+        (60, "bolt", (0, 0, 0), (0, 0, 0)), (64, "bolt", (0, -0.08, 0), (0, 0, 0)), (66, "bolt", (0, 0, 0), (0, 0, 0)),
+        (66, "weapon", tilt, (8, 28, 0)), (78, "weapon", (0, 0, 0), (0, 0, 0))]
+    clip["inspect"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (20, "weapon", (-0.06, 0.03, 0.06), (10, -15, 55)),
+                       (50, "weapon", (-0.06, 0.03, 0.06), (10, -20, 60)), (65, "weapon", (-0.03, 0.04, 0.05), (-5, 60, 20)),
+                       (90, "weapon", (-0.03, 0.04, 0.05), (-5, 65, 18)), (110, "weapon", (0, 0, 0), (0, 0, 0))]
+    return clip
+
+
+def shotgun_viewmodel_clips():
+    """Pump shotgun clips. Fire kicks hard then racks the pump (left hand rides it); reload pushes
+    shells one at a time into the loading port (the game stretches it to the reload time)."""
+    pump_back = (0, -0.09, 0)      # weapon space -X is view +Y, so back toward the player is -Y
+    clip = {}
+    clip["idle"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (30, "weapon", (0, 0.002, 0.003), (0.6, 0, 0)),
+                    (60, "weapon", (0, 0, 0), (0, 0, 0))]
+    clip["draw"] = [(0, "weapon", (0.05, -0.12, -0.28), (-50, 0, 20)), (12, "weapon", (0, 0.01, 0.005), (3, 0, 0)),
+                    (18, "weapon", (0, 0, 0), (0, 0, 0)),
+                    (12, "pump", (0, 0, 0), (0, 0, 0)), (15, "pump", pump_back, (0, 0, 0)), (18, "pump", (0, 0, 0), (0, 0, 0)),
+                    (12, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (15, "ik_hand_l", pump_back, (0, 0, 0)),
+                    (18, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+    clip["fire"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (1, "weapon", (0, -0.05, 0.012), (7, 0, 1)),
+                    (8, "weapon", (0, -0.01, 0), (1, 0, 0)), (22, "weapon", (0, 0, 0), (0, 0, 0)),
+                    (0, "pump", (0, 0, 0), (0, 0, 0)), (8, "pump", (0, 0, 0), (0, 0, 0)),
+                    (12, "pump", pump_back, (0, 0, 0)), (17, "pump", (0, 0, 0), (0, 0, 0)),
+                    (0, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (8, "ik_hand_l", (0, 0, 0), (0, 0, 0)),
+                    (12, "ik_hand_l", pump_back, (0, 0, 0)), (17, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+    roll = (0.02, 0.02, 0.03)
+    reload = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (8, "weapon", roll, (6, -30, 0)), (92, "weapon", roll, (6, -30, 0)),
+              (100, "weapon", (0, 0, 0), (0, 0, 0)),
+              (0, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+    port = (0.0, 0.22, -0.05)        # under the receiver, from the fore-end grip
+    pocket = (0.06, 0.20, -0.30)     # down to the belt for the next shell
+    for i in range(4):
+        f = 10 + i * 20
+        reload += [(f, "ik_hand_l", pocket, (0, 0, 0)), (f + 10, "ik_hand_l", port, (0, 0, 0)),
+                   (f + 14, "ik_hand_l", (port[0], port[1] + 0.03, port[2] + 0.02), (0, 0, 0))]
+    reload += [(96, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+    clip["reload"] = reload
+    clip["inspect"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (20, "weapon", (-0.05, 0.03, 0.06), (10, -10, 50)),
+                       (50, "weapon", (-0.05, 0.03, 0.06), (10, -15, 55)), (65, "weapon", (-0.02, 0.04, 0.04), (-5, 55, 15)),
+                       (85, "weapon", (-0.02, 0.04, 0.04), (-5, 60, 15)), (100, "weapon", (0, 0, 0), (0, 0, 0)),
+                       (88, "pump", (0, 0, 0), (0, 0, 0)), (92, "pump", pump_back, (0, 0, 0)), (96, "pump", (0, 0, 0), (0, 0, 0)),
+                       (88, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (92, "ik_hand_l", pump_back, (0, 0, 0)),
+                       (96, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+    return clip
+
+
+def common_clips(draw_from):
+    idle = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (30, "weapon", (0, 0.002, 0.003), (0.6, 0, 0)),
+            (60, "weapon", (0, 0, 0), (0, 0, 0))]
+    draw = [(0, "weapon", draw_from, (-50, 0, 20)), (12, "weapon", (0, 0.01, 0.005), (3, 0, 0)),
+            (18, "weapon", (0, 0, 0), (0, 0, 0))]
+    return idle, draw
+
+
+def magazine_swap(start, hand_mag, hand_down, drop, tilt, tilt_rot, end):
+    """Weapon tilts, the left hand pulls the magazine (it falls), fetches a fresh one and seats it."""
+    s = start
+    return [(s, "weapon", (0, 0, 0), (0, 0, 0)), (s + 8, "weapon", tilt, tilt_rot), (end - 10, "weapon", tilt, tilt_rot),
+            (end, "weapon", (0, 0, 0), (0, 0, 0)),
+            (s, "magazine", (0, 0, 0), (0, 0, 0)), (s + 12, "magazine", (0, 0, 0), (0, 0, 0)),
+            (s + 20, "magazine", drop, (-35, 0, 0)), (s + 24, "magazine", (0, 0, -0.30), (0, 0, 0)),
+            (s + 34, "magazine", (0, 0, -0.06), (0, 0, 0)), (s + 40, "magazine", (0, 0, 0), (0, 0, 0)),
+            (s, "ik_hand_l", (0, 0, 0), (0, 0, 0)), (s + 10, "ik_hand_l", hand_mag, (0, 0, 0)),
+            (s + 20, "ik_hand_l", hand_down, (0, 0, 0)),
+            (s + 34, "ik_hand_l", (hand_mag[0], hand_mag[1], hand_mag[2] - 0.06), (0, 0, 0)),
+            (s + 40, "ik_hand_l", hand_mag, (0, 0, 0)), (end - 4, "ik_hand_l", (0, 0, 0), (0, 0, 0))]
+
+
+def pistol_viewmodel_clips():
+    """Pistol: slide cycles on fire; empty reload starts with the slide locked back and releases it."""
+    slide_back = (0, -0.035, 0)
+    idle, draw = common_clips((0.03, -0.10, -0.26))
+    clip = {"idle": idle, "draw": draw}
+    clip["fire"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (1, "weapon", (0, -0.02, 0.01), (6, 0, 0.5)),
+                    (6, "weapon", (0, 0, 0), (0, 0, 0)),
+                    (0, "slide", (0, 0, 0), (0, 0, 0)), (1, "slide", slide_back, (0, 0, 0)), (3, "slide", (0, 0, 0), (0, 0, 0))]
+    swap = magazine_swap(0, (0.0, 0.0, -0.10), (-0.06, -0.04, -0.30), (0, -0.01, -0.45),
+                         (0.0, 0.02, 0.02), (10, -25, 0), 52)
+    clip["reload"] = swap
+    clip["reload_empty"] = swap + [(0, "slide", slide_back, (0, 0, 0)), (44, "slide", slide_back, (0, 0, 0)),
+                                   (46, "slide", (0, 0, 0), (0, 0, 0))]
+    clip["inspect"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (18, "weapon", (-0.04, 0.03, 0.05), (10, -10, 60)),
+                       (45, "weapon", (-0.04, 0.03, 0.05), (10, -15, 65)), (60, "weapon", (-0.02, 0.03, 0.04), (0, 50, 15)),
+                       (80, "weapon", (-0.02, 0.03, 0.04), (0, 55, 15)), (95, "weapon", (0, 0, 0), (0, 0, 0))]
+    return clip
+
+
+def bolt_cycle(start, hand_on_bolt):
+    """Right hand leaves the grip, lifts the bolt, pulls it back, pushes it home and returns (16 frames)."""
+    s = start
+    lift = (0, -60, 0)            # rotate around the barrel axis: handle up
+    back = (0, -0.08, 0)
+    h = hand_on_bolt
+    return [(s, "bolt", (0, 0, 0), (0, 0, 0)), (s + 4, "bolt", (0, 0, 0), (0, 0, 0)), (s + 7, "bolt", (0, 0, 0), lift),
+            (s + 11, "bolt", back, lift), (s + 15, "bolt", (0, 0, 0), lift), (s + 18, "bolt", (0, 0, 0), (0, 0, 0)),
+            (s, "ik_hand_r", (0, 0, 0), (0, 0, 0)), (s + 4, "ik_hand_r", h, (0, 0, 0)),
+            (s + 7, "ik_hand_r", (h[0] - 0.01, h[1], h[2] + 0.03), (0, 0, 0)),
+            (s + 11, "ik_hand_r", (h[0] - 0.01, h[1] - 0.08, h[2] + 0.03), (0, 0, 0)),
+            (s + 15, "ik_hand_r", (h[0] - 0.01, h[1], h[2] + 0.03), (0, 0, 0)),
+            (s + 18, "ik_hand_r", h, (0, 0, 0)), (s + 24, "ik_hand_r", (0, 0, 0), (0, 0, 0))]
+
+
+def sniper_viewmodel_clips():
+    """Bolt-action: every shot is followed by a bolt cycle by the right hand (fire clip ~1.4 s)."""
+    hand_on_bolt = (0.07, 0.02, 0.09)   # grip -> bolt knob, view space
+    idle, draw = common_clips((0.05, -0.14, -0.30))
+    clip = {"idle": idle, "draw": draw}
+    clip["fire"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (2, "weapon", (0, -0.06, 0.02), (9, 0, 1.5)),
+                    (10, "weapon", (0, -0.01, 0), (1, 0, 0)), (14, "weapon", (0, 0, 0), (0, 0, 0)),
+                    (30, "weapon", (0.0, 0.0, 0.0), (0, 8, 0)), (42, "weapon", (0, 0, 0), (0, 0, 0))] + bolt_cycle(14, hand_on_bolt)
+    swap = magazine_swap(0, (0.0, -0.33, -0.06), (-0.04, -0.34, -0.32), (0, -0.01, -0.45),
+                         (0.0, 0.03, 0.02), (8, 25, 0), 60)
+    clip["reload"] = swap
+    clip["reload_empty"] = [k for k in swap if not (k[1] == "weapon" and k[0] >= 50)] + bolt_cycle(56, hand_on_bolt) + [
+        (78, "weapon", (0.0, 0.03, 0.02), (8, 25, 0)), (88, "weapon", (0, 0, 0), (0, 0, 0))]
+    clip["inspect"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (20, "weapon", (-0.05, 0.03, 0.06), (10, -10, 50)),
+                       (50, "weapon", (-0.05, 0.03, 0.06), (10, -15, 55)), (65, "weapon", (-0.02, 0.04, 0.04), (-5, 55, 15)),
+                       (85, "weapon", (-0.02, 0.04, 0.04), (-5, 60, 15)), (100, "weapon", (0, 0, 0), (0, 0, 0))]
+    return clip
+
+
+def knife_viewmodel_clips():
+    """One-handed knife: draw twirls the blade, fire is a right-to-left slash, inspect turns the
+    blade over and flips it. No reload. Weapon-bone offsets are in view space (X right, Y fwd, Z up)."""
+    idle, _ = common_clips((0, 0, 0))
+    clip = {"idle": idle}
+    clip["draw"] = [(0, "weapon", (0.04, -0.10, -0.25), (-40, -360, 0)), (14, "weapon", (0, 0.01, 0.01), (4, 0, 0)),
+                    (20, "weapon", (0, 0, 0), (0, 0, 0))]
+    clip["fire"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (3, "weapon", (0.07, -0.03, 0.05), (10, 0, -35)),
+                    (7, "weapon", (-0.20, 0.10, -0.03), (-15, -35, 65)), (10, "weapon", (-0.17, 0.06, -0.05), (-10, -30, 55)),
+                    (16, "weapon", (0, 0, 0), (0, 0, 0))]
+    clip["inspect"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (18, "weapon", (-0.08, 0.02, 0.07), (5, -80, 40)),
+                       (48, "weapon", (-0.08, 0.02, 0.07), (5, -90, 45)), (62, "weapon", (-0.06, 0.03, 0.08), (5, 90, 45)),
+                       (85, "weapon", (-0.06, 0.03, 0.08), (5, 95, 45)), (96, "weapon", (0.0, 0.0, 0.04), (0, 360, 0)),
+                       (104, "weapon", (0, 0, 0), (0, 360, 0))]
+    return clip
+
+
+def animate_rig(arm, clips):
+    arm.animation_data_create()
+    bpy.context.scene.render.fps = FPS
+    for name, keys in clips.items():
+        act = bpy.data.actions.new(name)
+        arm.animation_data.action = act
+        for pb in arm.pose.bones:
+            pb.rotation_mode = 'XYZ'
+            pb.location = (0, 0, 0)
+            pb.rotation_euler = (0, 0, 0)
+        for frame, bone, loc, rot in sorted(keys, key=lambda k: k[0]):
+            pb = arm.pose.bones[bone]
+            pb.location = loc
+            pb.rotation_euler = tuple(math.radians(r) for r in rot)
+            pb.keyframe_insert("location", frame=frame)
+            pb.keyframe_insert("rotation_euler", frame=frame)
+        track = arm.animation_data.nla_tracks.new()
+        track.name = name
+        track.strips.new(name, 0, act)
+        arm.animation_data.action = None
+
+
+def build_weapons():
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import openstrike_addon as addon
+    assets = os.path.join(ROOT, "assets")
+    # The rifle is the PBR vertical slice: textured materials exported through the add-on.
+    reset()
+    for name, parts_fn in (("rifle", rifle_parts), ("shotgun", shotgun_parts), ("pistol", pistol_parts),
+                           ("sniper", sniper_parts), ("knife", knife_parts), ("usp_s", usp_s_parts),
+                           ("glock17", glock17_parts), ("awp", awp_parts), ("m9_bayonet", m9_bayonet_parts),
+                           ("butterfly", butterfly_parts)):
+        reset()
+        w = join(parts_fn(textured_weapon_materials()), name)
+        unwrap(w)
+        print("wrote", os.path.relpath(addon.export_glb([w], "weapon", name, assets), ROOT))
+    build_viewmodels()
+
+
+def build_viewmodels(only=None):
+    """First-person rigs (all, or the ids in `only`). Positions in view space: right +X,
+    forward +Y, up +Z, metres."""
+    rigs = {
+        "rifle": build_rifle_viewmodel_rig,
+        "shotgun": lambda: build_viewmodel_rig("shotgun", shotgun_parts, {"pump": "pump"},
+                                               grip_r=(0.02, 0.0, -0.02), grip_l=(-0.36, 0.0, 0.01),
+                                               bones={"pump": (-0.36, 0.0, 0.04)}, clips=shotgun_viewmodel_clips(),
+                                               fp_hands=fp_hold("handguard")),
+        "pistol": lambda: build_viewmodel_rig("pistol", pistol_parts, {"slide": "slide", "magazine": "magazine"},
+                                              grip_r=(0.02, 0.0, -0.02), grip_l=(0.03, -0.03, -0.06),
+                                              bones={"slide": (-0.06, 0.0, 0.055), "magazine": (0.028, 0.0, 0.0)},
+                                              clips=pistol_viewmodel_clips(), offset=(0.09, 0.30, -0.11),
+                                              fp_hands=fp_hold("pistol")),
+        "sniper": lambda: build_viewmodel_rig("sniper", sniper_parts, {"bolt": "bolt", "magazine": "magazine"},
+                                              grip_r=(0.02, 0.0, -0.02), grip_l=(-0.45, 0.0, 0.0),
+                                              bones={"bolt": (0.02, 0.02, 0.07), "magazine": (-0.12, 0.0, 0.02)},
+                                              clips=sniper_viewmodel_clips(), fp_hands=fp_hold("handguard")),
+        # One-handed: the left hand rests out of view below the screen.
+        "knife": lambda: build_viewmodel_rig("knife", knife_parts, {}, grip_r=(0.04, 0.0, 0.0),
+                                             grip_l=(0.10, -0.30, -0.45), bones={}, clips=knife_viewmodel_clips(),
+                                             offset=(0.15, 0.32, -0.16), fp_hands=fp_hold("away")),
+    }
+    pistol_rig = lambda wid, fn: lambda: build_viewmodel_rig(  # noqa: E731
+        wid, fn, {"slide": "slide", "magazine": "magazine"}, grip_r=(0.02, 0.0, -0.02), grip_l=(0.03, -0.03, -0.06),
+        bones={"slide": (-0.06, 0.0, 0.055), "magazine": (0.028, 0.0, 0.0)}, clips=pistol_viewmodel_clips(),
+        offset=(0.09, 0.30, -0.11), fp_hands=fp_hold("pistol"))
+    knife_rig = lambda wid, fn: lambda: build_viewmodel_rig(  # noqa: E731
+        wid, fn, {}, grip_r=(0.04, 0.0, 0.0), grip_l=(0.10, -0.30, -0.45), bones={}, clips=knife_viewmodel_clips(),
+        offset=(0.15, 0.32, -0.16), fp_hands=fp_hold("away"))
+    rigs["usp_s"] = pistol_rig("usp_s", usp_s_parts)
+    rigs["glock17"] = pistol_rig("glock17", glock17_parts)
+    rigs["m9_bayonet"] = knife_rig("m9_bayonet", m9_bayonet_parts)
+    rigs["butterfly"] = knife_rig("butterfly", butterfly_parts)
+    rigs["awp"] = lambda: build_viewmodel_rig("awp", awp_parts, {"bolt": "bolt", "magazine": "magazine"},
+                                              grip_r=(0.03, 0.0, -0.02), grip_l=(-0.45, 0.0, 0.0),
+                                              bones={"bolt": (0.02, 0.02, 0.072), "magazine": (-0.12, 0.0, 0.02)},
+                                              clips=sniper_viewmodel_clips(), offset=(0.13, 0.31, -0.21),
+                                              fp_hands=fp_hold("handguard"))
+    for weapon_id, build in rigs.items():
+        if only is None or weapon_id in only:
+            build()
+
+if __name__ == "__main__":
+    only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if len(only) == 2 and only[0] == "viewmodel":  # -- viewmodel <id>: rebuild one rig (Wrench)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        build_viewmodels({only[1]})
+        sys.exit(0)
+    if not only or "weapons" in only:
+        build_weapons()
+    if not only or "mannequin" in only:
+        build_mannequin()

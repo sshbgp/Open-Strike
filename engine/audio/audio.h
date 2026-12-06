@@ -11,8 +11,8 @@
 
 namespace ose {
 
-// Small SDL3-backed mixer for local/UI/gameplay sounds. 3D positional routing can
-// be layered on top by supplying per-voice gain/pan in a later pass.
+// Small SDL3-backed stereo mixer. Positional sound: compute gain/pan with
+// spatialize() (engine/audio/spatial.h) and pass them to play().
 class AudioEngine {
   public:
     AudioEngine() = default;
@@ -29,7 +29,13 @@ class AudioEngine {
 
     [[nodiscard]] bool load_clip(const std::string& name, const std::string& path,
                                  std::string& error);
-    void play(const std::string& name, float gain = 1.0f);
+    // Adds or replaces a clip from 48 kHz mono float samples (e.g. synthesized sounds).
+    void add_clip(const std::string& name, std::vector<float> samples);
+    [[nodiscard]] bool has_clip(const std::string& name);
+    // pan: -1 = left, 0 = centre, 1 = right (constant-power).
+    // lowpass_hz: one-pole filter on this voice (distance / behind-the-listener muffling);
+    // 0 = unfiltered.
+    void play(const std::string& name, float gain = 1.0f, float pan = 0.0f, float lowpass_hz = 0.0f);
     void set_master_volume(float volume);
     void set_muted(bool muted);
 
@@ -41,8 +47,11 @@ class AudioEngine {
     struct Voice {
         const Clip* clip = nullptr;
         std::size_t cursor = 0;
-        float gain = 1.0f;
+        float gain_left = 1.0f;
+        float gain_right = 1.0f;
         bool active = false;
+        float filter_a = 1.0f; // one-pole coefficient, 1 = unfiltered
+        float filter_y = 0.0f;
     };
 
     static void SDLCALL audio_callback(void* userdata, SDL_AudioStream* stream,

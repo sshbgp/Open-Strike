@@ -351,7 +351,7 @@ bool Match::defuse_bomb(uint32_t player_id) {
     return true;
 }
 
-void Match::on_player_killed(uint32_t killer_id, uint32_t victim_id) {
+void Match::on_player_killed(uint32_t killer_id, uint32_t victim_id, int kill_reward) {
     if (phase_ != RoundPhase::live) {
         return;
     }
@@ -366,7 +366,7 @@ void Match::on_player_killed(uint32_t killer_id, uint32_t victim_id) {
         killer != nullptr && killer->id != victim->id) {
         killer->kills = static_cast<uint16_t>(killer->kills + 1);
         if (is_enemy(killer->team, victim->team)) {
-            killer->money += config_.kill_reward;
+            killer->money += kill_reward >= 0 ? kill_reward : config_.kill_reward;
 
             // CS2 July 2025: every living CT gets a small team award per T killed.
             if (killer->team == Team::counter_terrorists && victim->team == Team::terrorists) {

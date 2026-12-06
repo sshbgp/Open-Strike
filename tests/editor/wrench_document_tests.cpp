@@ -1,3 +1,4 @@
+#include "editor/wrench/model_preview.h"
 #include "editor/wrench/assets.h"
 #include "editor/wrench/compiler.h"
 #include "editor/wrench/document.h"
@@ -38,7 +39,7 @@ TEST(WrenchDocument, MapRoundTrip) {
     brush.d = 512.0f;
     brush.h = 128.0f;
     brush.material = "concrete";
-    brush.planes = box_planes({{-512.0f, -256.0f, 0.0f}, {512.0f, 256.0f, 128.0f}});
+    ASSERT_TRUE(set_world_planes(brush, box_planes({{-512.0f, -256.0f, 0.0f}, {512.0f, 256.0f, 128.0f}})));
     map.objects.push_back(brush);
 
     MapObject spawn;
@@ -60,8 +61,10 @@ TEST(WrenchDocument, MapRoundTrip) {
     EXPECT_EQ(loaded.objects[0].kind, ObjectKind::brush);
     EXPECT_FLOAT_EQ(loaded.objects[0].w, 1024.0f);
     EXPECT_EQ(loaded.objects[0].material, "concrete");
-    EXPECT_EQ(loaded.objects[0].planes.size(), 6u);
-    EXPECT_FLOAT_EQ(loaded.objects[0].planes[0].normal.x, 1.0f);
+    const auto planes = world_planes(loaded.objects[0]);
+    ASSERT_EQ(planes.size(), 6u);
+    EXPECT_FLOAT_EQ(planes[0].normal.x, 1.0f);
+    EXPECT_NEAR(planes[0].distance, 512.0f, 1e-2f);
     EXPECT_EQ(loaded.objects[1].kind, ObjectKind::terrorist_spawn);
     EXPECT_FLOAT_EQ(loaded.objects[1].angle, 90.0f);
     std::filesystem::remove(path);
@@ -227,6 +230,49 @@ TEST(WrenchDocument, CompileValidatesAndIsDeterministic) {
     EXPECT_FALSE(first.document.empty());
 }
 
+TEST(WrenchDocument, PracticeBotSpawnsRoundTripAndCompileWithoutBombsites) {
+    WrenchMap map;
+    map.name = "aim_compile_test";
+    auto add = [&](ObjectKind kind, const char* name, float x, float y, float z, float w, float d,
+                   float h) {
+        MapObject object;
+        object.kind = kind;
+        object.name = name;
+        object.x = x;
+        object.y = y;
+        object.z = z;
+        object.w = w;
+        object.d = d;
+        object.h = h;
+        map.objects.push_back(object);
+    };
+    add(ObjectKind::brush, "floor", -512, -512, -16, 1024, 1024, 16);
+    add(ObjectKind::terrorist_spawn, "t", -128, 0, 0, 0, 0, 0);
+    add(ObjectKind::counter_terrorist_spawn, "ct", -128, 64, 0, 0, 0, 0);
+    add(ObjectKind::bot_spawn, "bot", 256, 0, 0, 0, 0, 0);
+    map.objects.back().property = "strafe";
+    ensure_document_ids(map);
+
+    const CompileResult compiled = compile_document(map);
+    ASSERT_TRUE(compiled.ok) << (compiled.issues.empty() ? "" : compiled.issues.front());
+    EXPECT_EQ(compiled.stats.spawns, 3u);
+
+    const auto path = temp_file("openstrike_wrench_bot_spawn.wmap");
+    std::string error;
+    ASSERT_TRUE(save_map(path.string(), map, error)) << error;
+    WrenchMap loaded;
+    ASSERT_TRUE(load_map(path.string(), loaded, error)) << error;
+    std::filesystem::remove(path);
+    ASSERT_EQ(loaded.objects.size(), map.objects.size());
+    EXPECT_EQ(loaded.objects.back().kind, ObjectKind::bot_spawn);
+    EXPECT_EQ(loaded.objects.back().property, "strafe");
+    EXPECT_STREQ(object_kind_name(ObjectKind::bot_spawn), "bot_spawn");
+
+    map.objects.erase(map.objects.begin() + 3); // no bots + no sites: competitive rules apply
+    map.name = "unnamed_map";
+    EXPECT_FALSE(compile_document(map).ok);
+}
+
 TEST(WrenchAssets, DefaultRootsIncludePrefabsAndImportedContent) {
     const std::vector<std::string> roots = AssetDatabase::default_roots();
     EXPECT_NE(std::find(roots.begin(), roots.end(), "assets/prefabs"), roots.end());
@@ -245,3 +291,104 @@ TEST(WrenchAssets, ClassifiesEditorCategories) {
 }
 
 } // namespace
+
+// The Wrench model inspector previews static and skinned GLBs through one skinned path.
+TEST(ModelPreview, LoadsStaticAndSkinnedModels) {
+#ifdef OS_SOURCE_DIR
+    const std::string root = OS_SOURCE_DIR;
+    ose::editor::ModelPreview gun;
+    std::string error;
+    ASSERT_TRUE(ose::editor::load_model_preview(root + "/assets/models/weapons/pistol.glb", gun, error)) << error;
+    EXPECT_FALSE(gun.skinned);
+    EXPECT_EQ(gun.model.joints.size(), 1u);
+    EXPECT_GT(gun.triangles, 0u);
+
+    ose::editor::ModelPreview rig;
+    ASSERT_TRUE(ose::editor::load_model_preview(root + "/assets/models/viewmodels/rifle.glb", rig, error)) << error;
+    EXPECT_TRUE(rig.skinned);
+    EXPECT_GE(rig.model.clips.size(), 6u);
+    EXPECT_FALSE(rig.materials.empty());
+
+    // The preview places the model in front of the camera (negative view Z) at unit scale.
+    const auto palette = ose::editor::model_preview_palette(gun, -1, 0.0f, 0.0f, 0.0f, 3.0f);
+    ASSERT_EQ(palette.size(), 1u);
+    EXPECT_LT(palette[0][14], -2.0f);
+#endif
+}
+
+#include "editor/wrench/interop.h"
+
+#include <filesystem>
+#include <fstream>
+
+TEST(WrenchInterop, FindsBlenderSourceOfAnExportedAsset) {
+    const auto root = std::filesystem::temp_directory_path() / "wrench_interop_test";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "weapons" / "rifles" / "ak47" / "source");
+    std::ofstream(root / "weapons" / "rifles" / "ak47" / "source" / "ak47.blend") << "x";
+    const std::string sources = root.generic_string();
+    EXPECT_TRUE(ose::editor::blender_source_for("assets/models/viewmodels/ak47.glb", sources).ends_with("ak47.blend"));
+    EXPECT_TRUE(ose::editor::blender_source_for("assets/models/weapons/ak47_dropped.glb", sources).ends_with("ak47.blend"));
+    EXPECT_TRUE(ose::editor::blender_source_for("assets/models/weapons/pistol.glb", sources).empty());
+    std::filesystem::remove_all(root);
+}
+
+#include "editor/wrench/viewmodel_hold.h"
+
+TEST(WrenchViewmodelHold, SavesOffsetsAndKeepsOtherKeys) {
+    const auto dir = std::filesystem::temp_directory_path() / "wrench_hold_test";
+    std::filesystem::remove_all(dir);
+    const std::string path = ose::editor::hold_path("ak47", dir.generic_string());
+    ose::editor::ViewmodelHold hold;
+    std::string error;
+    ASSERT_TRUE(ose::editor::load_hold(path, hold, error)) << "missing file is the preset";
+    EXPECT_EQ(hold.left.grip[0], 0.0f);
+    std::filesystem::create_directories(std::filesystem::path(path).parent_path());
+    std::ofstream(path) << R"({"l": {"palm": [0.2, 0.0, 1.0]}})";
+    hold.left.grip = {0.01f, -0.02f, 0.03f};
+    hold.right.shoulder = {0.0f, 0.05f, 0.0f};
+    ASSERT_TRUE(ose::editor::save_hold(path, hold, error)) << error;
+    ose::editor::ViewmodelHold loaded;
+    ASSERT_TRUE(ose::editor::load_hold(path, loaded, error)) << error;
+    EXPECT_FLOAT_EQ(loaded.left.grip[1], -0.02f);
+    EXPECT_FLOAT_EQ(loaded.right.shoulder[1], 0.05f);
+    std::string text;
+    {
+        std::ifstream in(path);
+        text.assign(std::istreambuf_iterator<char>(in), {});
+    }
+    EXPECT_NE(text.find("palm"), std::string::npos) << "unedited keys survive";
+    std::filesystem::remove_all(dir);
+}
+
+#include "engine/networking/control_server.h"
+
+TEST(ControlServer, JsonQuoteEscapes) {
+    EXPECT_EQ(ose::net::json_quote("a\"b\\c\n\x01"), R"("a\"b\\c\n\u0001")");
+}
+
+#include <atomic>
+#include <thread>
+
+TEST(ControlServer, RequestRoundTripsThroughLocalServer) {
+    ose::net::ControlServer server;
+    std::string error;
+    ASSERT_TRUE(server.listen(27950, error)) << error;
+    std::string reply;
+    std::atomic<bool> done{false};
+    bool ok = false;
+    std::thread client([&] {
+        std::string client_error;
+        ok = ose::net::control_request(27950, "ping", reply, client_error);
+        done = true;
+    });
+    for (int i = 0; i < 400 && !done; ++i) {
+        server.poll([](const std::string& line) { return R"({"echo":")" + line + "\"}"; });
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    client.join();
+    EXPECT_TRUE(ok);
+    EXPECT_EQ(reply, "{\"echo\":\"ping\"}\n");
+    std::string refused;
+    EXPECT_FALSE(ose::net::control_request(27951, "ping", reply, refused)) << "nothing listening";
+}

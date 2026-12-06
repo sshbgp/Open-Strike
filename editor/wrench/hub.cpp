@@ -20,7 +20,7 @@ HubResult draw_project_hub(HubState& state, const RecentFiles& recent,
     ImGui::SetNextWindowBgAlpha(1.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {24.0f, 20.0f});
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
-    ImGui::Begin("Open-Strike Wrench", &state.open,
+    ImGui::Begin("Wrench — Briscard Editor", &state.open,
                  ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
 
     ImGui::TextColored({0.55f, 0.82f, 1.0f, 1.0f}, "OPEN-STRIKE WRENCH");

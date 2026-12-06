@@ -1,5 +1,7 @@
 #include "game/maps/skinned_gltf.h"
 
+#include "engine/renderer/material_layers.h"
+
 #include <cgltf.h>
 
 #include <algorithm>
@@ -143,6 +145,7 @@ void append_skinned_primitive(const cgltf_primitive& primitive, const cgltf_floa
     const cgltf_accessor* uvs = nullptr;
     const cgltf_accessor* joints = nullptr;
     const cgltf_accessor* weights = nullptr;
+    const cgltf_accessor* colors = nullptr; // COLOR_0: AO baked in Blender, multiplies the colour
     for (cgltf_size i = 0; i < primitive.attributes_count; ++i) {
         const cgltf_attribute& attribute = primitive.attributes[i];
         switch (attribute.type) {
@@ -167,6 +170,11 @@ void append_skinned_primitive(const cgltf_primitive& primitive, const cgltf_floa
                 weights = attribute.data;
             }
             break;
+        case cgltf_attribute_type_color:
+            if (attribute.index == 0) {
+                colors = attribute.data;
+            }
+            break;
         default:
             break;
         }
@@ -180,6 +188,12 @@ void append_skinned_primitive(const cgltf_primitive& primitive, const cgltf_floa
     if (primitive.material != nullptr && primitive.material->has_pbr_metallic_roughness) {
         const cgltf_float* factor = primitive.material->pbr_metallic_roughness.base_color_factor;
         color = {factor[0], factor[1], factor[2]};
+    }
+    // Same binding as static models: "os_<layer>" materials use that texture-array layer.
+    float layer = 0.0f;
+    if (primitive.material != nullptr && primitive.material->name != nullptr &&
+        std::string_view{primitive.material->name}.starts_with("os_")) {
+        layer = static_cast<float>(std::max(0, material_layer_index(primitive.material->name)));
     }
 
     for (cgltf_size i = 0; i < positions->count; ++i) {
@@ -206,6 +220,12 @@ void append_skinned_primitive(const cgltf_primitive& primitive, const cgltf_floa
         vertex.vertex.position = {world_position.x, -world_position.z, world_position.y};
         vertex.vertex.normal = {world_normal.x, -world_normal.z, world_normal.y};
         vertex.vertex.color = color;
+        if (colors != nullptr) {
+            std::array<cgltf_float, 4> baked{1.0f, 1.0f, 1.0f, 1.0f};
+            cgltf_accessor_read_float(colors, i, baked.data(), 4);
+            vertex.vertex.color = {color.x * baked[0], color.y * baked[1], color.z * baked[2]};
+        }
+        vertex.vertex.material = layer;
         vertex.vertex.u = uv[0];
         vertex.vertex.v = uv[1];
         for (int j = 0; j < 4; ++j) {
@@ -266,11 +286,20 @@ void append_meshes(const cgltf_node& node, const cgltf_skin* skin, SkinnedModel&
     return -1;
 }
 
-[[nodiscard]] std::vector<Mat4> compute_world_matrices(const SkinnedModel& model, int clip_index,
-                                                       float time) {
-    std::vector<std::array<float, 3>> translations(model.joints.size());
-    std::vector<std::array<float, 4>> rotations(model.joints.size());
-    std::vector<std::array<float, 3>> scales(model.joints.size());
+struct LocalPose {
+    std::vector<std::array<float, 3>> translations;
+    std::vector<std::array<float, 4>> rotations;
+    std::vector<std::array<float, 3>> scales;
+};
+
+[[nodiscard]] LocalPose sample_local_pose(const SkinnedModel& model, int clip_index, float time) {
+    LocalPose pose;
+    pose.translations.resize(model.joints.size());
+    pose.rotations.resize(model.joints.size());
+    pose.scales.resize(model.joints.size());
+    auto& translations = pose.translations;
+    auto& rotations = pose.rotations;
+    auto& scales = pose.scales;
     for (std::size_t i = 0; i < model.joints.size(); ++i) {
         translations[i] = model.joints[i].bind_translation;
         rotations[i] = model.joints[i].bind_rotation;
@@ -311,6 +340,192 @@ void append_meshes(const cgltf_node& node, const cgltf_skin* skin, SkinnedModel&
             }
         }
     }
+    return pose;
+}
+
+// Rotates joint `root` and everything below it about a glTF-space axis through the joint's
+// current position. Axes: +Z = character right (pitch), +Y = up (yaw), +X = forward (roll); the
+// character faces engine +X.
+void rotate_subtree(const SkinnedModel& model, std::vector<Mat4>& world, int root,
+                    std::array<float, 3> axis, float degrees) {
+    if (root < 0 || std::abs(degrees) < 1.0e-3f) {
+        return;
+    }
+    const float half = degrees * 0.00872664626f; // degrees -> radians / 2
+    const float s = std::sin(half);
+    const std::array<float, 4> q{axis[0] * s, axis[1] * s, axis[2] * s, std::cos(half)};
+    const Mat4& r = world[static_cast<std::size_t>(root)];
+    const std::array<float, 3> pivot{r[12], r[13], r[14]};
+    const Mat4 about = multiply(from_trs(pivot, q, {1.0f, 1.0f, 1.0f}),
+                                from_trs({-pivot[0], -pivot[1], -pivot[2]}, {0.0f, 0.0f, 0.0f, 1.0f},
+                                         {1.0f, 1.0f, 1.0f}));
+    for (std::size_t j = 0; j < model.joints.size(); ++j) {
+        int p = static_cast<int>(j);
+        while (p >= 0 && p != root) {
+            p = model.joints[static_cast<std::size_t>(p)].parent;
+        }
+        if (p == root) {
+            world[j] = multiply(about, world[j]);
+        }
+    }
+}
+
+using V3 = std::array<float, 3>;
+V3 joint_position(const std::vector<Mat4>& world, int joint) {
+    const Mat4& m = world[static_cast<std::size_t>(joint)];
+    return {m[12], m[13], m[14]};
+}
+V3 sub3(const V3& a, const V3& b) {
+    return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
+}
+float dot3(const V3& a, const V3& b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+V3 cross3(const V3& a, const V3& b) {
+    return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+float length3(const V3& a) {
+    return std::sqrt(dot3(a, a));
+}
+
+void rotate_subtree(const SkinnedModel& model, std::vector<Mat4>& world, int root,
+                    std::array<float, 3> axis, float degrees);
+
+// Turns joint `root`'s subtree so the direction root->`from` points along root->`to`.
+void aim_subtree(const SkinnedModel& model, std::vector<Mat4>& world, int root, const V3& from,
+                 const V3& to) {
+    const V3 pivot = joint_position(world, root);
+    const V3 a = sub3(from, pivot);
+    const V3 b = sub3(to, pivot);
+    const float la = length3(a);
+    const float lb = length3(b);
+    if (la < 1e-5f || lb < 1e-5f) {
+        return;
+    }
+    V3 axis = cross3(a, b);
+    const float s = length3(axis);
+    if (s < 1e-6f) {
+        return;
+    }
+    axis = {axis[0] / s, axis[1] / s, axis[2] / s};
+    const float angle = std::atan2(s, dot3(a, b)) * 57.2957795f;
+    rotate_subtree(model, world, root, axis, angle);
+}
+
+// Two-bone leg IK: moves the ankle of thigh/calf/foot by `raise` (model +Y), keeping the knee
+// bending the way it already bends.
+void raise_foot(const SkinnedModel& model, std::vector<Mat4>& world, int thigh, int calf, int foot,
+                float raise) {
+    if (thigh < 0 || calf < 0 || foot < 0 || std::abs(raise) < 1e-4f) {
+        return;
+    }
+    const V3 hip = joint_position(world, thigh);
+    const V3 knee = joint_position(world, calf);
+    const V3 ankle = joint_position(world, foot);
+    const V3 target{ankle[0], ankle[1] + raise, ankle[2]};
+    const float upper = length3(sub3(knee, hip));
+    const float lower = length3(sub3(ankle, knee));
+    V3 to_target = sub3(target, hip);
+    float reach = length3(to_target);
+    if (reach < 1e-4f) {
+        return;
+    }
+    const V3 dir{to_target[0] / reach, to_target[1] / reach, to_target[2] / reach};
+    reach = std::clamp(reach, std::abs(upper - lower) + 1e-3f, upper + lower - 1e-3f);
+    // Bend plane: the current knee offset from the hip->target line.
+    const V3 hk = sub3(knee, hip);
+    V3 bend = sub3(hk, V3{dir[0] * dot3(hk, dir), dir[1] * dot3(hk, dir), dir[2] * dot3(hk, dir)});
+    float bend_length = length3(bend);
+    if (bend_length < 1e-4f) {
+        bend = {1.0f, 0.0f, 0.0f}; // straight leg: knees bend forward (+X)
+        bend_length = 1.0f;
+    }
+    bend = {bend[0] / bend_length, bend[1] / bend_length, bend[2] / bend_length};
+    const float along = (upper * upper - lower * lower + reach * reach) / (2.0f * reach);
+    const float out = std::sqrt(std::max(0.0f, upper * upper - along * along));
+    const V3 new_knee{hip[0] + dir[0] * along + bend[0] * out, hip[1] + dir[1] * along + bend[1] * out,
+                      hip[2] + dir[2] * along + bend[2] * out};
+    aim_subtree(model, world, thigh, knee, new_knee);
+    aim_subtree(model, world, calf, joint_position(world, foot), target);
+}
+
+void plant_feet(const SkinnedModel& model, std::vector<Mat4>& world, const BodyPose& body) {
+    if (!body.ground) {
+        return;
+    }
+    const int pelvis = find_joint(model, "pelvis");
+    struct Leg {
+        int thigh, calf, foot;
+        float ground = 0.0f;
+    };
+    std::array<Leg, 2> legs{Leg{find_joint(model, "thigh_l"), find_joint(model, "calf_l"), find_joint(model, "foot_l")},
+                            Leg{find_joint(model, "thigh_r"), find_joint(model, "calf_r"), find_joint(model, "foot_r")}};
+    for (Leg& leg : legs) {
+        if (leg.foot < 0 || pelvis < 0) {
+            return;
+        }
+        leg.ground = std::clamp(body.ground(joint_position(world, leg.foot)), -0.5f, 0.5f);
+    }
+    // Hips drop to let the lower foot reach down (limited); then each foot rises onto its floor.
+    const float shift = std::clamp(std::min({legs[0].ground, legs[1].ground, 0.0f}), -0.3f, 0.0f);
+    if (shift < -1e-4f) {
+        for (std::size_t j = 0; j < model.joints.size(); ++j) {
+            int p = static_cast<int>(j);
+            while (p >= 0 && p != pelvis) {
+                p = model.joints[static_cast<std::size_t>(p)].parent;
+            }
+            if (p == pelvis) {
+                world[j][13] += shift;
+            }
+        }
+    }
+    for (const Leg& leg : legs) {
+        raise_foot(model, world, leg.thigh, leg.calf, leg.foot, std::max(0.0f, leg.ground - shift));
+    }
+}
+
+void apply_body_pose(const SkinnedModel& model, std::vector<Mat4>& world, const BodyPose& body) {
+    constexpr std::array<float, 3> kPitch{0.0f, 0.0f, 1.0f};
+    constexpr std::array<float, 3> kYaw{0.0f, 1.0f, 0.0f};
+    constexpr std::array<float, 3> kRoll{1.0f, 0.0f, 0.0f};
+    plant_feet(model, world, body);
+    // Strafe lean from the waist (before pitch/twist so those act on the leaned spine).
+    rotate_subtree(model, world, find_joint(model, "spine_01"), kRoll, -body.lean_degrees);
+    // Aim pitch: spine bends 70%; arms (with the weapon) and head make up the rest.
+    const float pitch = body.pitch_degrees;
+    rotate_subtree(model, world, find_joint(model, "spine_01"), kPitch, 0.2f * pitch);
+    rotate_subtree(model, world, find_joint(model, "spine_02"), kPitch, 0.2f * pitch);
+    rotate_subtree(model, world, find_joint(model, "spine_03"), kPitch, 0.3f * pitch);
+    for (const char* name : {"clavicle_l", "clavicle_r", "neck_01"}) {
+        rotate_subtree(model, world, find_joint(model, name), kPitch, 0.3f * pitch);
+    }
+    // Twist toward the aim, spread up the spine (the hips and legs keep the body yaw).
+    const float twist = body.twist_degrees;
+    rotate_subtree(model, world, find_joint(model, "spine_01"), kYaw, 0.3f * twist);
+    rotate_subtree(model, world, find_joint(model, "spine_02"), kYaw, 0.3f * twist);
+    rotate_subtree(model, world, find_joint(model, "spine_03"), kYaw, 0.4f * twist);
+}
+
+[[nodiscard]] std::vector<Mat4> compute_world_matrices(const SkinnedModel& model, int clip_index,
+                                                       float time, const ClipLayer* layer = nullptr,
+                                                       const BodyPose* body = nullptr) {
+    LocalPose pose = sample_local_pose(model, clip_index, time);
+    if (layer != nullptr && layer->weight > 0.0f && layer->mask != nullptr &&
+        layer->mask->size() == model.joints.size() && layer->clip >= 0 &&
+        layer->clip < static_cast<int>(model.clips.size())) {
+        const LocalPose over = sample_local_pose(model, layer->clip, layer->time);
+        const float w = std::min(layer->weight, 1.0f);
+        for (std::size_t j = 0; j < model.joints.size(); ++j) {
+            if ((*layer->mask)[j]) {
+                pose.rotations[j] = slerp(pose.rotations[j], over.rotations[j], w);
+                pose.translations[j] = lerp_array(pose.translations[j], over.translations[j], w);
+                pose.scales[j] = lerp_array(pose.scales[j], over.scales[j], w);
+            }
+        }
+    }
+    const auto& translations = pose.translations;
+    const auto& rotations = pose.rotations;
+    const auto& scales = pose.scales;
 
     std::vector<Mat4> world(model.joints.size(), identity());
     std::vector<bool> solved(model.joints.size(), false);
@@ -332,19 +547,40 @@ void append_meshes(const cgltf_node& node, const cgltf_skin* skin, SkinnedModel&
     for (int i = 0; i < static_cast<int>(model.joints.size()); ++i) {
         (void)solve(solve, i);
     }
-
+    if (body != nullptr) {
+        apply_body_pose(model, world, *body);
+    }
     return world;
 }
 
+// Vertices are converted from glTF (Y-up) to engine space (Z-up) at load time:
+// engine = C * gltf with C = [x, -z, y]. Joint matrices are evaluated in glTF space, so
+// they must be conjugated (C * M * C^-1) before they are applied to engine-space vertices.
+[[nodiscard]] Mat4 gltf_to_engine(const Mat4& m) {
+    // Column-major. C maps (x, y, z) -> (x, -z, y); C^-1 maps (x, y, z) -> (x, z, -y).
+    Mat4 c = identity();
+    c[5] = 0.0f;
+    c[6] = 1.0f;  // column 1 (y) -> +z
+    c[9] = -1.0f; // column 2 (z) -> -y
+    c[10] = 0.0f;
+    Mat4 c_inv = identity();
+    c_inv[5] = 0.0f;
+    c_inv[6] = -1.0f;
+    c_inv[9] = 1.0f;
+    c_inv[10] = 0.0f;
+    return multiply(multiply(c, m), c_inv);
+}
+
 [[nodiscard]] std::vector<Mat4> compute_skin_matrices(const SkinnedModel& model, int clip_index,
-                                                      float time) {
-    const std::vector<Mat4> world = compute_world_matrices(model, clip_index, time);
+                                                      float time, const ClipLayer* layer = nullptr,
+                                                      const BodyPose* body = nullptr) {
+    const std::vector<Mat4> world = compute_world_matrices(model, clip_index, time, layer, body);
     std::vector<Mat4> skin_matrices(model.joints.size(), identity());
     for (std::size_t i = 0; i < model.joints.size(); ++i) {
         Mat4 inverse_bind{};
         std::copy(model.joints[i].inverse_bind.begin(), model.joints[i].inverse_bind.end(),
                   inverse_bind.begin());
-        skin_matrices[i] = multiply(world[i], inverse_bind);
+        skin_matrices[i] = gltf_to_engine(multiply(world[i], inverse_bind));
     }
     return skin_matrices;
 }
@@ -501,7 +737,39 @@ std::vector<std::array<float, 16>> sample_skin_palette(const SkinnedModel& model
 
 std::vector<std::array<float, 16>> sample_bone_world_matrices(const SkinnedModel& model, int clip,
                                                               float time) {
-    return compute_world_matrices(model, clip, time);
+    std::vector<Mat4> world = compute_world_matrices(model, clip, time);
+    for (Mat4& m : world) {
+        m = gltf_to_engine(m);
+    }
+    return world;
+}
+
+std::vector<bool> upper_body_mask(const SkinnedModel& model) {
+    static constexpr std::string_view kPrefixes[] = {"spine_02", "spine_03", "neck", "head", "clavicle", "upperarm", "lowerarm",
+                                                     "hand_",    "index",    "middle",   "ring",     "pinky",
+                                                     "thumb"};
+    std::vector<bool> mask(model.joints.size(), false);
+    for (std::size_t j = 0; j < model.joints.size(); ++j) {
+        for (const std::string_view prefix : kPrefixes) {
+            mask[j] = mask[j] || model.joints[j].name.starts_with(prefix);
+        }
+    }
+    return mask;
+}
+
+std::vector<std::array<float, 16>> sample_skin_palette_layered(const SkinnedModel& model, int clip, float time,
+                                                               const ClipLayer& layer, const BodyPose& body) {
+    return compute_skin_matrices(model, clip, time, &layer, &body);
+}
+
+std::vector<std::array<float, 16>> sample_bone_world_matrices_layered(const SkinnedModel& model, int clip,
+                                                                      float time, const ClipLayer& layer,
+                                                                      const BodyPose& body) {
+    std::vector<Mat4> world = compute_world_matrices(model, clip, time, &layer, &body);
+    for (Mat4& m : world) {
+        m = gltf_to_engine(m);
+    }
+    return world;
 }
 
 int find_joint(const SkinnedModel& model, std::string_view name) {
@@ -558,6 +826,18 @@ void sample_skinned_model_blend(const SkinnedModel& model, int clip_a, float tim
         out.vertices[i].normal = normalized(a.vertices[i].normal +
                                             (b.vertices[i].normal - a.vertices[i].normal) * blend);
     }
+}
+
+std::vector<std::array<float, 16>> skin_palette_from_world(const SkinnedModel& model,
+                                                           const std::vector<std::array<float, 16>>& world) {
+    std::vector<std::array<float, 16>> palette(model.joints.size(), identity());
+    for (std::size_t i = 0; i < model.joints.size() && i < world.size(); ++i) {
+        Mat4 inverse_bind{};
+        std::copy(model.joints[i].inverse_bind.begin(), model.joints[i].inverse_bind.end(),
+                  inverse_bind.begin());
+        palette[i] = multiply(world[i], gltf_to_engine(inverse_bind));
+    }
+    return palette;
 }
 
 } // namespace ose::maps

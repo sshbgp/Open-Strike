@@ -14,7 +14,7 @@
 namespace ose::net {
 
 inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
-inline constexpr uint8_t kProtocolVersion = 4;
+inline constexpr uint8_t kProtocolVersion = 9;
 inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
 
 enum class PacketType : uint8_t {
@@ -30,11 +30,26 @@ enum class PacketType : uint8_t {
     input_batch = 10,
     time_ping = 11,
     time_pong = 12,
+    select_weapon = 13,
+    server_challenge = 14,
+    drop_request = 15,
 };
+
+// BuyRequest::item is a weapon catalog index (see engine/weapons/weapon_catalog.h)
+// or one of these equipment codes.
+inline constexpr uint8_t kBuyBodyArmor = 254;
+inline constexpr int kBodyArmorPrice = 650;
 
 struct ClientHello {
     uint32_t client_nonce = 0;
     std::string name = "Player";
+    // Echo of ServerChallenge::cookie; 0 on the first hello. Proves the client receives
+    // packets at its source address, so spoofed addresses cannot claim player slots.
+    uint64_t cookie = 0;
+};
+
+struct ServerChallenge {
+    uint64_t cookie = 0;
 };
 
 struct ServerWelcome {
@@ -48,7 +63,10 @@ struct ShotRequest {
     uint32_t client_tick = 0;
     Vec3 origin{};
     Vec3 direction{1.0f, 0.0f, 0.0f};
-    uint8_t weapon_slot = 0;
+    uint8_t weapon_id = 0xFF; // client's active weapon; the server uses its own state
+    // Scope state like any other input (a player may scope at will); only weapons with a zoom
+    // FOV use it, so claiming it on other weapons gains nothing.
+    bool scoped = false;
 };
 
 struct BuyRequest {
@@ -67,6 +85,24 @@ struct DefuseRequest {
 
 struct ReloadRequest {
     uint32_t sequence = 0;
+};
+
+// Drop the held (non-melee) weapon; the server decides everything else.
+struct DropRequest {
+    uint32_t sequence = 0;
+};
+inline constexpr uint8_t kMaxDroppedPerSnapshot = 32;
+struct DroppedWeaponSnapshot {
+    uint16_t serial = 0;
+    uint8_t weapon = 0;
+    Vec3 position{};
+    float yaw_degrees = 0.0f;
+};
+
+// Switch the active inventory slot (0 primary, 1 secondary, 2 melee).
+struct SelectWeaponRequest {
+    uint32_t sequence = 0;
+    uint8_t slot = 1;
 };
 
 struct BombSnapshot {
@@ -98,6 +134,7 @@ struct InputCommand {
     uint32_t client_tick = 0;
     MovementInput movement{};
     float yaw_degrees = 0.0f;
+    int8_t pitch_degrees = 0; // look pitch for third-person aim (-89..89, positive = up)
 };
 
 struct PlayerSnapshot {
@@ -113,12 +150,15 @@ struct PlayerSnapshot {
     uint8_t team = 0; // 0 none, 1 terrorists, 2 counter-terrorists
     bool alive = true;
     int32_t money = 0;
-    uint8_t weapon_slot = 0; // 0 pistol, 1 rifle
+    uint8_t active_weapon = 0xFF;    // weapon catalog index, 0xFF = none
+    uint8_t primary_weapon = 0xFF;   // owned primary (0xFF = none)
+    uint8_t secondary_weapon = 0xFF; // owned secondary (0xFF = none)
     uint16_t ammo = 0;
     uint16_t reserve = 0;
     bool reloading = false;
     uint32_t last_processed_command = 0;
     float yaw_degrees = 0.0f;
+    int8_t pitch_degrees = 0;
     uint16_t kills = 0;
     uint16_t deaths = 0;
     uint16_t ping_ms = 0;
@@ -138,6 +178,7 @@ struct WorldSnapshot {
     BombSnapshot bomb;
 
     std::vector<PlayerSnapshot> players;
+    std::vector<DroppedWeaponSnapshot> dropped;
 };
 
 class ByteWriter {
@@ -302,6 +343,8 @@ class ByteReader {
 
 [[nodiscard]] std::vector<uint8_t> serialize_client_hello(const ClientHello& hello);
 [[nodiscard]] bool deserialize_client_hello(std::span<const uint8_t> data, ClientHello& hello);
+[[nodiscard]] std::vector<uint8_t> serialize_server_challenge(const ServerChallenge& challenge);
+[[nodiscard]] bool deserialize_server_challenge(std::span<const uint8_t> data, ServerChallenge& challenge);
 
 [[nodiscard]] std::vector<uint8_t> serialize_server_welcome(const ServerWelcome& welcome);
 [[nodiscard]] bool deserialize_server_welcome(std::span<const uint8_t> data,
@@ -320,11 +363,17 @@ class ByteReader {
 [[nodiscard]] bool deserialize_defuse_request(std::span<const uint8_t> data,
                                               DefuseRequest& request);
 
+[[nodiscard]] std::vector<uint8_t> serialize_drop_request(const DropRequest& request);
+[[nodiscard]] bool deserialize_drop_request(std::span<const uint8_t> data, DropRequest& request);
 [[nodiscard]] std::vector<uint8_t> serialize_reload_request(const ReloadRequest& request);
 [[nodiscard]] bool deserialize_reload_request(std::span<const uint8_t> data,
                                               ReloadRequest& request);
 
 // Returns the packet type when the header is valid, otherwise nullopt.
+[[nodiscard]] std::vector<uint8_t> serialize_select_weapon(const SelectWeaponRequest& request);
+[[nodiscard]] bool deserialize_select_weapon(std::span<const uint8_t> data,
+                                             SelectWeaponRequest& request);
+
 [[nodiscard]] std::optional<PacketType> peek_packet_type(std::span<const uint8_t> data);
 
 } // namespace ose::net

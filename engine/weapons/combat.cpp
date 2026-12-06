@@ -178,7 +178,8 @@ ResolvedShot resolve_shot(const ShotEvent& shot, const WeaponDef& weapon, Combat
                            damage_scale;
 
             float armor_damage = 0.0f;
-            if (target.armor > 0.0f && target_hit.group != HitGroup::legs) {
+            if (target.armor > 0.0f && target_hit.group != HitGroup::legs &&
+                (target_hit.group != HitGroup::head || target.helmet)) {
                 const float penetration = std::clamp(weapon.armor_penetration, 0.0f, 1.0f);
                 const float absorbed = damage * 0.5f * (1.0f - penetration);
                 damage -= absorbed;

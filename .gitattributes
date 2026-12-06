@@ -1,0 +1,22 @@
+# Normalise line endings in the repository; check out with the platform's convention
+# except where a tool needs a specific one.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary content: never diff or merge as text.
+*.glb binary
+*.gltf -text
+*.bsp binary
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.tga binary
+*.ttf binary
+*.wav binary
+*.ogg binary
+*.blend binary
+
+# Generated files: collapse in GitHub diffs.
+docs/console-reference.md linguist-generated=true

@@ -4,11 +4,46 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 
 namespace ose::maps {
+namespace {
+
+[[nodiscard]] float finite_or(const nlohmann::json& item, const char* key, float fallback) {
+    const auto it = item.find(key);
+    if (it == item.end() || !it->is_number()) {
+        return fallback;
+    }
+    const float value = it->get<float>();
+    return std::isfinite(value) ? value : fallback;
+}
+
+} // namespace
+
+std::vector<FaceTexture> parse_faces(const nlohmann::json& item) {
+    std::vector<FaceTexture> faces;
+    const auto it = item.find("faces");
+    if (it == item.end() || !it->is_array()) {
+        return faces;
+    }
+    for (const nlohmann::json& value : *it) {
+        FaceTexture face;
+        if (value.is_object()) {
+            face.material = value.value("material", std::string{});
+            face.offset_u = finite_or(value, "offset_u", 0.0f);
+            face.offset_v = finite_or(value, "offset_v", 0.0f);
+            face.scale_u = std::clamp(finite_or(value, "scale_u", 1.0f), 0.01f, 100.0f);
+            face.scale_v = std::clamp(finite_or(value, "scale_v", 1.0f), 0.01f, 100.0f);
+            face.rotation = finite_or(value, "rotation", 0.0f);
+        }
+        faces.push_back(std::move(face));
+    }
+    return faces;
+}
+
 namespace {
 
 using json = nlohmann::json;
@@ -65,6 +100,7 @@ bool parse_runtime_map(const json& root, RuntimeMap& map, std::string& error) {
                 brush.slope_height = number_or(item, "slope_height", 0.0f);
                 brush.material = item.value("material", "default");
                 brush.name = item.value("name", "");
+                brush.faces = parse_faces(item);
                 for (const json& plane_value : item.value("planes", json::array())) {
                     if (!plane_value.is_object()) {
                         continue;
@@ -82,6 +118,7 @@ bool parse_runtime_map(const json& root, RuntimeMap& map, std::string& error) {
                 }
                 if (brush.planes.size() < 4) {
                     brush.planes.clear();
+                    brush.faces.clear();
                 }
                 parsed.brushes.push_back(std::move(brush));
             }
@@ -95,6 +132,13 @@ bool parse_runtime_map(const json& root, RuntimeMap& map, std::string& error) {
             } else {
                 parsed.counter_terrorist_spawns.push_back(spawn);
             }
+        } else if (kind == "bot_spawn") {
+            MapBotSpawn bot;
+            bot.position = {x, y, z};
+            bot.angle = number_or(item, "angle", 0.0f);
+            const std::string motion = item.value("property", "static");
+            bot.motion = motion == "strafe" ? "strafe" : "static";
+            parsed.bot_spawns.push_back(std::move(bot));
         } else if (kind == "bombsite_a" || kind == "bombsite_b") {
             MapZone zone;
             zone.box = make_box(x, y, z, w, d, h);
@@ -107,6 +151,12 @@ bool parse_runtime_map(const json& root, RuntimeMap& map, std::string& error) {
             zone.property = item.value("property", "both");
             zone.name = item.value("name", "");
             parsed.buyzones.push_back(std::move(zone));
+        } else if (kind == "timer_zone") {
+            MapZone zone;
+            zone.box = make_box(x, y, z, w, d, h);
+            zone.property = item.value("property", "start");
+            zone.name = item.value("name", "");
+            parsed.timer_zones.push_back(std::move(zone));
         } else if (kind == "light") {
             MapLight light;
             light.position = {x, y, z};
@@ -183,7 +233,7 @@ std::vector<std::string> validate_runtime_map(const RuntimeMap& map) {
     if (map.counter_terrorist_spawns.empty()) {
         issues.push_back("Map has no counter-terrorist spawns.");
     }
-    if (map.bombsites.empty()) {
+    if (map.bombsites.empty() && !is_practice_map(map.name, !map.bot_spawns.empty())) {
         issues.push_back("Map has no bombsites.");
     }
     for (const MapBrush& brush : map.brushes) {

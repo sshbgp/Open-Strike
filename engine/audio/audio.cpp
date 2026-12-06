@@ -5,6 +5,7 @@
 #include "engine/core/log.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace ose {
@@ -23,7 +24,7 @@ bool AudioEngine::init(std::string& error) {
 
     SDL_AudioSpec spec{};
     spec.format = SDL_AUDIO_F32;
-    spec.channels = 1;
+    spec.channels = 2;
     spec.freq = 48000;
     stream_ =
         SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, audio_callback, this);
@@ -41,7 +42,7 @@ bool AudioEngine::init(std::string& error) {
         sdl_audio_initialized_ = false;
         return false;
     }
-    log::info("Audio: SDL3 mixer ready at 48 kHz mono");
+    log::info("Audio: SDL3 mixer ready at 48 kHz stereo");
     return true;
 }
 
@@ -94,7 +95,22 @@ bool AudioEngine::load_clip(const std::string& name, const std::string& path, st
     return true;
 }
 
-void AudioEngine::play(const std::string& name, float gain) {
+void AudioEngine::add_clip(const std::string& name, std::vector<float> samples) {
+    std::lock_guard lock(mutex_);
+    for (Voice& voice : voices_) {
+        if (voice.active && voice.clip == &clips_[name]) {
+            voice.active = false; // the clip's samples are about to be replaced
+        }
+    }
+    clips_[name].samples = std::move(samples);
+}
+
+bool AudioEngine::has_clip(const std::string& name) {
+    std::lock_guard lock(mutex_);
+    return clips_.contains(name);
+}
+
+void AudioEngine::play(const std::string& name, float gain, float pan, float lowpass_hz) {
     if (stream_ == nullptr) {
         return;
     }
@@ -103,19 +119,28 @@ void AudioEngine::play(const std::string& name, float gain) {
     if (it == clips_.end() || it->second.samples.empty()) {
         return;
     }
-    Voice* voice = nullptr;
+    // Free voice, else steal the one closest to finishing.
+    Voice* voice = &voices_.front();
+    std::size_t best_left = static_cast<std::size_t>(-1);
     for (Voice& candidate : voices_) {
         if (!candidate.active) {
             voice = &candidate;
             break;
         }
-    }
-    if (voice == nullptr) {
-        voice = &voices_.front();
+        const std::size_t left = candidate.clip->samples.size() - candidate.cursor;
+        if (left < best_left) {
+            best_left = left;
+            voice = &candidate;
+        }
     }
     voice->clip = &it->second;
     voice->cursor = 0;
-    voice->gain = std::clamp(gain, 0.0f, 4.0f);
+    const float g = std::clamp(gain, 0.0f, 4.0f);
+    const float angle = (std::clamp(pan, -1.0f, 1.0f) + 1.0f) * 0.785398f; // 0..pi/2
+    voice->gain_left = g * std::cos(angle);
+    voice->gain_right = g * std::sin(angle);
+    voice->filter_a = lowpass_hz > 0.0f ? 1.0f - std::exp(-6.2831853f * lowpass_hz / 48000.0f) : 1.0f;
+    voice->filter_y = 0.0f;
     voice->active = true;
 }
 
@@ -135,10 +160,13 @@ void SDLCALL AudioEngine::audio_callback(void* userdata, SDL_AudioStream* stream
         return;
     }
     auto* engine = static_cast<AudioEngine*>(userdata);
-    const int frames = additional_amount / static_cast<int>(sizeof(float));
-    std::vector<float> output(static_cast<std::size_t>(frames), 0.0f);
+    const int frames = additional_amount / static_cast<int>(2 * sizeof(float));
+    if (frames <= 0) {
+        return;
+    }
+    std::vector<float> output(static_cast<std::size_t>(frames) * 2, 0.0f);
     engine->mix(output.data(), frames);
-    SDL_PutAudioStreamData(stream, output.data(), additional_amount);
+    SDL_PutAudioStreamData(stream, output.data(), frames * static_cast<int>(2 * sizeof(float)));
 }
 
 void AudioEngine::mix(float* output, int frames) {
@@ -156,11 +184,15 @@ void AudioEngine::mix(float* output, int frames) {
                 voice.active = false;
                 break;
             }
-            output[frame] += samples[voice.cursor++] * voice.gain * master_volume_;
+            voice.filter_y += voice.filter_a * (samples[voice.cursor++] - voice.filter_y);
+            const float sample = voice.filter_y * master_volume_;
+            output[frame * 2] += sample * voice.gain_left;
+            output[frame * 2 + 1] += sample * voice.gain_right;
         }
     }
-    for (int frame = 0; frame < frames; ++frame) {
-        output[frame] = std::clamp(output[frame], -1.0f, 1.0f);
+    // Soft clip: many simultaneous gunshots saturate smoothly instead of crackling.
+    for (int i = 0; i < frames * 2; ++i) {
+        output[i] = std::tanh(output[i]);
     }
 }
 

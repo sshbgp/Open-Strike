@@ -24,6 +24,7 @@ bool NetworkClient::open(std::string& error) {
     ClientHello hello;
     hello.client_nonce = 1;
     hello.name = player_name_;
+    hello.cookie = cookie_;
     if (!socket_.send_to(server_, serialize_client_hello(hello), error)) {
         return false;
     }
@@ -35,12 +36,14 @@ void NetworkClient::close() {
     socket_.close();
 }
 
-InputCommand NetworkClient::send_input(const MovementInput& input, float yaw_degrees, double now) {
+InputCommand NetworkClient::send_input(const MovementInput& input, float yaw_degrees, float pitch_degrees,
+                                       double now) {
     // Retry the handshake until the server assigns a player id.
     if (!welcome_received_ && now - last_hello_time_ >= 0.25) {
         ClientHello hello;
         hello.client_nonce = 1;
         hello.name = player_name_;
+        hello.cookie = cookie_;
         std::string hello_error;
         if (socket_.send_to(server_, serialize_client_hello(hello), hello_error)) {
             last_hello_time_ = now;
@@ -49,7 +52,7 @@ InputCommand NetworkClient::send_input(const MovementInput& input, float yaw_deg
         }
     }
 
-    InputCommand command = predictor_.make_command(input, yaw_degrees);
+    InputCommand command = predictor_.make_command(input, yaw_degrees, pitch_degrees);
     predictor_.predict(command);
 
     recent_commands_.push_back(command);
@@ -68,7 +71,8 @@ InputCommand NetworkClient::send_input(const MovementInput& input, float yaw_deg
     return command;
 }
 
-uint32_t NetworkClient::send_shot(const Vec3& origin, const Vec3& direction, uint32_t client_tick) {
+uint32_t NetworkClient::send_shot(const Vec3& origin, const Vec3& direction, uint32_t client_tick,
+                                  bool scoped) {
     if (!welcome_received_) {
         return 0;
     }
@@ -78,6 +82,7 @@ uint32_t NetworkClient::send_shot(const Vec3& origin, const Vec3& direction, uin
     shot.client_tick = client_tick;
     shot.origin = origin;
     shot.direction = direction;
+    shot.scoped = scoped;
 
     std::string error;
     if (!socket_.send_to(server_, serialize_shot_request(shot), error)) {
@@ -131,6 +136,20 @@ uint32_t NetworkClient::send_defuse() {
     return request.sequence;
 }
 
+uint32_t NetworkClient::send_drop() {
+    if (!welcome_received_) {
+        return 0;
+    }
+    DropRequest request;
+    request.sequence = next_action_sequence_++;
+    std::string error;
+    if (!socket_.send_to(server_, serialize_drop_request(request), error)) {
+        last_error_ = error;
+        return 0;
+    }
+    return request.sequence;
+}
+
 uint32_t NetworkClient::send_reload() {
     if (!welcome_received_) {
         return 0;
@@ -145,11 +164,35 @@ uint32_t NetworkClient::send_reload() {
     return request.sequence;
 }
 
+uint32_t NetworkClient::send_select_weapon(uint8_t slot) {
+    if (!welcome_received_) {
+        return 0;
+    }
+    SelectWeaponRequest request;
+    request.sequence = next_action_sequence_++;
+    request.slot = slot;
+    std::string error;
+    if (!socket_.send_to(server_, serialize_select_weapon(request), error)) {
+        last_error_ = error;
+        return 0;
+    }
+    return request.sequence;
+}
+
 void NetworkClient::receive(double now) {
     std::string error;
     for (const ReceivedDatagram& datagram : socket_.receive_all(&error)) {
         const auto type = peek_packet_type(datagram.data);
         if (!type.has_value()) {
+            continue;
+        }
+
+        if (*type == PacketType::server_challenge && !welcome_received_) {
+            ServerChallenge challenge;
+            if (deserialize_server_challenge(datagram.data, challenge) && datagram.from == server_) {
+                cookie_ = challenge.cookie;
+                last_hello_time_ = -1.0e9; // answer on the next send_input
+            }
             continue;
         }
 
@@ -200,6 +243,7 @@ void NetworkClient::receive(double now) {
         predictor_.apply_snapshot(snapshot);
         interpolator_.add_snapshot(snapshot);
         latest_players_ = snapshot.players;
+        latest_dropped_ = snapshot.dropped;
         ++snapshots_received_;
 
         round_phase_ = snapshot.round_phase;
@@ -230,7 +274,9 @@ void NetworkClient::receive(double now) {
                 team_ = player.team;
                 alive_ = player.alive;
                 money_ = player.money;
-                weapon_slot_ = player.weapon_slot;
+                active_weapon_ = player.active_weapon;
+                primary_weapon_ = player.primary_weapon;
+                secondary_weapon_ = player.secondary_weapon;
                 ammo_ = player.ammo;
                 reserve_ = player.reserve;
                 reloading_ = player.reloading;

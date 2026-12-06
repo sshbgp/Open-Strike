@@ -31,6 +31,9 @@ Thumbs.db
 
 # Local toolchains / caches
 .cache/
+.ruff_cache/
+__pycache__/
+.playwright-mcp/
 
 # Secrets and local credentials
 .env
@@ -63,7 +66,7 @@ assets/weapons/*.bak
 
 wrench_recent.txt
 
-# Private engineering docs (kept outside this repository: /home/siR/Open-Strike-Private)
+# Private engineering docs (kept outside this repository)
 /docs/research/
 /ENGINE_STATUS.md
 /ENGINEERING_LOG.md
@@ -78,3 +81,7 @@ wrench_recent.txt
 /docs/UI.md
 /docs/ASSET_AUDIT.md
 /docs/CONTENT_WORKFLOW.txt
+.claude/settings.local.json
+
+# Blender auto-backups
+*.blend1

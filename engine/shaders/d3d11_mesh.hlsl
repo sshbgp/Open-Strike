@@ -20,6 +20,9 @@ cbuffer ObjectConstants : register(b1) {
 Texture2DArray MaterialTexture : register(t0);
 Texture2D ShadowMap : register(t1);
 StructuredBuffer<float4x4> BoneMatrices : register(t2);
+Texture2DArray NormalTexture : register(t3);
+// glTF packing: R = ambient occlusion, G = roughness, B = metallic ("<name>_orm" maps).
+Texture2DArray OrmTexture : register(t4);
 SamplerState MaterialSampler : register(s0);
 SamplerComparisonState ShadowSampler : register(s1);
 
@@ -82,8 +85,25 @@ VSOut SkinnedVS(VSIn input) {
     return output;
 }
 
-float4 ShadowVS(VSIn input) : SV_POSITION {
-    return mul(light_view_proj, mul(model, float4(input.position, 1.0)));
+struct ShadowOut {
+    float4 position : SV_POSITION;
+    float2 uv : TEXCOORD0;
+    float material : TEXCOORD1;
+};
+
+ShadowOut ShadowVS(VSIn input) {
+    ShadowOut output;
+    output.position = mul(light_view_proj, mul(model, float4(input.position, 1.0)));
+    output.uv = input.uv;
+    output.material = input.material;
+    return output;
+}
+
+// Alpha-cutout casters (leaf cards, grass) punch holes in their shadows too.
+void ShadowPS(ShadowOut input) {
+    if (MaterialTexture.Sample(MaterialSampler, float3(input.uv, input.material)).a < 0.5) {
+        discard;
+    }
 }
 
 float3 sun_direction_normalized() {
@@ -97,13 +117,18 @@ float shadow_factor(float3 normal, float3 world) {
     }
     float3 sun = sun_direction_normalized();
     float ndotl = max(dot(normal, sun), 0.0);
-    float bias = max(0.0025 * (1.0 - ndotl), 0.0005);
-    float4 clip = mul(light_view_proj, float4(world + normal * bias * 1.5, 1.0));
+    float bias = 0.0002; // most of the bias is the caster's slope-scaled depth bias
+    // Normal offset: push the lookup off the surface by the PCF filter's reach (in shadow texels,
+    // camera_up.w = texel world size) so a slanted lit face never samples itself as an occluder.
+    float filter_texels = 2.0 * max(shadow_params.y, 0.25) * 1.5;
+    float offset = camera_up.w * (1.0 + filter_texels * sqrt(saturate(1.0 - ndotl * ndotl)));
+    float4 clip = mul(light_view_proj, float4(world + normal * offset, 1.0));
     if (abs(clip.w) < 0.00001) {
         return 1.0;
     }
     float3 projected = clip.xyz / clip.w;
-    projected.xy = projected.xy * 0.5 + 0.5;
+    // Clip space Y points up but D3D texture V points down.
+    projected.xy = float2(projected.x * 0.5 + 0.5, 0.5 - projected.y * 0.5);
     if (projected.x < 0.0 || projected.x > 1.0 ||
         projected.y < 0.0 || projected.y > 1.0 ||
         projected.z < 0.0 || projected.z > 1.0) {
@@ -137,29 +162,122 @@ float3 sky_irradiance(float3 normal) {
     return sky + ground;
 }
 
+// Analytic daytime sky (linear radiance, before tone mapping). Cheap stand-in for a
+// physically based sky: Rayleigh-like blue gradient, Mie-like warm glow around the sun,
+// pale horizon haze. `with_sun` adds the sun disc (sky pass only; fog must not get it).
+float3 sky_radiance(float3 direction, bool with_sun) {
+    float3 sun = sun_direction_normalized();
+    float up = direction.z;
+    float elevation = saturate(up);
+    float3 zenith = float3(0.055, 0.17, 0.42);
+    float3 horizon = float3(0.36, 0.45, 0.56);
+    float3 sky = lerp(horizon, zenith, pow(elevation, 0.45));
+    // Below the horizon: hazy, slightly darker horizon colour (never brown).
+    sky = lerp(sky, horizon * 0.72, smoothstep(0.0, -0.25, up));
+    float sun_dot = saturate(dot(direction, sun));
+    float3 warm = sun_color.rgb * float3(1.0, 0.86, 0.68);
+    sky += warm * (pow(sun_dot, 6.0) * 0.10 + pow(sun_dot, 48.0) * 0.30) * sun_color.w;
+    // Haze brightens toward the horizon on the sun side.
+    sky += warm * 0.08 * pow(1.0 - elevation, 6.0) * (0.4 + 0.6 * sun_dot);
+    if (with_sun) {
+        float disk = smoothstep(0.99955, 0.99975, sun_dot);
+        sky += sun_color.rgb * sun_color.w * disk * 14.0;
+    }
+    return sky;
+}
+
+// Filmic tone mapping (Narkowicz ACES fit). Exposure 2.3 keeps mid-grey where the old curve
+// put it; highlights roll off softly instead of flattening, and a touch of saturation restores
+// colour lost in the shoulder.
+float3 tonemap(float3 color) {
+    float3 x = color * 2.3;
+    float3 mapped = saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
+    float luma = dot(mapped, float3(0.2126, 0.7152, 0.0722));
+    return saturate(lerp(float3(luma, luma, luma), mapped, 1.06));
+}
+
+// Tangent frame from screen-space derivatives (no vertex tangents needed).
+float3 perturb_normal(float3 normal, float3 world, float2 uv, float layer) {
+    float3 sampled = NormalTexture.Sample(MaterialSampler, float3(uv, layer)).xyz * 2.0 - 1.0;
+    float3 dp1 = ddx(world);
+    float3 dp2 = ddy(world);
+    float2 duv1 = ddx(uv);
+    float2 duv2 = ddy(uv);
+    float3 dp2perp = cross(dp2, normal);
+    float3 dp1perp = cross(normal, dp1);
+    float3 tangent = dp2perp * duv1.x + dp1perp * duv2.x;
+    float3 bitangent = dp2perp * duv1.y + dp1perp * duv2.y;
+    float scale = max(dot(tangent, tangent), dot(bitangent, bitangent));
+    if (scale < 1e-20) {
+        return normal;
+    }
+    scale = rsqrt(scale);
+    return normalize(tangent * (sampled.x * scale) + bitangent * (sampled.y * scale) + normal * sampled.z);
+}
+
 float4 MeshPS(VSOut input) : SV_TARGET {
-    float3 normal = normalize(input.normal);
+    float3 normal = perturb_normal(normalize(input.normal), input.world, input.uv, input.material);
     float3 sun = sun_direction_normalized();
     float ndotl = max(dot(normal, sun), 0.0);
     float shadow = lerp(1.0, shadow_factor(input.normal, input.world), ambient.w);
     float direct = ndotl * sun_color.w * shadow;
 
-    float3 texel = MaterialTexture.Sample(MaterialSampler, float3(input.uv, input.material)).rgb;
+    float4 sampled = MaterialTexture.Sample(MaterialSampler, float3(input.uv, input.material));
+    if (sampled.a < 0.5) {
+        discard; // alpha cutout (foliage); opaque layers are always 1
+    }
+    float3 texel = sampled.rgb;
     float grain = dot(texel, float3(0.299, 0.587, 0.114));
     float detail = 0.38 + 0.86 * grain;
-    float3 base = input.color * detail;
+    // Photographic layers (>= 10) keep their real colour; legacy layers use luminance detail.
+    // painted_metal (16) is a tintable surface: use its luminance so the map tint sets the colour.
+    float3 photo = abs(input.material - 16.0) < 0.5 ? float3(grain, grain, grain) * 1.6 : texel;
+    float3 base = input.material >= 9.5 ? input.color * photo * 1.05 : input.color * detail;
 
-    float3 indirect = base * sky_irradiance(normal);
-    float floor_bounce = max(-normal.z, 0.0) * max(sun.z, 0.0);
-    indirect += base * sun_color.rgb * sun_color.w * floor_bounce * 0.18 * shadow;
-    float3 direct_light = base * sun_color.rgb * direct;
+    // Metal/roughness PBR (glTF model): GGX distribution, Smith visibility, Schlick Fresnel.
+    float3 orm = OrmTexture.Sample(MaterialSampler, float3(input.uv, input.material)).rgb;
+    float occlusion = orm.r;
+    float roughness = clamp(orm.g, 0.045, 1.0);
+    float metallic = orm.b;
+    float3 diffuse_color = base * (1.0 - metallic);
+    float3 f0 = lerp(float3(0.04, 0.04, 0.04), base, metallic);
 
     float3 view_dir = normalize(camera_position.xyz - input.world);
+    float ndotv = max(dot(normal, view_dir), 1e-4);
     float3 half_dir = normalize(sun + view_dir);
-    float specular = pow(max(dot(normal, half_dir), 0.0), 36.0) * 0.18 * direct;
-    float3 lit = indirect + direct_light + sun_color.rgb * specular;
-    lit = lit / (lit + float3(0.18, 0.18, 0.18));
-    return float4(clamp(lit * 1.12, 0.0, 1.0), 1.0);
+    float ndoth = saturate(dot(normal, half_dir));
+    float vdoth = saturate(dot(view_dir, half_dir));
+    float a2 = roughness * roughness * roughness * roughness;
+    float d = ndoth * ndoth * (a2 - 1.0) + 1.0;
+    float distribution = a2 / max(3.14159265 * d * d, 1e-6);
+    float k = roughness * roughness * 0.5;
+    float visibility = 0.25 / max((ndotl * (1.0 - k) + k) * (ndotv * (1.0 - k) + k), 1e-4);
+    float3 fresnel = f0 + (1.0 - f0) * pow(1.0 - vdoth, 5.0);
+    // Diffuse is unnormalised (sun intensity is calibrated for it), so scale specular by pi.
+    float3 specular = distribution * visibility * fresnel * 3.14159265;
+
+    float3 indirect = diffuse_color * sky_irradiance(normal);
+    float floor_bounce = max(-normal.z, 0.0) * max(sun.z, 0.0);
+    indirect += diffuse_color * sun_color.rgb * sun_color.w * floor_bounce * 0.18 * shadow;
+    // Image-based specular from the analytic sky (Karis' mobile environment-BRDF fit).
+    float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
+    float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
+    float4 r = roughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * ndotv)) * r.x + r.y;
+    float2 env_ab = float2(-1.04, 1.04) * a004 + r.zw;
+    float3 reflected = reflect(-view_dir, normal);
+    float3 environment = lerp(sky_radiance(reflected, false), sky_irradiance(reflected), roughness);
+    indirect += environment * (f0 * env_ab.x + env_ab.y) * (0.35 + 0.65 * shadow);
+    indirect *= occlusion;
+
+    float3 direct_light = (diffuse_color + specular) * sun_color.rgb * direct;
+    float3 lit = indirect + direct_light;
+    // Aerial perspective: distant surfaces fade toward the sky colour in their direction.
+    float3 to_surface = input.world - camera_position.xyz;
+    float distance_units = length(to_surface);
+    float haze = 1.0 - exp(-max(distance_units - 600.0, 0.0) * 0.00012);
+    lit = lerp(lit, sky_radiance(to_surface / max(distance_units, 1.0), false), haze * 0.85);
+    return float4(tonemap(lit), 1.0);
 }
 
 struct SkyOut {
@@ -175,25 +293,13 @@ SkyOut SkyVS(uint id : SV_VertexID) {
     float tan_half = camera_forward_tan.w;
     float aspect = camera_right_aspect.w;
     output.ray = camera_forward_tan.xyz +
-                 camera_right_aspect.xyz * (p.x * tan_half * aspect) -
-                 camera_up.xyz * (p.y * tan_half);
+                 camera_right_aspect.xyz * (p.x * tan_half * aspect) +
+                 camera_up.xyz * (p.y * tan_half); // D3D clip Y points up
     return output;
 }
 
 float4 SkyPS(SkyOut input) : SV_TARGET {
     float3 direction = normalize(input.ray);
-    float3 sun = sun_direction_normalized();
-    float up = clamp(direction.z, -1.0, 1.0);
-    float3 horizon = float3(0.68, 0.84, 1.0);
-    float3 zenith = float3(0.16, 0.42, 0.92);
-    float3 sky = lerp(horizon, zenith, pow(clamp(up, 0.0, 1.0), 0.50));
-    sky = lerp(sky, float3(0.40, 0.52, 0.70), smoothstep(0.02, -0.22, up));
-    float sun_dot = max(dot(direction, sun), 0.0);
-    float disk = smoothstep(0.9990, 0.9998, sun_dot);
-    float glow = pow(sun_dot, 14.0);
-    sky += sun_color.rgb * sun_color.w * (disk * 4.0 + glow * 0.22);
-    sky += horizon * (1.0 - smoothstep(0.0, 0.20, abs(up))) * 0.06;
-    sky = lerp(sky, float3(0.22, 0.18, 0.14), smoothstep(0.0, -0.18, up));
-    sky = sky / (sky + float3(0.35, 0.35, 0.35));
-    return float4(clamp(sky * 1.12, 0.0, 1.0), 1.0);
+    float3 sky = sky_radiance(direction, true);
+    return float4(tonemap(sky), 1.0);
 }

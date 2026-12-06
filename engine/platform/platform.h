@@ -28,16 +28,10 @@ struct PlatformConfig {
     int height = 1080;
     DisplayMode display_mode = DisplayMode::fullscreen_windowed;
     bool vsync = false;
-#if defined(OS_RENDERER_VULKAN)
-    bool vulkan = true;
-#else
-    bool vulkan = false;
-#endif
 };
 
 // SDL3-backed platform layer. SDL types are hidden behind a pimpl so the rest of
-// the engine does not depend on SDL headers. Vulkan handles cross this boundary as
-// opaque pointers / integers so the header stays Vulkan-independent.
+// the engine does not depend on SDL headers.
 class Platform {
   public:
     Platform();
@@ -53,11 +47,6 @@ class Platform {
     // exit (window close). A true return with frame.quit set means Escape was hit.
     [[nodiscard]] bool poll(InputFrame& frame);
 
-    // Vulkan bridge. `instance` is a VkInstance; `surface` is a VkSurfaceKHR stored
-    // as a 64-bit integer. The renderer owns the Vulkan objects.
-    [[nodiscard]] std::vector<std::string> vulkan_instance_extensions() const;
-    [[nodiscard]] bool create_vulkan_surface(void* instance, uint64_t* surface) const;
-    void destroy_vulkan_surface(void* instance, uint64_t surface) const;
 
     void get_window_size(int& width, int& height) const;
     [[nodiscard]] bool set_display_mode(DisplayMode mode, int width, int height, int refresh_hz,
@@ -87,6 +76,8 @@ class Platform {
     [[nodiscard]] const std::string& keyboard_layout_name() const;
 
     [[nodiscard]] bool valid() const;
+    // False when the window is minimised or another app has focus (used to throttle).
+    [[nodiscard]] bool foreground() const;
     [[nodiscard]] void* native_window() const;
     // Native HWND on Windows (nullptr elsewhere). Used by the Direct3D 11 backend.
     [[nodiscard]] void* native_window_handle() const;

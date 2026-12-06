@@ -23,6 +23,7 @@ struct CombatTarget {
     HitboxSet hitboxes{};
     float health = 100.0f;
     float armor = 0.0f;
+    bool helmet = true; // armor also protects the head
     bool alive = true;
 };
 

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ose::maps {
@@ -39,6 +40,9 @@ struct MaterialInfo {
 };
 
 [[nodiscard]] MaterialInfo material_info(std::string_view name);
+// Texture coordinates of a convex-brush face point (see FaceTexture).
+[[nodiscard]] std::pair<float, float> face_uv(const Vec3& point, const Vec3& normal,
+                                              const FaceTexture& texture);
 // Bullet resistance used by the authoritative combat wall set. Higher values
 // absorb more penetration energy per unit of thickness.
 [[nodiscard]] float combat_resistance(std::string_view name);

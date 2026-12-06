@@ -119,9 +119,14 @@ TEST(Protocol, RejectsWrongPacketType) {
 } // namespace
 
 TEST(Protocol, HelloWelcomeAndShotRoundTrip) {
-    const ClientHello hello{0xDEADBEEF, "Tester"};
+    const ClientHello hello{0xDEADBEEF, "Tester", 0x1234'5678'9abc'def0ULL};
     ClientHello decoded_hello;
     ASSERT_TRUE(deserialize_client_hello(serialize_client_hello(hello), decoded_hello));
+    EXPECT_EQ(decoded_hello.cookie, hello.cookie);
+    ServerChallenge challenge{42};
+    ServerChallenge decoded_challenge;
+    ASSERT_TRUE(deserialize_server_challenge(serialize_server_challenge(challenge), decoded_challenge));
+    EXPECT_EQ(decoded_challenge.cookie, 42u);
     EXPECT_EQ(decoded_hello.client_nonce, hello.client_nonce);
     EXPECT_EQ(decoded_hello.name, hello.name);
 
@@ -140,14 +145,22 @@ TEST(Protocol, HelloWelcomeAndShotRoundTrip) {
     shot.client_tick = 99;
     shot.origin = {1.0f, 2.0f, 64.0f};
     shot.direction = {0.0f, 1.0f, 0.0f};
-    shot.weapon_slot = 2;
+    shot.weapon_id = 2;
     ShotRequest decoded_shot;
     ASSERT_TRUE(deserialize_shot_request(serialize_shot_request(shot), decoded_shot));
     EXPECT_EQ(decoded_shot.sequence, shot.sequence);
     EXPECT_EQ(decoded_shot.client_tick, shot.client_tick);
     EXPECT_FLOAT_EQ(decoded_shot.origin.z, 64.0f);
     EXPECT_FLOAT_EQ(decoded_shot.direction.y, 1.0f);
-    EXPECT_EQ(decoded_shot.weapon_slot, 2);
+    EXPECT_EQ(decoded_shot.weapon_id, 2);
+    EXPECT_FALSE(decoded_shot.scoped);
+
+    shot.scoped = true;
+    auto bytes = serialize_shot_request(shot);
+    ASSERT_TRUE(deserialize_shot_request(bytes, decoded_shot));
+    EXPECT_TRUE(decoded_shot.scoped);
+    bytes.back() = 7; // anything but 0/1 is malformed
+    EXPECT_FALSE(deserialize_shot_request(bytes, decoded_shot));
 }
 
 TEST(Protocol, PeekPacketTypeRejectsGarbage) {
@@ -175,7 +188,9 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     player.team = 1;
     player.alive = false;
     player.money = 2500;
-    player.weapon_slot = 1;
+    player.active_weapon = 17;
+    player.primary_weapon = 17;
+    player.secondary_weapon = 2;
     player.ammo = 29;
     player.reserve = 61;
     player.reloading = true;
@@ -202,7 +217,9 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     EXPECT_EQ(decoded.players[0].team, 1);
     EXPECT_FALSE(decoded.players[0].alive);
     EXPECT_EQ(decoded.players[0].money, 2500);
-    EXPECT_EQ(decoded.players[0].weapon_slot, 1);
+    EXPECT_EQ(decoded.players[0].active_weapon, 17);
+    EXPECT_EQ(decoded.players[0].primary_weapon, 17);
+    EXPECT_EQ(decoded.players[0].secondary_weapon, 2);
     EXPECT_EQ(decoded.players[0].ammo, 29);
     EXPECT_EQ(decoded.players[0].reserve, 61);
     EXPECT_TRUE(decoded.players[0].reloading);
@@ -218,6 +235,14 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     ASSERT_TRUE(deserialize_buy_request(serialize_buy_request(buy), decoded_buy));
     EXPECT_EQ(decoded_buy.sequence, 9u);
     EXPECT_EQ(decoded_buy.item, 1);
+
+    SelectWeaponRequest select{4, 2};
+    SelectWeaponRequest decoded_select;
+    ASSERT_TRUE(deserialize_select_weapon(serialize_select_weapon(select), decoded_select));
+    EXPECT_EQ(decoded_select.sequence, 4u);
+    EXPECT_EQ(decoded_select.slot, 2);
+    SelectWeaponRequest bad_slot{5, 3};
+    EXPECT_FALSE(deserialize_select_weapon(serialize_select_weapon(bad_slot), decoded_select));
 
     PlantRequest plant{3, {1.0f, 2.0f, 0.0f}};
     PlantRequest decoded_plant;

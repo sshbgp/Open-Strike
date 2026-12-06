@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -20,6 +21,8 @@ struct ScoreboardPlayer {
 struct KillFeedEntry {
     std::string killer;
     std::string victim;
+    bool local_involved = false;
+    float time_left = 6.0f; // seconds until the entry expires (drives slide-in / fade-out)
 };
 
 struct CrosshairState {
@@ -41,8 +44,25 @@ struct CrosshairState {
     uint8_t outline_alpha = 180;
 };
 
+// Top-down map geometry for the radar, in world units.
+struct RadarRect {
+    float x0 = 0.0f;
+    float y0 = 0.0f;
+    float x1 = 0.0f;
+    float y1 = 0.0f;
+    enum class Kind : uint8_t { floor, obstacle, bombsite, buyzone } kind = Kind::floor;
+};
+
+struct RadarBlip {
+    float x = 0.0f;
+    float y = 0.0f;
+    uint8_t team = 0; // 0 neutral/practice target, 1 attackers, 2 defenders
+    bool alive = true;
+};
+
 struct HudState {
     bool networked = false;
+    bool practice = false;
     int health = 100;
     int armor = 0;
     int ammo = 0;
@@ -59,21 +79,65 @@ struct HudState {
 
     bool bomb_planted = false;
     float bomb_timer = 0.0f;
+    float bomb_x = 0.0f;
+    float bomb_y = 0.0f;
 
     uint8_t team = 0;
     bool alive = true;
-    uint8_t weapon_slot = 0;
     bool reloading = false;
     bool buy_menu_open = false;
+    bool free_buy = false; // practice: everything is free
     bool show_scoreboard = false;
     float safezone_x = 1.0f;
     float safezone_y = 1.0f;
     float hud_scale = 1.0f;
+
+    // Inventory (weapon catalog ids, 0xFF = empty) indexed by slot: primary, secondary, melee.
+    std::array<uint8_t, 3> loadout{0xFF, 0xFF, 0xFF};
+    uint8_t active_slot = 1;
+
+    // Feedback timers, 1 -> 0 as they fade.
+    float damage_flash = 0.0f;
+    float flash = 0.0f;             // flashbang white-out, 0..1
+    const char* grenade = nullptr;  // equipped grenade name (replaces the ammo readout)
+    float hit_marker = 0.0f;
+    bool hit_marker_kill = false;
+
+    // Practice stats.
+    int practice_kills = 0;
+    int practice_shots = 0;
+    int practice_hits = 0;
+    int practice_headshots = 0;
+    float practice_ttk = 0.0f;  // average seconds from target spawn to kill
+    float practice_kpm = 0.0f;  // kills per minute since the first shot
+    int challenge_goal = 0;     // 0 = no timed challenge running
+    int challenge_kills = 0;
+    float challenge_time = 0.0f;
+    float challenge_best = 0.0f;
+    bool challenge_done = false;
+
+    // Radar: local player position/yaw (degrees, 0 = +X) plus map geometry and blips.
+    float player_x = 0.0f;
+    float player_y = 0.0f;
+    float player_yaw = 0.0f;
+    const std::vector<RadarRect>* radar_geometry = nullptr;
+    std::vector<RadarBlip> radar_blips;
+
     CrosshairState crosshair;
+    bool scoped = false; // sniper scope overlay replaces the crosshair
     std::vector<ScoreboardPlayer> scoreboard;
     std::vector<KillFeedEntry> kill_feed;
 };
 
-void draw_hud(const HudState& state);
+// What the player did in interactive HUD panels this frame.
+struct HudActions {
+    int buy_item = -1; // weapon catalog id or net::kBuyBodyArmor (254); -1 none
+    bool close_buy_menu = false;
+};
+
+inline constexpr int kHudBuyBodyArmor = 254;
+inline constexpr int kHudBodyArmorPrice = 650;
+
+HudActions draw_hud(const HudState& state);
 
 } // namespace ose::ui

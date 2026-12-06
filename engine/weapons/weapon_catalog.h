@@ -2,60 +2,37 @@
 
 #include "engine/weapons/weapon_def.h"
 
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
 namespace ose {
 
-// Prototype weapon definitions used by the client/lab until the data-driven asset
-// pipeline exists. Values are starting points for tuning, not CS-equivalent claims.
-[[nodiscard]] inline WeaponDef make_default_rifle() {
-    WeaponDef def;
-    def.id = "ar_default";
-    def.damage = 30;
-    def.rpm = 600.0f;
-    def.magazine = 30;
-    def.reserve = 90;
-    def.reload_seconds = 2.5f;
-    def.range = 8192.0f;
-    def.armor_penetration = 0.7f;
-    def.first_shot_spread = 0.2f;
-    def.spread_per_shot = 0.12f;
-    def.max_spread = 2.5f;
-    def.spread_recovery_per_second = 0.5f;
-    def.moving_inaccuracy = 2.0f;
-    def.jumping_inaccuracy = 8.0f;
-    def.crouch_accuracy_multiplier = 0.75f;
-    def.recoil_recovery_per_second = 8.0f;
-    def.penetration_power = 1.0f;
+// Index into weapon_catalog(). Sent over the network as one byte.
+using WeaponId = uint8_t;
+inline constexpr WeaponId kNoWeapon = 0xFF;
 
-    def.recoil_pattern.reserve(30);
-    for (int i = 0; i < 30; ++i) {
-        const float pitch = 0.08f + 0.055f * static_cast<float>(i);
-        const float yaw = ((i % 2 == 0) ? 1.0f : -1.0f) * 0.02f * static_cast<float>(i % 5);
-        def.recoil_pattern.push_back({yaw, pitch});
-    }
-    return def;
-}
+// The full Open-Strike arsenal. Every weapon is an original design (names, stats and
+// recoil); roles mirror the usual tactical-shooter loadout. Server and client compile
+// the same table, so indices are stable across the wire for a given protocol version.
+[[nodiscard]] std::span<const WeaponDef> weapon_catalog();
+[[nodiscard]] const WeaponDef& weapon_def(WeaponId id);
+[[nodiscard]] bool is_valid_weapon(WeaponId id);
+// Appends a weapon (tools/tests). Returns nullopt if the id exists or the catalog is full.
+// Call before taking spans from weapon_catalog(): appending can invalidate them.
+std::optional<WeaponId> add_weapon(WeaponDef def);
+[[nodiscard]] std::optional<WeaponId> find_weapon(std::string_view id);
 
-[[nodiscard]] inline WeaponDef make_default_pistol() {
-    WeaponDef def;
-    def.id = "pistol_default";
-    def.damage = 35;
-    def.rpm = 400.0f;
-    def.magazine = 20;
-    def.reserve = 60;
-    def.reload_seconds = 2.0f;
-    def.range = 4096.0f;
-    def.armor_penetration = 0.5f;
-    def.first_shot_spread = 0.15f;
-    def.spread_per_shot = 0.25f;
-    def.max_spread = 2.0f;
-    def.spread_recovery_per_second = 8.0f;
-    def.moving_inaccuracy = 2.5f;
-    def.jumping_inaccuracy = 9.0f;
-    def.crouch_accuracy_multiplier = 0.8f;
-    def.recoil_recovery_per_second = 12.0f;
-    def.penetration_power = 0.5f;
-    def.recoil_pattern = {{0.0f, 0.6f}, {0.05f, 0.8f}, {-0.05f, 0.9f}};
-    return def;
-}
+// Team defaults (team: 1 attackers, 2 defenders).
+[[nodiscard]] WeaponId default_pistol(uint8_t team);
+[[nodiscard]] WeaponId default_melee(uint8_t team = 2); // 1 attackers, 2 defenders
+
+// True when `team` (1/2) may buy weapon `id`.
+[[nodiscard]] bool weapon_available_to(WeaponId id, uint8_t team);
+
+// Kept for tools/labs that predate the catalog.
+[[nodiscard]] WeaponDef make_default_rifle();
+[[nodiscard]] WeaponDef make_default_pistol();
 
 } // namespace ose

@@ -22,15 +22,17 @@ class NetworkClient {
     [[nodiscard]] bool open(std::string& error);
     void close();
 
-    [[nodiscard]] InputCommand send_input(const MovementInput& input, float yaw_degrees,
+    [[nodiscard]] InputCommand send_input(const MovementInput& input, float yaw_degrees, float pitch_degrees,
                                           double now);
     // Sends a shot request; client_tick should be the tick of the command the shot
     // belongs to. Returns the shot sequence (0 if no welcome yet).
-    uint32_t send_shot(const Vec3& origin, const Vec3& direction, uint32_t client_tick);
+    uint32_t send_shot(const Vec3& origin, const Vec3& direction, uint32_t client_tick, bool scoped = false);
     uint32_t send_buy(uint8_t item);
     uint32_t send_plant(const Vec3& position);
     uint32_t send_defuse();
     uint32_t send_reload();
+    uint32_t send_drop();
+    uint32_t send_select_weapon(uint8_t slot);
     void receive(double now);
 
     [[nodiscard]] const MovementState& predicted_state() const {
@@ -121,8 +123,18 @@ class NetworkClient {
     [[nodiscard]] const std::vector<PlayerSnapshot>& latest_players() const {
         return latest_players_;
     }
-    [[nodiscard]] uint8_t weapon_slot() const {
-        return weapon_slot_;
+    [[nodiscard]] const std::vector<DroppedWeaponSnapshot>& latest_dropped() const {
+        return latest_dropped_;
+    }
+    // Weapon catalog indices (0xFF = none) for the local player.
+    [[nodiscard]] uint8_t active_weapon() const {
+        return active_weapon_;
+    }
+    [[nodiscard]] uint8_t primary_weapon() const {
+        return primary_weapon_;
+    }
+    [[nodiscard]] uint8_t secondary_weapon() const {
+        return secondary_weapon_;
     }
     [[nodiscard]] uint16_t ammo() const {
         return ammo_;
@@ -149,6 +161,7 @@ class NetworkClient {
     uint64_t snapshots_received_ = 0;
     bool welcome_received_ = false;
     double last_hello_time_ = -1.0e9;
+    uint64_t cookie_ = 0; // handshake cookie from the server's challenge
     uint32_t player_id_ = 0;
     uint32_t next_shot_sequence_ = 1;
     uint32_t next_action_sequence_ = 1;
@@ -170,7 +183,10 @@ class NetworkClient {
     float phase_time_left_ = 0.0f;
     BombSnapshot bomb_;
     std::vector<PlayerSnapshot> latest_players_;
-    uint8_t weapon_slot_ = 0;
+    std::vector<DroppedWeaponSnapshot> latest_dropped_;
+    uint8_t active_weapon_ = 0xFF;
+    uint8_t primary_weapon_ = 0xFF;
+    uint8_t secondary_weapon_ = 0xFF;
     uint16_t ammo_ = 0;
     uint16_t reserve_ = 0;
     bool reloading_ = false;

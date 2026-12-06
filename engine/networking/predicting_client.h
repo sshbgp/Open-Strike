@@ -16,7 +16,8 @@ class PredictingClient {
     PredictingClient(uint32_t player_id, MovementRules rules, CollisionWorld world,
                      double tick_seconds = 1.0 / 128.0);
 
-    [[nodiscard]] InputCommand make_command(const MovementInput& input, float yaw_degrees = 0.0f);
+    [[nodiscard]] InputCommand make_command(const MovementInput& input, float yaw_degrees = 0.0f,
+                                            float pitch_degrees = 0.0f);
 
     void predict(const InputCommand& command);
     void apply_snapshot(const WorldSnapshot& snapshot);

@@ -1,10 +1,27 @@
-// Open-Strike Wrench — editor foundation.
+// Wrench — the Briscard engine editor.
 //
 // A 2D brush/entity map editor plus a data-driven weapon maker. This is the first
 // Wrench slice: brush/room blockouts, spawns, bombsites, buy zones, lights, and
 // weapon stats, saved as Open-Strike JSON documents.
 
 #include "editor/wrench/assets.h"
+#include "editor/wrench/brush_geometry.h"
+#include "engine/renderer/icons.h"
+#include "editor/wrench/theme.h"
+#include "editor/wrench/toolbar.h"
+#include "editor/wrench/map_tools.h"
+#include "editor/wrench/playtest.h"
+#include "editor/wrench/scene.h"
+#include "editor/wrench/asset_panel.h"
+#include "editor/wrench/model_inspector.h"
+#include "editor/wrench/movement_panel.h"
+#include "engine/networking/control_server.h"
+#include "editor/wrench/inspector.h"
+#include "editor/wrench/ui_widgets.h"
+#include "editor/wrench/weapon_maker.h"
+
+#include <imgui_internal.h>
+#include "engine/renderer/material_layers.h"
 #include "editor/wrench/compiler.h"
 #include "editor/wrench/document.h"
 #include "editor/wrench/hub.h"
@@ -44,6 +61,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -56,18 +74,8 @@
 namespace {
 
 using namespace ose;
+using namespace ose::editor;
 
-enum class Tool {
-    select,
-    brush,
-    terrorist_spawn,
-    counter_spawn,
-    bombsite_a,
-    bombsite_b,
-    buyzone,
-    light,
-    prop,
-};
 
 constexpr const char* kMapPath = "assets/maps/wrench_map.wmap";
 constexpr const char* kAutosavePath = "assets/maps/wrench_autosave.wmap";
@@ -95,44 +103,6 @@ void ensure_repository_root() {
     }
 }
 
-void configure_wrench_style() {
-    ImGuiStyle& style = ImGui::GetStyle();
-    style.WindowRounding = 8.0f;
-    style.ChildRounding = 6.0f;
-    style.FrameRounding = 4.0f;
-    style.PopupRounding = 6.0f;
-    style.ScrollbarRounding = 6.0f;
-    style.GrabRounding = 4.0f;
-    style.TabRounding = 4.0f;
-    style.WindowBorderSize = 1.0f;
-    style.FrameBorderSize = 0.0f;
-    style.WindowPadding = {12.0f, 10.0f};
-    style.FramePadding = {8.0f, 5.0f};
-    style.ItemSpacing = {8.0f, 6.0f};
-    style.Colors[ImGuiCol_WindowBg] = {0.055f, 0.065f, 0.082f, 0.98f};
-    style.Colors[ImGuiCol_ChildBg] = {0.045f, 0.053f, 0.067f, 0.98f};
-    style.Colors[ImGuiCol_PopupBg] = {0.065f, 0.075f, 0.095f, 0.99f};
-    style.Colors[ImGuiCol_Border] = {0.16f, 0.19f, 0.24f, 1.0f};
-    style.Colors[ImGuiCol_FrameBg] = {0.10f, 0.12f, 0.15f, 1.0f};
-    style.Colors[ImGuiCol_FrameBgHovered] = {0.14f, 0.17f, 0.21f, 1.0f};
-    style.Colors[ImGuiCol_FrameBgActive] = {0.17f, 0.21f, 0.27f, 1.0f};
-    style.Colors[ImGuiCol_TitleBg] = {0.04f, 0.05f, 0.065f, 1.0f};
-    style.Colors[ImGuiCol_TitleBgActive] = {0.07f, 0.09f, 0.12f, 1.0f};
-    style.Colors[ImGuiCol_Header] = {0.12f, 0.20f, 0.30f, 1.0f};
-    style.Colors[ImGuiCol_HeaderHovered] = {0.16f, 0.28f, 0.42f, 1.0f};
-    style.Colors[ImGuiCol_HeaderActive] = {0.20f, 0.36f, 0.54f, 1.0f};
-    style.Colors[ImGuiCol_Button] = {0.12f, 0.16f, 0.21f, 1.0f};
-    style.Colors[ImGuiCol_ButtonHovered] = {0.18f, 0.28f, 0.40f, 1.0f};
-    style.Colors[ImGuiCol_ButtonActive] = {0.22f, 0.38f, 0.56f, 1.0f};
-    style.Colors[ImGuiCol_CheckMark] = {0.40f, 0.72f, 1.0f, 1.0f};
-    style.Colors[ImGuiCol_SliderGrab] = {0.30f, 0.56f, 0.82f, 1.0f};
-    style.Colors[ImGuiCol_SliderGrabActive] = {0.42f, 0.70f, 1.0f, 1.0f};
-    style.Colors[ImGuiCol_Separator] = {0.16f, 0.19f, 0.24f, 1.0f};
-    style.Colors[ImGuiCol_Tab] = {0.08f, 0.10f, 0.13f, 1.0f};
-    style.Colors[ImGuiCol_TabHovered] = {0.18f, 0.28f, 0.40f, 1.0f};
-    style.Colors[ImGuiCol_TabSelected] = {0.14f, 0.22f, 0.32f, 1.0f};
-}
-
 void forward_sdl_event(const void* event) {
     ImGui_ImplSDL3_ProcessEvent(static_cast<const SDL_Event*>(event));
 }
@@ -158,646 +128,6 @@ void SDLCALL file_dialog_callback(void* userdata, const char* const* filelist, i
     result->complete.store(true, std::memory_order_release);
 }
 
-[[nodiscard]] bool is_volume(editor::ObjectKind kind) {
-    return kind == editor::ObjectKind::brush || kind == editor::ObjectKind::bombsite_a ||
-           kind == editor::ObjectKind::bombsite_b || kind == editor::ObjectKind::buyzone;
-}
-
-[[nodiscard]] bool is_point(editor::ObjectKind kind) {
-    return !is_volume(kind);
-}
-
-[[nodiscard]] ImU32 kind_color(editor::ObjectKind kind, bool selected) {
-    ImU32 color = IM_COL32(130, 135, 145, 150);
-    switch (kind) {
-    case editor::ObjectKind::brush:
-        color = IM_COL32(120, 126, 138, 150);
-        break;
-    case editor::ObjectKind::terrorist_spawn:
-        color = IM_COL32(235, 160, 45, 235);
-        break;
-    case editor::ObjectKind::counter_terrorist_spawn:
-        color = IM_COL32(80, 150, 240, 235);
-        break;
-    case editor::ObjectKind::bombsite_a:
-    case editor::ObjectKind::bombsite_b:
-        color = IM_COL32(235, 70, 70, 110);
-        break;
-    case editor::ObjectKind::buyzone:
-        color = IM_COL32(80, 150, 240, 90);
-        break;
-    case editor::ObjectKind::light:
-        color = IM_COL32(255, 230, 120, 235);
-        break;
-    case editor::ObjectKind::prop_static:
-        color = IM_COL32(120, 210, 160, 235);
-        break;
-    }
-    return selected ? IM_COL32(255, 255, 255, 235) : color;
-}
-
-[[nodiscard]] const char* kind_label(editor::ObjectKind kind) {
-    switch (kind) {
-    case editor::ObjectKind::brush:
-        return "Brush";
-    case editor::ObjectKind::terrorist_spawn:
-        return "Attacker Spawn";
-    case editor::ObjectKind::counter_terrorist_spawn:
-        return "Defender Spawn";
-    case editor::ObjectKind::bombsite_a:
-        return "Bombsite A";
-    case editor::ObjectKind::bombsite_b:
-        return "Bombsite B";
-    case editor::ObjectKind::buyzone:
-        return "Buy Zone";
-    case editor::ObjectKind::light:
-        return "Light";
-    case editor::ObjectKind::prop_static:
-        return "Prop";
-    }
-    return "?";
-}
-
-[[nodiscard]] editor::MapObject make_object(Tool tool, float x, float y) {
-    editor::MapObject object;
-    object.id = editor::generate_id();
-    object.x = x;
-    object.y = y;
-    switch (tool) {
-    case Tool::terrorist_spawn:
-        object.kind = editor::ObjectKind::terrorist_spawn;
-        object.name = "t_spawn";
-        break;
-    case Tool::counter_spawn:
-        object.kind = editor::ObjectKind::counter_terrorist_spawn;
-        object.name = "ct_spawn";
-        break;
-    case Tool::bombsite_a:
-        object.kind = editor::ObjectKind::bombsite_a;
-        object.name = "bombsite_a";
-        object.w = 256.0f;
-        object.d = 256.0f;
-        object.h = 128.0f;
-        object.property = "A";
-        break;
-    case Tool::bombsite_b:
-        object.kind = editor::ObjectKind::bombsite_b;
-        object.name = "bombsite_b";
-        object.w = 256.0f;
-        object.d = 256.0f;
-        object.h = 128.0f;
-        object.property = "B";
-        break;
-    case Tool::buyzone:
-        object.kind = editor::ObjectKind::buyzone;
-        object.name = "buyzone";
-        object.w = 256.0f;
-        object.d = 256.0f;
-        object.h = 128.0f;
-        object.property = "both";
-        break;
-    case Tool::light:
-        object.kind = editor::ObjectKind::light;
-        object.name = "light";
-        object.z = 128.0f;
-        object.property = "300";
-        break;
-    case Tool::prop:
-        object.kind = editor::ObjectKind::prop_static;
-        object.name = "prop";
-        object.z = 0.0f;
-        break;
-    default:
-        object.kind = editor::ObjectKind::brush;
-        object.name = "brush";
-        object.w = 256.0f;
-        object.d = 256.0f;
-        object.h = 128.0f;
-        break;
-    }
-    return object;
-}
-
-[[nodiscard]] bool hit_test(const editor::MapObject& object, float x, float y) {
-    if (is_volume(object.kind)) {
-        return x >= object.x && x <= object.x + object.w && y >= object.y &&
-               y <= object.y + object.d;
-    }
-    return std::abs(x - object.x) < 16.0f && std::abs(y - object.y) < 16.0f;
-}
-
-void copy_text(char* buffer, std::size_t size, const std::string& value) {
-    std::snprintf(buffer, size, "%s", value.c_str());
-}
-
-[[nodiscard]] std::vector<std::string> validate_map(const editor::WrenchMap& map) {
-    std::vector<std::string> issues;
-    int t_spawns = 0;
-    int ct_spawns = 0;
-    int site_a = 0;
-    int site_b = 0;
-    int buy_zones = 0;
-
-    for (const editor::MapObject& object : map.objects) {
-        switch (object.kind) {
-        case editor::ObjectKind::terrorist_spawn:
-            ++t_spawns;
-            break;
-        case editor::ObjectKind::counter_terrorist_spawn:
-            ++ct_spawns;
-            break;
-        case editor::ObjectKind::bombsite_a:
-            ++site_a;
-            break;
-        case editor::ObjectKind::bombsite_b:
-            ++site_b;
-            break;
-        case editor::ObjectKind::buyzone:
-            ++buy_zones;
-            break;
-        default:
-            break;
-        }
-        if (is_volume(object.kind) && (object.w <= 0.0f || object.d <= 0.0f || object.h <= 0.0f)) {
-            issues.push_back("Volume '" + object.name + "' has a non-positive size.");
-        }
-        if (object.name.empty()) {
-            issues.push_back(std::string{"Unnamed "} + kind_label(object.kind) + ".");
-        }
-    }
-
-    if (t_spawns == 0) {
-        issues.push_back("Missing terrorist spawn point.");
-    }
-    if (ct_spawns == 0) {
-        issues.push_back("Missing counter-terrorist spawn point.");
-    }
-    if (site_a == 0 || site_b == 0) {
-        issues.push_back("Both bombsites A and B need at least one volume.");
-    }
-    if (buy_zones == 0) {
-        issues.push_back("No buy zone volume.");
-    }
-    if (map.name.empty()) {
-        issues.push_back("Map name is empty.");
-    }
-    return issues;
-}
-
-[[nodiscard]] editor::WrenchMap make_blockout_template() {
-    editor::WrenchMap map;
-    map.name = "de_blockout";
-    map.author = "Open-Strike Wrench";
-
-    auto volume = [](editor::ObjectKind kind, const char* name, float x, float y, float z, float w,
-                     float d, float h, const char* texture_or_property) {
-        editor::MapObject object;
-        object.kind = kind;
-        object.name = name;
-        object.x = x;
-        object.y = y;
-        object.z = z;
-        object.w = w;
-        object.d = d;
-        object.h = h;
-        if (kind == editor::ObjectKind::brush) {
-            object.material = texture_or_property;
-        } else {
-            object.property = texture_or_property;
-            object.material = "dev_orange";
-        }
-        return object;
-    };
-    auto point = [](editor::ObjectKind kind, const char* name, float x, float y, float z,
-                    float angle) {
-        editor::MapObject object;
-        object.kind = kind;
-        object.name = name;
-        object.x = x;
-        object.y = y;
-        object.z = z;
-        object.angle = angle;
-        return object;
-    };
-
-    // Original two-bombsite blockout shell.
-    map.objects.push_back(volume(editor::ObjectKind::brush, "floor", -1024.0f, -768.0f, -16.0f,
-                                 2048.0f, 1536.0f, 16.0f, "dev_grey"));
-    map.objects.push_back(volume(editor::ObjectKind::brush, "wall_north", -1024.0f, -768.0f, 0.0f,
-                                 2048.0f, 32.0f, 256.0f, "dev_orange"));
-    map.objects.push_back(volume(editor::ObjectKind::brush, "wall_south", -1024.0f, 736.0f, 0.0f,
-                                 2048.0f, 32.0f, 256.0f, "dev_orange"));
-    map.objects.push_back(volume(editor::ObjectKind::brush, "wall_west", -1024.0f, -768.0f, 0.0f,
-                                 32.0f, 1536.0f, 256.0f, "dev_orange"));
-    map.objects.push_back(volume(editor::ObjectKind::brush, "wall_east", 992.0f, -768.0f, 0.0f,
-                                 32.0f, 1536.0f, 256.0f, "dev_orange"));
-    map.objects.push_back(volume(editor::ObjectKind::brush, "mid_wall", -32.0f, -200.0f, 0.0f,
-                                 64.0f, 600.0f, 256.0f, "dev_grey"));
-    map.objects.push_back(volume(editor::ObjectKind::brush, "a_cover", -800.0f, 120.0f, 0.0f, 96.0f,
-                                 96.0f, 96.0f, "dev_orange"));
-    map.objects.push_back(volume(editor::ObjectKind::brush, "b_cover", 500.0f, 120.0f, 0.0f, 96.0f,
-                                 96.0f, 96.0f, "dev_orange"));
-
-    map.objects.push_back(volume(editor::ObjectKind::bombsite_a, "bombsite_a", -700.0f, 260.0f,
-                                 0.0f, 280.0f, 280.0f, 128.0f, "A"));
-    map.objects.push_back(volume(editor::ObjectKind::bombsite_b, "bombsite_b", 420.0f, 260.0f, 0.0f,
-                                 280.0f, 280.0f, 128.0f, "B"));
-    map.objects.push_back(volume(editor::ObjectKind::buyzone, "buyzone_t", -320.0f, -720.0f, 0.0f,
-                                 640.0f, 220.0f, 128.0f, "T"));
-    map.objects.push_back(volume(editor::ObjectKind::buyzone, "buyzone_ct", -320.0f, 500.0f, 0.0f,
-                                 640.0f, 220.0f, 128.0f, "CT"));
-
-    map.objects.push_back(
-        point(editor::ObjectKind::terrorist_spawn, "t_spawn_1", -200.0f, -620.0f, 0.0f, 90.0f));
-    map.objects.push_back(
-        point(editor::ObjectKind::terrorist_spawn, "t_spawn_2", 0.0f, -620.0f, 0.0f, 90.0f));
-    map.objects.push_back(
-        point(editor::ObjectKind::terrorist_spawn, "t_spawn_3", 200.0f, -620.0f, 0.0f, 90.0f));
-    map.objects.push_back(point(editor::ObjectKind::counter_terrorist_spawn, "ct_spawn_1", -200.0f,
-                                620.0f, 0.0f, -90.0f));
-    map.objects.push_back(point(editor::ObjectKind::counter_terrorist_spawn, "ct_spawn_2", 0.0f,
-                                620.0f, 0.0f, -90.0f));
-    map.objects.push_back(point(editor::ObjectKind::counter_terrorist_spawn, "ct_spawn_3", 200.0f,
-                                620.0f, 0.0f, -90.0f));
-    editor::MapObject ramp;
-    ramp.kind = editor::ObjectKind::brush;
-    ramp.name = "ramp_east";
-    ramp.x = 600.0f;
-    ramp.y = -240.0f;
-    ramp.z = 0.0f;
-    ramp.w = 256.0f;
-    ramp.d = 128.0f;
-    ramp.h = 16.0f;
-    ramp.slope_height = 64.0f;
-    ramp.material = "dev_grey";
-    map.objects.push_back(std::move(ramp));
-
-    // Dev-textured staircase on the west side.
-    for (int step = 0; step < 8; ++step) {
-        map.objects.push_back(volume(
-            editor::ObjectKind::brush, ("stairs_" + std::to_string(step + 1)).c_str(),
-            -900.0f + step * 32.0f, -240.0f, 0.0f, 32.0f, 128.0f, (step + 1) * 16.0f, "dev_grey"));
-    }
-
-    auto prop = [](const char* name, const char* model, float x, float y, float z, float angle) {
-        editor::MapObject object;
-        object.kind = editor::ObjectKind::prop_static;
-        object.name = name;
-        object.model = model;
-        object.x = x;
-        object.y = y;
-        object.z = z;
-        object.angle = angle;
-        return object;
-    };
-    map.objects.push_back(prop("round_pillar_a", "assets/models/blockout/cylinder_pillar.glb",
-                               300.0f, -100.0f, 0.0f, 0.0f));
-    map.objects.push_back(prop("round_pillar_b", "assets/models/blockout/cylinder_pillar.glb",
-                               -300.0f, -100.0f, 0.0f, 0.0f));
-    map.objects.push_back(
-        prop("barrel_a", "assets/models/blockout/barrel.glb", 180.0f, 400.0f, 0.0f, 30.0f));
-
-    map.objects.push_back(
-        point(editor::ObjectKind::light, "light_a", -600.0f, 400.0f, 192.0f, 0.0f));
-    map.objects.back().property = "300";
-    map.objects.push_back(
-        point(editor::ObjectKind::light, "light_b", 560.0f, 400.0f, 192.0f, 0.0f));
-    map.objects.back().property = "300";
-
-    editor::MapObject crate;
-    crate.kind = editor::ObjectKind::prop_static;
-    crate.name = "crate_a";
-    crate.x = -160.0f;
-    crate.y = -120.0f;
-    crate.z = 0.0f;
-    crate.angle = 15.0f;
-    crate.model = "assets/props/crate.gltf";
-    map.objects.push_back(std::move(crate));
-    editor::ensure_document_ids(map);
-    return map;
-}
-
-#ifdef _WIN32
-[[nodiscard]] std::wstring widen(std::string_view text) {
-    if (text.empty()) {
-        return {};
-    }
-    const int size =
-        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-    if (size <= 0) {
-        return {};
-    }
-    std::wstring result(static_cast<std::size_t>(size), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(),
-                        size);
-    return result;
-}
-
-[[nodiscard]] bool start_process(const std::string& executable,
-                                 const std::vector<std::string>& arguments, bool new_console,
-                                 std::string& error) {
-    const std::wstring executable_wide = widen(executable);
-    if (executable_wide.empty()) {
-        error = "invalid executable path";
-        return false;
-    }
-    std::wstring command_line = L"\"" + executable_wide + L"\"";
-    for (const std::string& argument : arguments) {
-        if (argument.find('"') != std::string::npos) {
-            error = "invalid quote in process argument";
-            return false;
-        }
-        command_line += L" \"" + widen(argument) + L"\"";
-    }
-    std::vector<wchar_t> buffer(command_line.begin(), command_line.end());
-    buffer.push_back(L'\0');
-
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION process{};
-    const DWORD flags = new_console ? CREATE_NEW_CONSOLE : 0;
-    if (CreateProcessW(executable_wide.c_str(), buffer.data(), nullptr, nullptr, FALSE, flags,
-                       nullptr, nullptr, &startup, &process) == 0) {
-        error = "CreateProcessW failed: " + std::to_string(GetLastError());
-        return false;
-    }
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    return true;
-}
-#endif
-
-[[nodiscard]] bool launch_playtest(const std::string& map_path, std::string& error) {
-#ifdef _WIN32
-    const std::array<const char*, 3> client_candidates{
-        "build/windows-gcc-debug/game/client/openstrike.exe",
-        "build/windows-gcc-release/game/client/openstrike.exe", "game/client/openstrike.exe"};
-    const std::array<const char*, 2> server_candidates{
-        "build/windows-gcc-debug/server/dedicated/openstrike_server.exe",
-        "build/windows-gcc-release/server/dedicated/openstrike_server.exe"};
-
-    std::string client_path;
-    for (const char* candidate : client_candidates) {
-        if (std::filesystem::exists(candidate)) {
-            client_path = std::filesystem::absolute(candidate).string();
-            break;
-        }
-    }
-    if (client_path.empty()) {
-        error = "client executable not found (build it first)";
-        return false;
-    }
-
-    std::string server_path;
-    for (const char* candidate : server_candidates) {
-        if (std::filesystem::exists(candidate)) {
-            server_path = std::filesystem::absolute(candidate).string();
-            break;
-        }
-    }
-
-    const std::string map = std::filesystem::absolute(map_path).string();
-    if (!server_path.empty()) {
-        if (!start_process(server_path, {"--port", "27015", "--map", map}, true, error)) {
-            return false;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(700));
-        if (!start_process(client_path, {"--connect", "127.0.0.1:27015", "--map", map}, false,
-                           error)) {
-            return false;
-        }
-        return true;
-    }
-
-    if (!start_process(client_path, {"--map", map}, false, error)) {
-        return false;
-    }
-    return true;
-#else
-    (void)map_path;
-    error = "Playtest launch is Windows-only in this build";
-    return false;
-#endif
-}
-
-[[nodiscard]] bool ray_box_intersect(const Vec3& origin, const Vec3& direction, const Aabb& box,
-                                     float& distance) {
-    float tmin = 0.0f;
-    float tmax = 1.0e30f;
-    for (int axis = 0; axis < 3; ++axis) {
-        const float o = origin[axis];
-        const float d = direction[axis];
-        const float lo = box.min[axis];
-        const float hi = box.max[axis];
-        if (std::abs(d) < 1.0e-7f) {
-            if (o < lo || o > hi) {
-                return false;
-            }
-            continue;
-        }
-        float t1 = (lo - o) / d;
-        float t2 = (hi - o) / d;
-        if (t1 > t2) {
-            std::swap(t1, t2);
-        }
-        tmin = std::max(tmin, t1);
-        tmax = std::min(tmax, t2);
-        if (tmin > tmax) {
-            return false;
-        }
-    }
-    distance = tmin;
-    return true;
-}
-
-[[nodiscard]] Aabb object_bounds(const editor::MapObject& object) {
-    if (is_volume(object.kind)) {
-        return {{object.x, object.y, object.z},
-                {object.x + object.w, object.y + object.d, object.z + object.h}};
-    }
-    const float radius = object.kind == editor::ObjectKind::light ? 16.0f : 32.0f;
-    const float height = object.kind == editor::ObjectKind::prop_static ? 64.0f : 72.0f;
-    return {{object.x - radius, object.y - radius, object.z},
-            {object.x + radius, object.y + radius, object.z + height}};
-}
-
-[[nodiscard]] int pick_object(const editor::WrenchMap& map, const Vec3& origin,
-                              const Vec3& direction,
-                              const std::function<bool(const editor::MapObject&)>& filter = {}) {
-    int best = -1;
-    float best_distance = 1.0e30f;
-    for (int i = 0; i < static_cast<int>(map.objects.size()); ++i) {
-        const editor::MapObject& object = map.objects[static_cast<std::size_t>(i)];
-        if (filter && !filter(object)) {
-            continue;
-        }
-        float distance = 0.0f;
-        if (ray_box_intersect(origin, direction,
-                              object_bounds(map.objects[static_cast<std::size_t>(i)]), distance) &&
-            distance < best_distance) {
-            best_distance = distance;
-            best = i;
-        }
-    }
-    return best;
-}
-
-[[nodiscard]] maps::RuntimeMap runtime_map_from_editor(const editor::WrenchMap& source) {
-    maps::RuntimeMap map;
-    map.name = source.name;
-    map.author = source.author;
-    for (const editor::MapObject& object : source.objects) {
-        switch (object.kind) {
-        case editor::ObjectKind::brush: {
-            maps::MapBrush brush;
-            brush.box = {{object.x, object.y, object.z},
-                         {object.x + object.w, object.y + object.d, object.z + object.h}};
-            brush.slope_height = object.slope_height;
-            brush.planes = object.planes;
-            brush.material = object.material;
-            brush.name = object.name;
-            map.brushes.push_back(std::move(brush));
-            break;
-        }
-        case editor::ObjectKind::terrorist_spawn:
-        case editor::ObjectKind::counter_terrorist_spawn: {
-            maps::MapSpawn spawn;
-            spawn.position = {object.x, object.y, object.z};
-            spawn.angle = object.angle;
-            spawn.terrorist = object.kind == editor::ObjectKind::terrorist_spawn;
-            if (spawn.terrorist) {
-                map.terrorist_spawns.push_back(spawn);
-            } else {
-                map.counter_terrorist_spawns.push_back(spawn);
-            }
-            break;
-        }
-        case editor::ObjectKind::bombsite_a:
-        case editor::ObjectKind::bombsite_b:
-        case editor::ObjectKind::buyzone: {
-            maps::MapZone zone;
-            zone.box = {{object.x, object.y, object.z},
-                        {object.x + object.w, object.y + object.d, object.z + object.h}};
-            zone.property =
-                object.property.empty()
-                    ? (object.kind == editor::ObjectKind::buyzone
-                           ? "both"
-                           : (object.kind == editor::ObjectKind::bombsite_a ? "A" : "B"))
-                    : object.property;
-            zone.name = object.name;
-            if (object.kind == editor::ObjectKind::buyzone) {
-                map.buyzones.push_back(std::move(zone));
-            } else {
-                map.bombsites.push_back(std::move(zone));
-            }
-            break;
-        }
-        case editor::ObjectKind::light: {
-            maps::MapLight light;
-            light.position = {object.x, object.y, object.z};
-            try {
-                light.radius = std::stof(object.property);
-            } catch (...) {
-                light.radius = 512.0f;
-            }
-            map.lights.push_back(light);
-            break;
-        }
-        case editor::ObjectKind::prop_static: {
-            maps::MapProp prop;
-            prop.model = object.model;
-            prop.position = {object.x, object.y, object.z};
-            prop.angle = object.angle;
-            prop.scale = object.scale;
-            prop.name = object.name;
-            map.props.push_back(std::move(prop));
-            break;
-        }
-        }
-    }
-    return map;
-}
-
-void upload_editor_map(Renderer& renderer, const editor::WrenchMap& source) {
-    const maps::RuntimeMap runtime = runtime_map_from_editor(source);
-    const std::vector<maps::GeometryChunk> chunks = maps::build_map_chunks(runtime);
-    std::vector<RenderChunk> render_chunks;
-    render_chunks.reserve(chunks.size());
-    for (const maps::GeometryChunk& chunk : chunks) {
-        RenderChunk render_chunk;
-        render_chunk.mesh.vertices.reserve(chunk.mesh.vertices.size());
-        for (const maps::GeometryVertex& vertex : chunk.mesh.vertices) {
-            render_chunk.mesh.vertices.push_back({vertex.position, vertex.normal, vertex.color,
-                                                  vertex.u, vertex.v, vertex.material});
-        }
-        render_chunk.mesh.indices = chunk.mesh.indices;
-        render_chunk.bounds_min = chunk.bounds.min;
-        render_chunk.bounds_max = chunk.bounds.max;
-        render_chunks.push_back(std::move(render_chunk));
-    }
-    renderer.set_world_chunks(render_chunks);
-}
-
-void editor_map_bounds(const editor::WrenchMap& map, Vec3& center, float& radius) {
-    Vec3 min{};
-    Vec3 max{};
-    bool any = false;
-    for (const editor::MapObject& object : map.objects) {
-        Vec3 object_min{object.x, object.y, object.z};
-        Vec3 object_max{object.x, object.y, object.z};
-        if (is_volume(object.kind) || object.kind == editor::ObjectKind::prop_static) {
-            object_max = {object.x + object.w, object.y + object.d, object.z + object.h};
-            if (!is_volume(object.kind)) {
-                object_min = {object.x - 32.0f, object.y - 32.0f, object.z};
-                object_max = {object.x + 32.0f, object.y + 32.0f, object.z + 64.0f};
-            }
-        }
-        if (!any) {
-            min = object_min;
-            max = object_max;
-            any = true;
-        } else {
-            min = {std::min(min.x, object_min.x), std::min(min.y, object_min.y),
-                   std::min(min.z, object_min.z)};
-            max = {std::max(max.x, object_max.x), std::max(max.y, object_max.y),
-                   std::max(max.z, object_max.z)};
-        }
-    }
-    center = any ? (min + max) * 0.5f : Vec3{};
-    radius = any ? std::max(length(max - min), 256.0f) : 1024.0f;
-}
-
-[[nodiscard]] std::size_t editor_map_hash(const editor::WrenchMap& map) {
-    std::size_t hash = 1469598103934665603ull;
-    const auto mix = [&](std::size_t value) {
-        hash ^= value + 0x9e3779b97f4a7c15ull + (hash << 6) + (hash >> 2);
-    };
-    mix(std::hash<std::string>{}(map.name));
-    mix(map.layers.size());
-    for (const editor::MapLayer& layer : map.layers) {
-        mix(std::hash<std::string>{}(layer.id));
-        mix(layer.visible ? 1 : 0);
-    }
-    mix(map.objects.size());
-    for (const editor::MapObject& object : map.objects) {
-        mix(static_cast<std::size_t>(object.kind));
-        mix(std::hash<std::string>{}(object.name));
-        mix(std::hash<std::string>{}(object.layer));
-        mix(object.hidden ? 1 : 0);
-        mix(std::hash<std::string>{}(object.material));
-        mix(std::hash<std::string>{}(object.property));
-        mix(std::hash<std::string>{}(object.model));
-        mix(std::hash<float>{}(object.x));
-        mix(std::hash<float>{}(object.y));
-        mix(std::hash<float>{}(object.z));
-        mix(std::hash<float>{}(object.w));
-        mix(std::hash<float>{}(object.d));
-        mix(std::hash<float>{}(object.h));
-        mix(std::hash<float>{}(object.angle));
-        mix(std::hash<float>{}(object.scale));
-    }
-    return hash;
-}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -813,6 +143,7 @@ int main(int argc, char** argv) {
     std::string validate_input;
     std::string startup_map;
     std::string startup_weapon;
+    std::string startup_model; // --inspect <model.glb>: opens the Model Inspector
     for (int i = 1; i < argc; ++i) {
         if (std::string_view{argv[i]} == "--export-template") {
             export_template = true;
@@ -829,8 +160,12 @@ int main(int argc, char** argv) {
             validate_input = argv[++i];
         } else if (std::string_view{argv[i]} == "--map" && i + 1 < argc) {
             startup_map = argv[++i];
+        } else if (std::string_view{argv[i]} == "--inspect" && i + 1 < argc) {
+            startup_model = argv[++i];
         } else if (std::string_view{argv[i]} == "--weapon" && i + 1 < argc) {
             startup_weapon = argv[++i];
+        } else if (std::string_view{argv[i]}.ends_with(".wmap")) {
+            startup_map = argv[i];  // positional path, e.g. double-clicked file
         }
     }
 
@@ -867,16 +202,16 @@ int main(int argc, char** argv) {
     if (export_template) {
         const editor::WrenchMap sample = make_blockout_template();
         std::string save_error;
-        if (!editor::save_map("assets/maps/de_blockout.wmap", sample, save_error)) {
+        if (!editor::save_map("assets/maps/default.wmap", sample, save_error)) {
             log::error("Could not export template: {}", save_error);
             return 1;
         }
-        log::info("Exported assets/maps/de_blockout.wmap");
+        log::info("Exported assets/maps/default.wmap");
         return 0;
     }
 
     PlatformConfig config;
-    config.title = "Open-Strike Wrench — Map & Weapon Editor";
+    config.title = "Wrench — Briscard Editor";
     config.width = 1600;
     config.height = 900;
     config.display_mode = DisplayMode::windowed;
@@ -899,6 +234,7 @@ int main(int argc, char** argv) {
     renderer.set_scene_visible(false);
     renderer.set_viewmodel_visible(false);
     configure_wrench_style();
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     ImGui::GetIO().IniFilename = nullptr;
     ImGui::LoadIniSettingsFromDisk("wrench_layout.ini");
 
@@ -939,6 +275,9 @@ int main(int argc, char** argv) {
     Tool tool = Tool::select;
     int selected = -1;
     std::vector<int> selection;
+    bool vertex_dragging = false;
+    std::vector<Vec3> vertex_drag_points;
+    ImVec2 vertex_drag_xy{};
     std::array<bool, 8> kind_visible{true, true, true, true, true, true, true, true};
     char outliner_filter[128]{};
     char new_layer_name[64]{};
@@ -957,6 +296,10 @@ int main(int argc, char** argv) {
     float drag_end_x = 0.0f;
     float drag_end_y = 0.0f;
     std::string status = "Ready. Select or Block tool; drag to create.";
+    std::string toast_status = status;
+    editor::Toolbar toolbar;
+    bool reset_layout = false;
+    std::vector<Toast> toasts;
     float mouse_world_x = 0.0f;
     float mouse_world_y = 0.0f;
 
@@ -964,14 +307,6 @@ int main(int argc, char** argv) {
         editor::WrenchMap map;
         std::vector<std::string> selection;
         std::string label;
-    };
-    enum class FileAction {
-        none,
-        open_map,
-        save_map_as,
-        open_weapon,
-        save_weapon_as,
-        import_asset,
     };
     std::vector<UndoEntry> undo_stack;
     std::vector<UndoEntry> redo_stack;
@@ -1000,6 +335,9 @@ int main(int argc, char** argv) {
     editor::AssetDatabase asset_database;
     asset_database.refresh();
     std::unordered_map<std::string, Renderer::UiTextureHandle> asset_thumbnails;
+    ModelInspector model_inspector;
+    editor::MovementPanel movement_lab;
+    bool show_movement_lab = false;
     std::string selected_asset_path;
     char asset_filter[128]{};
     int asset_category_filter = 0;
@@ -1030,7 +368,10 @@ int main(int argc, char** argv) {
     editor::RecentFiles recent_files;
     recent_files.load();
     editor::HubState hub_state;
-    hub_state.open = !start_template && startup_map.empty() && startup_weapon.empty();
+    hub_state.open = !start_template && startup_map.empty() && startup_weapon.empty() && startup_model.empty();
+    if (!startup_model.empty()) {
+        model_inspector.open(startup_model, renderer, status);
+    }
     if (!startup_map.empty()) {
         recent_files.add(startup_map);
     }
@@ -1579,9 +920,94 @@ int main(int argc, char** argv) {
         }
     };
 
-    log::info("Open-Strike Wrench started. Map objects: {}", map.objects.size());
+    log::info("Wrench (Briscard editor) started. Map objects: {}", map.objects.size());
+
+    // Automation port (docs/automation.md): localhost only, one command per line, JSON reply.
+    net::ControlServer control;
+    if (std::string control_error; !control.listen(27901, control_error)) {
+        log::warn("Control server: {}", control_error);
+    }
+    const auto control_handler = [&](const std::string& line) -> std::string {
+        const std::size_t space = line.find(' ');
+        const std::string cmd = line.substr(0, space);
+        const std::string arg = space == std::string::npos ? "" : line.substr(space + 1);
+        const auto fail = [](const std::string& why) { return R"({"ok":false,"error":)" + net::json_quote(why) + "}"; };
+        if (cmd == "state") {
+            std::string selected_ids;
+            for (const int i : selection) {
+                if (i >= 0 && static_cast<std::size_t>(i) < map.objects.size()) {
+                    selected_ids += (selected_ids.empty() ? "" : ",") + net::json_quote(map.objects[static_cast<std::size_t>(i)].id);
+                }
+            }
+            return std::format(R"({{"ok":true,"map":{},"dirty":{},"objects":{},"selection":[{}],"status":{},"inspector":{}}})",
+                               net::json_quote(current_map_path), dirty ? "true" : "false", map.objects.size(), selected_ids,
+                               net::json_quote(status), model_inspector.describe());
+        }
+        if (cmd == "objects") {
+            std::string out = R"({"ok":true,"objects":[)";
+            for (std::size_t i = 0; i < map.objects.size(); ++i) {
+                const auto& o = map.objects[i];
+                out += std::format(R"({}{{"id":{},"kind":{},"name":{},"pos":[{:.1f},{:.1f},{:.1f}],"size":[{:.1f},{:.1f},{:.1f}],"material":{}}})",
+                                   i ? "," : "", net::json_quote(o.id), net::json_quote(editor::object_kind_name(o.kind)),
+                                   net::json_quote(o.name), o.x, o.y, o.z, o.w, o.d, o.h, net::json_quote(o.material));
+            }
+            return out + "]}";
+        }
+        if (cmd == "inspect") {
+            hub_state.open = false;
+            std::string inspect_status;
+            model_inspector.open(arg, renderer, inspect_status);
+            return model_inspector.is_open() ? R"({"ok":true,"inspector":)" + model_inspector.describe() + "}" : fail(inspect_status);
+        }
+        if (cmd == "clip") {
+            return model_inspector.select_clip(arg) ? R"({"ok":true,"inspector":)" + model_inspector.describe() + "}" : fail("no clip " + arg);
+        }
+        if (cmd == "time") {
+            model_inspector.set_time(std::strtof(arg.c_str(), nullptr));
+            return R"({"ok":true,"inspector":)" + model_inspector.describe() + "}";
+        }
+        if (cmd == "play" || cmd == "pause") {
+            model_inspector.set_playing(cmd == "play");
+            return R"({"ok":true})";
+        }
+        if (cmd == "select") {
+            selection.clear();
+            selected = -1;
+            for (std::size_t i = 0; i < map.objects.size(); ++i) {
+                if (map.objects[i].id == arg) {
+                    selection.push_back(static_cast<int>(i));
+                    selected = static_cast<int>(i);
+                }
+            }
+            return selected >= 0 ? R"({"ok":true})" : fail("no object " + arg);
+        }
+        if (cmd == "open") {
+            load_from(arg);
+            return current_map_path == arg ? R"({"ok":true,"status":)" + net::json_quote(status) + "}" : fail(status);
+        }
+        if (cmd == "save") {
+            save_current();
+            return dirty ? fail(status) : R"({"ok":true,"status":)" + net::json_quote(status) + "}";
+        }
+        if (cmd == "show") { // show <movement_lab|weapon_maker>
+            if (arg == "movement_lab") {
+                show_movement_lab = true;
+            } else if (arg == "weapon_maker") {
+                show_weapon_editor = true;
+            } else {
+                return fail("panels: movement_lab weapon_maker");
+            }
+            return R"({"ok":true})";
+        }
+        if (cmd == "quit") {
+            running = false;
+            return R"({"ok":true})";
+        }
+        return fail("commands: state objects inspect clip time play pause select open save show quit");
+    };
 
     while (running) {
+        control.poll(control_handler);
         InputFrame frame;
         if (!platform.poll(frame)) {
             break;
@@ -1658,7 +1084,7 @@ int main(int argc, char** argv) {
         }
 
         const std::string window_title =
-            std::string{"Open-Strike Wrench — "} + (dirty ? "*" : "") + current_map_path;
+            std::string{"Wrench (Briscard) — "} + (dirty ? "*" : "") + current_map_path;
         if (window_title != last_window_title) {
             platform.set_title(window_title);
             last_window_title = window_title;
@@ -1749,6 +1175,12 @@ int main(int argc, char** argv) {
             if (ImGui::IsKeyPressed(ImGuiKey_1)) {
                 tool = Tool::select;
             }
+            if (!ctrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_V)) {
+                tool = Tool::vertex;
+            }
+            if (!ctrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_X)) {
+                tool = Tool::clip;
+            }
             if (ImGui::IsKeyPressed(ImGuiKey_2)) {
                 tool = Tool::brush;
             }
@@ -1773,14 +1205,11 @@ int main(int argc, char** argv) {
             if (ImGui::IsKeyPressed(ImGuiKey_9)) {
                 tool = Tool::prop;
             }
+            if (ImGui::IsKeyPressed(ImGuiKey_0)) {
+                tool = Tool::bot_spawn;
+            }
         }
 
-        ImGui::SetNextWindowPos({0.0f, 0.0f});
-        ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
-        ImGui::Begin("##wrench_root", nullptr,
-                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
-                         ImGuiWindowFlags_NoBackground);
 
         const ImVec2 display = ImGui::GetIO().DisplaySize;
         if (hub_state.open) {
@@ -1790,7 +1219,7 @@ int main(int argc, char** argv) {
 
         if (ImGui::BeginMainMenuBar()) {
             if (ImGui::BeginMenu("File")) {
-                if (ImGui::MenuItem("New Map", "Ctrl+N")) {
+                if (ImGui::MenuItem(ICON_NEW " New Map", "Ctrl+N")) {
                     push_undo("New map");
                     map = editor::WrenchMap{};
                     editor::ensure_document_ids(map);
@@ -1801,22 +1230,22 @@ int main(int argc, char** argv) {
                     status = "New empty map.";
                     center_pending = true;
                 }
-                if (ImGui::MenuItem("Open Map...", "Ctrl+Shift+O")) {
+                if (ImGui::MenuItem(ICON_OPEN " Open Map...", "Ctrl+Shift+O")) {
                     begin_file_dialog(FileAction::open_map);
                 }
                 if (ImGui::MenuItem("Open Map", "Ctrl+O")) {
                     load_current();
                 }
-                if (ImGui::MenuItem("Save Map", "Ctrl+S")) {
+                if (ImGui::MenuItem(ICON_SAVE " Save Map", "Ctrl+S")) {
                     save_current();
                 }
                 if (ImGui::MenuItem("Save Map As...", "Ctrl+Shift+S")) {
                     begin_file_dialog(FileAction::save_map_as);
                 }
-                if (ImGui::MenuItem("Import Asset...")) {
+                if (ImGui::MenuItem(ICON_IMPORT " Import Asset...")) {
                     begin_file_dialog(FileAction::import_asset);
                 }
-                if (ImGui::MenuItem("Project Hub...")) {
+                if (ImGui::MenuItem(ICON_HOME " Project Hub...")) {
                     hub_state.open = true;
                 }
                 ImGui::Separator();
@@ -1826,50 +1255,53 @@ int main(int argc, char** argv) {
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Edit")) {
-                if (ImGui::MenuItem("Undo", "Ctrl+Z")) {
+                if (ImGui::MenuItem(ICON_UNDO " Undo", "Ctrl+Z")) {
                     undo();
                 }
-                if (ImGui::MenuItem("Redo", "Ctrl+Y")) {
+                if (ImGui::MenuItem(ICON_REDO " Redo", "Ctrl+Y")) {
                     redo();
                 }
                 ImGui::Separator();
-                if (ImGui::MenuItem("Copy", "Ctrl+C")) {
+                if (ImGui::MenuItem(ICON_COPY " Copy", "Ctrl+C")) {
                     copy_selected();
                 }
-                if (ImGui::MenuItem("Paste", "Ctrl+V")) {
+                if (ImGui::MenuItem(ICON_PASTE " Paste", "Ctrl+V")) {
                     paste_clipboard();
                 }
                 if (ImGui::MenuItem("Duplicate", "Ctrl+D")) {
                     duplicate_selected();
                 }
-                if (ImGui::MenuItem("Delete", "Del")) {
+                if (ImGui::MenuItem(ICON_DELETE " Delete", "Del")) {
                     delete_selected();
                 }
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("View")) {
-                if (ImGui::MenuItem("First Person View", "F4",
+                if (ImGui::MenuItem(ICON_FIRST_PERSON " First Person View", "F4",
                                     show_3d_preview && first_person_view)) {
                     show_3d_preview = true;
                     first_person_view = true;
                     map_preview_dirty = true;
                 }
-                if (ImGui::MenuItem("3D Fly View", "F5", show_3d_preview && !first_person_view)) {
+                if (ImGui::MenuItem(ICON_FLY " 3D Fly View", "F5", show_3d_preview && !first_person_view)) {
                     show_3d_preview = true;
                     first_person_view = false;
                     map_preview_dirty = true;
                 }
-                if (ImGui::MenuItem("2D Top View", "F3", !show_3d_preview)) {
+                if (ImGui::MenuItem(ICON_TOP_VIEW " 2D Top View", "F3", !show_3d_preview)) {
                     show_3d_preview = false;
                     set_relative_mouse(false);
                 }
                 if (ImGui::MenuItem("Grid Snap", "G", snap_enabled)) {
                     snap_enabled = !snap_enabled;
                 }
-                if (ImGui::MenuItem("Outliner", nullptr, show_outliner)) {
+                if (ImGui::MenuItem(ICON_OUTLINER " Outliner", nullptr, show_outliner)) {
                     show_outliner = !show_outliner;
                 }
-                if (ImGui::MenuItem("Asset Browser", nullptr, show_asset_browser)) {
+                if (ImGui::MenuItem(ICON_LAYERS " Reset Layout")) {
+                    reset_layout = true;
+                }
+                if (ImGui::MenuItem(ICON_IMAGE " Asset Browser", nullptr, show_asset_browser)) {
                     show_asset_browser = !show_asset_browser;
                 }
                 if (ImGui::MenuItem("Zoom In")) {
@@ -1895,10 +1327,10 @@ int main(int argc, char** argv) {
                     status = "Created a two-bombsite blockout template.";
                     center_pending = true;
                 }
-                if (ImGui::MenuItem("Validate Map")) {
+                if (ImGui::MenuItem(ICON_OK " Validate Map")) {
                     validate_current();
                 }
-                if (ImGui::MenuItem("Playtest Map")) {
+                if (ImGui::MenuItem(ICON_PLAY " Playtest Map")) {
                     playtest_current();
                 }
                 if (ImGui::MenuItem("Compile Map")) {
@@ -1926,7 +1358,10 @@ int main(int argc, char** argv) {
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Tools")) {
-                if (ImGui::MenuItem("Weapon Maker", nullptr, show_weapon_editor)) {
+                if (ImGui::MenuItem("Movement Lab", nullptr, show_movement_lab)) {
+                    show_movement_lab = !show_movement_lab;
+                }
+                if (ImGui::MenuItem(ICON_WRENCH " Weapon Maker", nullptr, show_weapon_editor)) {
                     show_weapon_editor = !show_weapon_editor;
                 }
                 if (ImGui::MenuItem("Save Weapon")) {
@@ -1954,67 +1389,88 @@ int main(int argc, char** argv) {
             ImGui::EndMainMenuBar();
         }
 
-        const float menu_height = ImGui::GetFrameHeight();
         const float status_height = ImGui::GetTextLineHeightWithSpacing() + 8.0f;
-        const float left_width = 250.0f;
         const float right_width = 340.0f;
-        const float assets_panel_height = show_asset_browser ? 300.0f : 0.0f;
-        const float inspector_height = display.y - menu_height - status_height -
-                                       (show_asset_browser ? assets_panel_height + 8.0f : 0.0f);
+        toolbar.view_2d = !show_3d_preview;
+        toolbar.view_3d = show_3d_preview && !first_person_view;
+        toolbar.view_first_person = show_3d_preview && first_person_view;
+        toolbar.snap = snap_enabled;
+        editor::draw_toolbar(toolbar);
+        if (toolbar.action != editor::ToolbarAction::none) {
+            switch (toolbar.action) {
+            case editor::ToolbarAction::save: save_current(); break;
+            case editor::ToolbarAction::open: load_current(); break;
+            case editor::ToolbarAction::undo: undo(); break;
+            case editor::ToolbarAction::redo: redo(); break;
+            case editor::ToolbarAction::view_2d: show_3d_preview = false; break;
+            case editor::ToolbarAction::view_3d:
+                show_3d_preview = true;
+                first_person_view = false;
+                map_preview_dirty = true;
+                break;
+            case editor::ToolbarAction::view_first_person:
+                show_3d_preview = true;
+                first_person_view = true;
+                map_preview_dirty = true;
+                break;
+            case editor::ToolbarAction::snap: snap_enabled = !snap_enabled; break;
+            case editor::ToolbarAction::validate: validate_current(); break;
+            case editor::ToolbarAction::playtest: playtest_current(); break;
+            case editor::ToolbarAction::none: break;
+            }
+        }
+        // The dock host must stay transparent: the 3D scene is drawn behind all UI.
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4{0, 0, 0, 0});
+        ImGui::PushStyleColor(ImGuiCol_DockingEmptyBg, ImVec4{0, 0, 0, 0});
+        const ImGuiID dock_id = ImGui::DockSpaceOverViewport(
+            ImGui::GetID("WrenchDock"), ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
+        ImGui::PopStyleColor(2);
+        editor::build_default_layout(dock_id, reset_layout);
+        reset_layout = false;
+        constexpr ImGuiWindowFlags kPanelFlags = ImGuiWindowFlags_NoCollapse;
         const bool ui_locked = show_3d_preview && first_person_view && first_person_mouse_captured;
 
         // Left tools.
+        ImGui::Begin(ICON_SELECT " Tools###Tools", nullptr, kPanelFlags);
         ImGui::BeginDisabled(ui_locked);
-        ImGui::SetNextWindowPos({0.0f, menu_height});
-        ImGui::SetNextWindowSize({left_width, display.y - menu_height - status_height});
-        ImGui::Begin("Tools", nullptr,
-                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                         ImGuiWindowFlags_NoCollapse);
-        auto tool_button = [&](const char* label, Tool value, const char* shortcut) {
-            if (ImGui::Selectable(label, tool == value)) {
+        auto tool_button = [&](const char* icon, const char* label, Tool value, const char* shortcut) {
+            if (tool_row(icon, label, shortcut, tool == value)) {
                 tool = value;
-            }
-            if (shortcut != nullptr) {
-                ImGui::SameLine();
-                ImGui::TextDisabled("%s", shortcut);
             }
         };
 
-        ImGui::TextUnformatted("SELECTION");
-        ImGui::Separator();
-        tool_button("Select", Tool::select, "1");
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {editor::theme::space_s, 2.0f});
+        panel_caption("SELECT");
+        tool_button(ICON_SELECT, "Select", Tool::select, "1");
 
-        ImGui::Spacing();
-        ImGui::TextUnformatted("BLOCK");
-        ImGui::Separator();
-        tool_button("Block (brush)", Tool::brush, "2");
+        panel_caption("BRUSH");
+        tool_button(ICON_BLOCK, "Block", Tool::brush, "2");
+        tool_button(ICON_VERTEX, "Vertex Edit", Tool::vertex, "Shift+V");
+        tool_button(ICON_CLIP, "Clip", Tool::clip, "Shift+X");
 
-        ImGui::Spacing();
-        ImGui::TextUnformatted("ENTITY");
-        ImGui::Separator();
-        tool_button("Attacker Spawn", Tool::terrorist_spawn, "3");
-        tool_button("Defender Spawn", Tool::counter_spawn, "4");
-        tool_button("Bombsite A", Tool::bombsite_a, "5");
-        tool_button("Bombsite B", Tool::bombsite_b, "6");
-        tool_button("Buy Zone", Tool::buyzone, "7");
-        tool_button("Light", Tool::light, "8");
-        tool_button("Prop", Tool::prop, "9");
+        panel_caption("ENTITY");
+        tool_button(ICON_ATTACKER, "Attacker Spawn", Tool::terrorist_spawn, "3");
+        tool_button(ICON_DEFENDER, "Defender Spawn", Tool::counter_spawn, "4");
+        tool_button(ICON_BOMBSITE, "Bombsite A", Tool::bombsite_a, "5");
+        tool_button(ICON_BOMBSITE, "Bombsite B", Tool::bombsite_b, "6");
+        tool_button(ICON_BUYZONE, "Buy Zone", Tool::buyzone, "7");
+        tool_button(ICON_LIGHT, "Light", Tool::light, "8");
+        tool_button(ICON_PROP, "Prop", Tool::prop, "9");
+        tool_button(ICON_BOT, "Practice Bot", Tool::bot_spawn, "0");
+        ImGui::PopStyleVar();
 
-        ImGui::Spacing();
-        ImGui::TextUnformatted("GRID");
-        ImGui::Separator();
-        if (ImGui::Checkbox("3D Preview (F3)", &show_3d_preview)) {
+        panel_caption("VIEW");
+        if (ImGui::Checkbox("3D view (F3)", &show_3d_preview)) {
             map_preview_dirty = true;
         }
-        ImGui::Checkbox("Snap to grid (G)", &snap_enabled);
+        ImGui::Checkbox(ICON_SNAP " Snap to grid (G)", &snap_enabled);
         ImGui::DragFloat("Grid size", &snap_size, 1.0f, 1.0f, 256.0f);
         ImGui::SliderFloat("Zoom", &pixels_per_unit, 0.15f, 4.0f, "%.2f px/u");
-        if (ImGui::Button("Center View")) {
+        if (ImGui::Button(ICON_CENTER " Center View", {-1, 0})) {
             center_pending = true;
         }
-        ImGui::TextUnformatted("MAP");
-        ImGui::Separator();
-        if (ImGui::Button("New Blockout Template", {-1, 0})) {
+        panel_caption("MAP");
+        if (ImGui::Button(ICON_NEW " New Blockout Template", {-1, 0})) {
             push_undo();
             map = make_blockout_template();
             selection.clear();
@@ -2022,41 +1478,29 @@ int main(int argc, char** argv) {
             status = "Created a two-bombsite blockout template.";
             center_pending = true;
         }
-        if (ImGui::Button("Validate Map", {-1, 0})) {
-            validate_current();
-        }
-        if (ImGui::Button("Save Map (Ctrl+S)", {-1, 0})) {
-            save_current();
-        }
-        if (ImGui::Button("Playtest Map", {-1, 0})) {
-            playtest_current();
-        }
-        if (ImGui::Button("Load Map (Ctrl+O)", {-1, 0})) {
-            load_current();
-        }
-        if (ImGui::Button("Weapon Maker", {-1, 0})) {
+        if (ImGui::Button(ICON_WRENCH " Weapon Maker", {-1, 0})) {
             show_weapon_editor = !show_weapon_editor;
         }
-        ImGui::Spacing();
-        ImGui::TextWrapped("%s", status.c_str());
-        ImGui::End();
         ImGui::EndDisabled();
+        ImGui::End();
 
         // Center canvas.
-        ImGui::SetNextWindowPos({left_width, menu_height});
-        ImGui::SetNextWindowSize(
-            {display.x - left_width - right_width, display.y - menu_height - status_height});
-        ImGuiWindowFlags viewport_flags =
-            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+        ImGuiWindowFlags viewport_flags = ImGuiWindowFlags_NoCollapse |
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
         if (show_3d_preview) {
             viewport_flags |= ImGuiWindowFlags_NoBackground;
         }
         const char* viewport_title =
             !show_3d_preview
-                ? "Viewport — 2D Top (XY)"
-                : (first_person_view ? "Viewport — First Person" : "Viewport — 3D Fly");
+                ? ICON_TOP_VIEW " Viewport — 2D Top (XY)###Viewport"
+                : (first_person_view ? ICON_FIRST_PERSON " Viewport — First Person###Viewport"
+                                     : ICON_FLY " Viewport — 3D Fly###Viewport");
+        // Docked windows still paint WindowBg; make it clear so the 3D scene behind shows through.
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, show_3d_preview ? ImVec4{0, 0, 0, 0}
+                                                                 : ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
+        ImGui::PushStyleColor(ImGuiCol_DockingEmptyBg, ImVec4{0, 0, 0, 0});
         ImGui::Begin(viewport_title, nullptr, viewport_flags);
+        ImGui::PopStyleColor(2);
         if (show_3d_preview) {
             const ImVec2 viewport_origin = ImGui::GetCursorScreenPos();
             const ImVec2 viewport_size = ImGui::GetContentRegionAvail();
@@ -2304,8 +1748,8 @@ int main(int argc, char** argv) {
                 gizmo_origin_screen = project(origin);
                 const Vec3 axes[3] = {
                     {64.0f, 0.0f, 0.0f}, {0.0f, 64.0f, 0.0f}, {0.0f, 0.0f, 64.0f}};
-                const ImU32 colors[3] = {IM_COL32(235, 90, 90, 255), IM_COL32(100, 220, 120, 255),
-                                         IM_COL32(90, 150, 255, 255)};
+                const ImU32 colors[3] = {editor::theme::axis_x, editor::theme::axis_y,
+                                         editor::theme::axis_z};
                 ImDrawList* draw = ImGui::GetWindowDrawList();
                 for (int axis = 0; axis < 3; ++axis) {
                     gizmo_axis_screen[axis] = project(origin + axes[axis]);
@@ -2409,7 +1853,7 @@ int main(int argc, char** argv) {
 
             ImGui::SetCursorPos({12.0f, 28.0f});
             if (first_person_view) {
-                ImGui::TextColored({0.65f, 0.95f, 0.75f, 1.0f},
+                ImGui::TextColored(editor::theme::vec(editor::theme::text_muted),
                                    first_person_mouse_captured
                                        ? "First Person — mouse captured, Esc releases; WASD move, "
                                          "Space jump, Ctrl crouch, Shift walk"
@@ -2423,14 +1867,14 @@ int main(int argc, char** argv) {
                     const ImVec2 crosshair{viewport_origin.x + viewport_size.x * 0.5f,
                                            viewport_origin.y + viewport_size.y * 0.5f};
                     draw->AddLine({crosshair.x - 7.0f, crosshair.y},
-                                  {crosshair.x + 7.0f, crosshair.y}, IM_COL32(220, 255, 230, 190),
+                                  {crosshair.x + 7.0f, crosshair.y}, editor::theme::rgb(0xFFFFFF, 200),
                                   1.5f);
                     draw->AddLine({crosshair.x, crosshair.y - 7.0f},
-                                  {crosshair.x, crosshair.y + 7.0f}, IM_COL32(220, 255, 230, 190),
+                                  {crosshair.x, crosshair.y + 7.0f}, editor::theme::rgb(0xFFFFFF, 200),
                                   1.5f);
                 }
             } else {
-                ImGui::TextColored({0.65f, 0.85f, 1.0f, 1.0f},
+                ImGui::TextColored(editor::theme::vec(editor::theme::text_muted),
                                    "3D Fly — RMB look + WASD, Q/E down/up, Shift boost, wheel "
                                    "speed, F focus");
                 ImGui::Text("Objects: %d | Speed: %.0f | LMB select / gizmo",
@@ -2443,7 +1887,7 @@ int main(int argc, char** argv) {
             const ImVec2 canvas_origin = ImGui::GetCursorScreenPos();
 
             const ImVec2 canvas_size = ImGui::GetContentRegionAvail();
-            if (center_pending) {
+            if (center_pending && canvas_size.x > 64.0f && canvas_size.y > 64.0f) { // docked panels get their size a frame late
                 pan = {canvas_size.x * 0.5f, canvas_size.y * 0.5f};
                 pixels_per_unit = std::min(canvas_size.x / 2300.0f, canvas_size.y / 1800.0f);
                 center_pending = false;
@@ -2451,7 +1895,7 @@ int main(int argc, char** argv) {
             ImDrawList* draw = ImGui::GetWindowDrawList();
             draw->AddRectFilled(canvas_origin,
                                 {canvas_origin.x + canvas_size.x, canvas_origin.y + canvas_size.y},
-                                IM_COL32(18, 21, 26, 255));
+                                editor::theme::bg0);
             draw->PushClipRect(canvas_origin,
                                {canvas_origin.x + canvas_size.x, canvas_origin.y + canvas_size.y},
                                true);
@@ -2462,15 +1906,27 @@ int main(int argc, char** argv) {
                 pan.x += io.MouseDelta.x;
                 pan.y += io.MouseDelta.y;
             }
-            if (canvas_hovered && io.MouseWheel != 0.0f) {
-                const float old_scale = pixels_per_unit;
-                pixels_per_unit = std::clamp(
-                    pixels_per_unit * (io.MouseWheel > 0.0f ? 1.15f : 0.87f), 0.15f, 4.0f);
-                const float world_x = (io.MousePos.x - canvas_origin.x - pan.x) / old_scale;
-                const float world_y = (io.MousePos.y - canvas_origin.y - pan.y) / old_scale;
-                pan.x = io.MousePos.x - canvas_origin.x - world_x * pixels_per_unit;
-                pan.y = io.MousePos.y - canvas_origin.y - world_y * pixels_per_unit;
+            // Smooth zoom: the wheel sets a target; each frame eases toward it around the
+            // point under the cursor (that world point stays fixed on screen).
+            static float zoom_target = 0.0f;
+            static ImVec2 zoom_anchor{};
+            static float zoom_applied = 0.0f;
+            if (zoom_target <= 0.0f || pixels_per_unit != zoom_applied) {
+                zoom_target = pixels_per_unit; // changed elsewhere (slider, menu, centre view)
             }
+            if (canvas_hovered && io.MouseWheel != 0.0f) {
+                zoom_target = std::clamp(zoom_target * (io.MouseWheel > 0.0f ? 1.2f : 0.83f), 0.15f, 4.0f);
+                zoom_anchor = {io.MousePos.x - canvas_origin.x, io.MousePos.y - canvas_origin.y};
+            }
+            if (std::abs(zoom_target - pixels_per_unit) > 0.0005f) {
+                const float old_scale = pixels_per_unit;
+                pixels_per_unit += (zoom_target - pixels_per_unit) * std::min(1.0f, io.DeltaTime * 16.0f);
+                const float world_x = (zoom_anchor.x - pan.x) / old_scale;
+                const float world_y = (zoom_anchor.y - pan.y) / old_scale;
+                pan.x = zoom_anchor.x - world_x * pixels_per_unit;
+                pan.y = zoom_anchor.y - world_y * pixels_per_unit;
+            }
+            zoom_applied = pixels_per_unit;
 
             const auto world_to_screen = [&](float x, float y) {
                 return ImVec2{canvas_origin.x + pan.x + x * pixels_per_unit,
@@ -2521,17 +1977,17 @@ int main(int argc, char** argv) {
             for (int i = min_x; i <= max_x; ++i) {
                 const ImVec2 a = world_to_screen(i * grid, min_y * grid);
                 const ImVec2 b = world_to_screen(i * grid, max_y * grid);
-                draw->AddLine(a, b, IM_COL32(40, 46, 54, 255));
+                draw->AddLine(a, b, editor::theme::grid_minor);
             }
             for (int i = min_y; i <= max_y; ++i) {
                 const ImVec2 a = world_to_screen(min_x * grid, i * grid);
                 const ImVec2 b = world_to_screen(max_x * grid, i * grid);
-                draw->AddLine(a, b, IM_COL32(40, 46, 54, 255));
+                draw->AddLine(a, b, editor::theme::grid_minor);
             }
             draw->AddLine(world_to_screen(0, min_y * grid), world_to_screen(0, max_y * grid),
-                          IM_COL32(80, 90, 105, 255), 2.0f);
+                          editor::theme::axis_y, 1.5f);
             draw->AddLine(world_to_screen(min_x * grid, 0), world_to_screen(max_x * grid, 0),
-                          IM_COL32(80, 90, 105, 255), 2.0f);
+                          editor::theme::axis_x, 1.5f);
 
             // Objects.
             for (int i = 0; i < static_cast<int>(map.objects.size()); ++i) {
@@ -2541,21 +1997,34 @@ int main(int argc, char** argv) {
                 }
                 const bool selected_now = is_selected(i);
                 const ImU32 color = kind_color(object.kind, selected_now);
-                if (is_volume(object.kind)) {
+                if (object.kind == editor::ObjectKind::brush && !object.planes.empty()) {
+                    std::vector<ImVec2> outline;
+                    for (const Vec3& v : top_outline(editor::world_planes(object))) {
+                        outline.push_back(world_to_screen(v.x, v.y));
+                    }
+                    if (outline.size() >= 3) {
+                        draw->AddConvexPolyFilled(outline.data(), static_cast<int>(outline.size()),
+                                                  color);
+                        draw->AddPolyline(outline.data(), static_cast<int>(outline.size()),
+                                          selected_now ? editor::theme::selection
+                                                       : editor::theme::rgb(0xC9CDD3, 170),
+                                          ImDrawFlags_Closed, selected_now ? 2.5f : 1.0f);
+                    }
+                } else if (is_volume(object.kind)) {
                     const ImVec2 a = world_to_screen(object.x, object.y);
                     const ImVec2 b = world_to_screen(object.x + object.w, object.y + object.d);
                     draw->AddRectFilled(a, b, color);
                     draw->AddRect(a, b,
-                                  selected_now ? IM_COL32(255, 255, 255, 255)
-                                               : IM_COL32(180, 190, 200, 180),
+                                  selected_now ? editor::theme::selection
+                                               : editor::theme::rgb(0xC9CDD3, 170),
                                   0.0f, 0, selected_now ? 2.5f : 1.0f);
                 } else {
                     const ImVec2 p = world_to_screen(object.x, object.y);
                     const float radius = (object.kind == editor::ObjectKind::light) ? 6.0f : 10.0f;
                     draw->AddCircleFilled(p, radius, color);
                     draw->AddCircle(p, radius,
-                                    selected_now ? IM_COL32(255, 255, 255, 255)
-                                                 : IM_COL32(20, 24, 30, 255),
+                                    selected_now ? editor::theme::selection
+                                                 : editor::theme::bg0,
                                     0, 2.0f);
                 }
                 const ImVec2 label_pos = is_volume(object.kind)
@@ -2563,7 +2032,10 @@ int main(int argc, char** argv) {
                                                       world_to_screen(object.x, object.y).y + 4.0f}
                                              : ImVec2{world_to_screen(object.x, object.y).x + 12.0f,
                                                       world_to_screen(object.x, object.y).y - 7.0f};
-                draw->AddText(label_pos, IM_COL32(235, 238, 240, 230), kind_label(object.kind));
+                // Brushes are unlabelled (shape says enough); entity labels appear when zoomed in.
+                if (object.kind != editor::ObjectKind::brush && (selected_now || pixels_per_unit >= 0.6f)) {
+                    draw->AddText(label_pos, editor::theme::text_muted, kind_label(object.kind));
+                }
             }
 
             // Drag preview.
@@ -2572,7 +2044,7 @@ int main(int argc, char** argv) {
                                                  std::min(drag_start_y, drag_end_y));
                 const ImVec2 b = world_to_screen(std::max(drag_start_x, drag_end_x),
                                                  std::max(drag_start_y, drag_end_y));
-                draw->AddRect(a, b, IM_COL32(120, 220, 255, 220), 0.0f, 0, 2.0f);
+                draw->AddRect(a, b, editor::theme::accent, 0.0f, 0, 2.0f);
             }
 
             if (canvas_hovered && !io.WantTextInput) {
@@ -2604,6 +2076,102 @@ int main(int argc, char** argv) {
                             status = "Created block.";
                         }
                         dragging = false;
+                    }
+                } else if (tool == Tool::clip) {
+                    // Drag a line; selected brushes are split by the vertical plane through it.
+                    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                        dragging = true;
+                        drag_start_x = snap_value(mouse_world.x);
+                        drag_start_y = snap_value(mouse_world.y);
+                    }
+                    if (dragging) {
+                        drag_end_x = snap_value(mouse_world.x);
+                        drag_end_y = snap_value(mouse_world.y);
+                        draw->AddLine(world_to_screen(drag_start_x, drag_start_y),
+                                      world_to_screen(drag_end_x, drag_end_y),
+                                      editor::theme::error, 2.0f);
+                    }
+                    if (dragging && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+                        dragging = false;
+                        const Vec3 dir{drag_end_x - drag_start_x, drag_end_y - drag_start_y, 0.0f};
+                        if (length(dir) < 1.0f || selection.empty()) {
+                            status = "Clip: select brushes, then drag a line across them.";
+                        } else {
+                            const Vec3 normal = normalized(Vec3{dir.y, -dir.x, 0.0f});
+                            const Plane cut{normal, dot(normal, Vec3{drag_start_x, drag_start_y, 0})};
+                            push_undo("Clip brushes");
+                            int clipped = 0;
+                            std::vector<editor::MapObject> added;
+                            for (const int index : selection) {
+                                editor::MapObject& object = map.objects[static_cast<std::size_t>(index)];
+                                if (object.kind != editor::ObjectKind::brush || object_locked(object)) {
+                                    continue;
+                                }
+                                const auto parts = editor::split_convex(brush_world_planes(object), cut);
+                                if (parts.back.empty() || parts.front.empty()) {
+                                    continue;
+                                }
+                                editor::MapObject other = object;
+                                other.id = editor::generate_id();
+                                other.name = object.name + "_clip";
+                                if (editor::set_world_planes(object, parts.back) &&
+                                    editor::set_world_planes(other, parts.front)) {
+                                    added.push_back(std::move(other));
+                                    ++clipped;
+                                }
+                            }
+                            for (editor::MapObject& object : added) {
+                                map.objects.push_back(std::move(object));
+                            }
+                            map_preview_dirty = true;
+                            status = std::to_string(clipped) + " brush(es) clipped.";
+                        }
+                    }
+                } else if (tool == Tool::vertex) {
+                    // Drag a corner handle of the selected brush in the top view (moves X/Y).
+                    const int target = selection.empty() ? -1 : selection.back();
+                    if (target >= 0 && map.objects[static_cast<std::size_t>(target)].kind ==
+                                           editor::ObjectKind::brush) {
+                        editor::MapObject& object = map.objects[static_cast<std::size_t>(target)];
+                        const std::vector<Vec3> verts = editor::convex_vertices(brush_world_planes(object));
+                        int hovered = -1;
+                        for (int v = 0; v < static_cast<int>(verts.size()); ++v) {
+                            const ImVec2 sp = world_to_screen(verts[v].x, verts[v].y);
+                            const bool close_to_mouse = std::hypot(sp.x - io.MousePos.x, sp.y - io.MousePos.y) < 7.0f;
+                            hovered = (close_to_mouse && hovered < 0) ? v : hovered;
+                            draw->AddRectFilled({sp.x - 4, sp.y - 4}, {sp.x + 4, sp.y + 4},
+                                                close_to_mouse ? editor::theme::selection
+                                                     : editor::theme::text);
+                        }
+                        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hovered >= 0 &&
+                            !object_locked(object)) {
+                            push_undo("Move vertex");
+                            vertex_drag_points = verts;
+                            vertex_drag_xy = {verts[static_cast<std::size_t>(hovered)].x,
+                                              verts[static_cast<std::size_t>(hovered)].y};
+                            vertex_dragging = true;
+                        }
+                        if (vertex_dragging) {
+                            const float nx = snap_value(mouse_world.x);
+                            const float ny = snap_value(mouse_world.y);
+                            std::vector<Vec3> moved = vertex_drag_points;
+                            for (Vec3& p : moved) {
+                                if (std::abs(p.x - vertex_drag_xy.x) < 0.01f &&
+                                    std::abs(p.y - vertex_drag_xy.y) < 0.01f) {
+                                    p.x = nx;
+                                    p.y = ny;
+                                }
+                            }
+                            // Invalid (flat/inverted) shapes are ignored; the last valid one stays.
+                            if (editor::set_world_planes(object, editor::hull_planes(moved))) {
+                                map_preview_dirty = true;
+                            }
+                        }
+                    } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                        status = "Vertex: select a brush first (Select tool), then drag its corners.";
+                    }
+                    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+                        vertex_dragging = false;
                     }
                 } else if (tool == Tool::select) {
                     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
@@ -2742,816 +2310,32 @@ int main(int argc, char** argv) {
         ImGui::End();
 
         // Right inspector.
-        ImGui::BeginDisabled(ui_locked);
-        ImGui::SetNextWindowPos({display.x - right_width, menu_height});
-        ImGui::SetNextWindowSize({right_width, inspector_height});
-        ImGui::Begin("Inspector", nullptr,
-                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                         ImGuiWindowFlags_NoCollapse);
-        if (selection.size() > 1) {
-            ImGui::Text("%d objects selected", static_cast<int>(selection.size()));
-            ImGui::Separator();
-            ImGui::DragFloat3("Nudge", selection_offset, 1.0f, -4096.0f, 4096.0f);
-            if (ImGui::Button("Apply Nudge")) {
-                push_undo();
-                for (const int index : selection) {
-                    if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                        editor::MapObject& object = map.objects[static_cast<std::size_t>(index)];
-                        object.x += selection_offset[0];
-                        object.y += selection_offset[1];
-                        object.z += selection_offset[2];
-                    }
-                }
-                status = "Nudged selection.";
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Snap to Grid")) {
-                push_undo();
-                for (const int index : selection) {
-                    if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                        editor::MapObject& object = map.objects[static_cast<std::size_t>(index)];
-                        object.x = snap_value(object.x);
-                        object.y = snap_value(object.y);
-                    }
-                }
-                status = "Snapped selection to grid.";
-            }
-            ImGui::InputTextWithHint("##bulk_material", "Material for selected brushes...",
-                                     bulk_material, sizeof(bulk_material));
-            ImGui::SameLine();
-            if (ImGui::Button("Apply Material") && bulk_material[0] != '\0') {
-                push_undo();
-                for (const int index : selection) {
-                    if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                        editor::MapObject& object = map.objects[static_cast<std::size_t>(index)];
-                        if (is_volume(object.kind)) {
-                            object.material = bulk_material;
-                        }
-                    }
-                }
-                status = "Applied material to selected volumes.";
-            }
-            ImGui::Separator();
-            if (ImGui::Button("Align X")) {
-                push_undo();
-                float sum = 0.0f;
-                int count = 0;
-                for (const int index : selection) {
-                    if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                        sum += map.objects[static_cast<std::size_t>(index)].x;
-                        ++count;
-                    }
-                }
-                if (count > 0) {
-                    const float value = sum / static_cast<float>(count);
-                    for (const int index : selection) {
-                        if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                            map.objects[static_cast<std::size_t>(index)].x = value;
-                        }
-                    }
-                }
-                status = "Aligned selection on X.";
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Align Y")) {
-                push_undo();
-                float sum = 0.0f;
-                int count = 0;
-                for (const int index : selection) {
-                    if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                        sum += map.objects[static_cast<std::size_t>(index)].y;
-                        ++count;
-                    }
-                }
-                if (count > 0) {
-                    const float value = sum / static_cast<float>(count);
-                    for (const int index : selection) {
-                        if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                            map.objects[static_cast<std::size_t>(index)].y = value;
-                        }
-                    }
-                }
-                status = "Aligned selection on Y.";
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Align Z")) {
-                push_undo();
-                float sum = 0.0f;
-                int count = 0;
-                for (const int index : selection) {
-                    if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                        sum += map.objects[static_cast<std::size_t>(index)].z;
-                        ++count;
-                    }
-                }
-                if (count > 0) {
-                    const float value = sum / static_cast<float>(count);
-                    for (const int index : selection) {
-                        if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                            map.objects[static_cast<std::size_t>(index)].z = value;
-                        }
-                    }
-                }
-                status = "Aligned selection on Z.";
-            }
-            if (ImGui::Button("Distribute X")) {
-                push_undo();
-                std::vector<int> indices = selection;
-                std::sort(indices.begin(), indices.end(), [&](int a, int b) {
-                    return map.objects[static_cast<std::size_t>(a)].x <
-                           map.objects[static_cast<std::size_t>(b)].x;
-                });
-                if (indices.size() >= 3) {
-                    const float first = map.objects[static_cast<std::size_t>(indices.front())].x;
-                    const float last = map.objects[static_cast<std::size_t>(indices.back())].x;
-                    const float step = (last - first) / static_cast<float>(indices.size() - 1);
-                    for (std::size_t i = 0; i < indices.size(); ++i) {
-                        map.objects[static_cast<std::size_t>(indices[i])].x =
-                            first + step * static_cast<float>(i);
-                    }
-                }
-                status = "Distributed selection on X.";
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Distribute Y")) {
-                push_undo();
-                std::vector<int> indices = selection;
-                std::sort(indices.begin(), indices.end(), [&](int a, int b) {
-                    return map.objects[static_cast<std::size_t>(a)].y <
-                           map.objects[static_cast<std::size_t>(b)].y;
-                });
-                if (indices.size() >= 3) {
-                    const float first = map.objects[static_cast<std::size_t>(indices.front())].y;
-                    const float last = map.objects[static_cast<std::size_t>(indices.back())].y;
-                    const float step = (last - first) / static_cast<float>(indices.size() - 1);
-                    for (std::size_t i = 0; i < indices.size(); ++i) {
-                        map.objects[static_cast<std::size_t>(indices[i])].y =
-                            first + step * static_cast<float>(i);
-                    }
-                }
-                status = "Distributed selection on Y.";
-            }
-            ImGui::Separator();
-            if (ImGui::Button("Duplicate Selected")) {
-                duplicate_selected();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Delete Selected")) {
-                delete_selected();
-            }
-        } else if (selected >= 0 && selected < static_cast<int>(map.objects.size())) {
-            editor::MapObject& object = map.objects[static_cast<std::size_t>(selected)];
-            const editor::WrenchMap inspector_start = map;
-            bool inspector_undo_pushed = false;
-            const auto push_inspector_undo = [&](const char* label) {
-                if (!inspector_undo_pushed) {
-                    push_undo_state(inspector_start, label);
-                    inspector_undo_pushed = true;
-                }
-            };
-            const auto after_item = [&](const char* label) {
-                if (ImGui::IsItemActivated()) {
-                    push_inspector_undo(label);
-                }
-            };
-            ImGui::Text("Selected: %s", kind_label(object.kind));
-            ImGui::TextDisabled("ID: %s", object.id.c_str());
-            ImGui::Separator();
-            char name_buffer[128];
-            copy_text(name_buffer, sizeof(name_buffer), object.name);
-            if (ImGui::InputText("Name", name_buffer, sizeof(name_buffer))) {
-                object.name = name_buffer;
-                dirty = true;
-            }
-            after_item("Edit name");
-            const editor::MapLayer* current_layer = find_layer(object.layer);
-            const char* layer_name =
-                current_layer != nullptr ? current_layer->name.c_str() : "Default";
-            if (ImGui::BeginCombo("Layer", layer_name)) {
-                for (const editor::MapLayer& layer : map.layers) {
-                    const bool selected_layer = layer.id == object.layer;
-                    if (ImGui::Selectable(layer.name.c_str(), selected_layer)) {
-                        if (!selected_layer) {
-                            push_undo("Change layer");
-                            object.layer = layer.id;
-                            dirty = true;
-                        }
-                    }
-                    if (selected_layer) {
-                        ImGui::SetItemDefaultFocus();
-                    }
-                }
-                ImGui::EndCombo();
-            }
-            bool hidden = object.hidden;
-            if (ImGui::Checkbox("Hidden", &hidden)) {
-                push_undo("Toggle object visibility");
-                object.hidden = hidden;
-                dirty = true;
-                map_preview_dirty = true;
-            }
-            ImGui::SameLine();
-            bool locked = object.locked;
-            if (ImGui::Checkbox("Locked", &locked)) {
-                push_undo("Toggle object lock");
-                object.locked = locked;
-                dirty = true;
-            }
-            if (ImGui::DragFloat("X", &object.x, 1.0f)) {
-                dirty = true;
-                map_preview_dirty = true;
-            }
-            after_item("Move object");
-            if (ImGui::DragFloat("Y", &object.y, 1.0f)) {
-                dirty = true;
-                map_preview_dirty = true;
-            }
-            after_item("Move object");
-            if (ImGui::DragFloat("Z", &object.z, 1.0f)) {
-                dirty = true;
-                map_preview_dirty = true;
-            }
-            after_item("Move object");
-            if (is_volume(object.kind)) {
-                if (ImGui::DragFloat("Width", &object.w, 1.0f, 1.0f, 8192.0f)) {
-                    dirty = true;
-                    map_preview_dirty = true;
-                }
-                after_item("Resize object");
-                if (ImGui::DragFloat("Depth", &object.d, 1.0f, 1.0f, 8192.0f)) {
-                    dirty = true;
-                    map_preview_dirty = true;
-                }
-                after_item("Resize object");
-                if (ImGui::DragFloat("Height", &object.h, 1.0f, 1.0f, 4096.0f)) {
-                    dirty = true;
-                    map_preview_dirty = true;
-                }
-                after_item("Resize object");
-                if (object.kind == editor::ObjectKind::brush &&
-                    ImGui::DragFloat("Slope height", &object.slope_height, 1.0f, -1024.0f,
-                                     1024.0f)) {
-                    dirty = true;
-                    map_preview_dirty = true;
-                }
-                after_item("Edit slope");
-                static constexpr std::array<const char*, 10> material_presets{
-                    "default", "concrete", "brick", "metal",    "wood",
-                    "floor",   "trim",     "glass", "dev_grey", "dev_orange"};
-                if (ImGui::BeginCombo("Material Preset", object.material.c_str())) {
-                    for (const char* preset : material_presets) {
-                        const bool selected_preset = object.material == preset;
-                        if (ImGui::Selectable(preset, selected_preset)) {
-                            if (!selected_preset) {
-                                push_undo("Change material");
-                                object.material = preset;
-                                dirty = true;
-                                map_preview_dirty = true;
-                            }
-                        }
-                        if (selected_preset) {
-                            ImGui::SetItemDefaultFocus();
-                        }
-                    }
-                    ImGui::EndCombo();
-                }
-                char material_buffer[128];
-                copy_text(material_buffer, sizeof(material_buffer), object.material);
-                if (ImGui::InputText("Material Path", material_buffer, sizeof(material_buffer))) {
-                    object.material = material_buffer;
-                    dirty = true;
-                    map_preview_dirty = true;
-                }
-                after_item("Edit material");
-            }
-            if (is_point(object.kind) &&
-                (object.kind == editor::ObjectKind::terrorist_spawn ||
-                 object.kind == editor::ObjectKind::counter_terrorist_spawn ||
-                 object.kind == editor::ObjectKind::prop_static)) {
-                if (ImGui::DragFloat("Angle", &object.angle, 1.0f, -180.0f, 180.0f)) {
-                    dirty = true;
-                    map_preview_dirty = true;
-                }
-                after_item("Rotate object");
-            }
-            if (object.kind == editor::ObjectKind::prop_static) {
-                char model_buffer[256];
-                copy_text(model_buffer, sizeof(model_buffer), object.model);
-                if (ImGui::InputText("Model", model_buffer, sizeof(model_buffer))) {
-                    object.model = model_buffer;
-                    dirty = true;
-                    map_preview_dirty = true;
-                }
-                after_item("Edit model");
-                if (ImGui::DragFloat("Scale", &object.scale, 0.01f, 0.05f, 20.0f)) {
-                    dirty = true;
-                    map_preview_dirty = true;
-                }
-                after_item("Scale object");
-            }
-            if (object.kind == editor::ObjectKind::light ||
-                object.kind == editor::ObjectKind::buyzone ||
-                object.kind == editor::ObjectKind::bombsite_a ||
-                object.kind == editor::ObjectKind::bombsite_b) {
-                char property_buffer[128];
-                copy_text(property_buffer, sizeof(property_buffer), object.property);
-                if (ImGui::InputText("Property", property_buffer, sizeof(property_buffer))) {
-                    object.property = property_buffer;
-                    dirty = true;
-                }
-                after_item("Edit property");
-            }
-            ImGui::SeparatorText("Properties");
-            int remove_property = -1;
-            for (std::size_t i = 0; i < object.properties.size(); ++i) {
-                editor::MapProperty& property = object.properties[i];
-                ImGui::PushID(static_cast<int>(i));
-                char key_buffer[64];
-                char value_buffer[160];
-                copy_text(key_buffer, sizeof(key_buffer), property.key);
-                copy_text(value_buffer, sizeof(value_buffer), property.value);
-                ImGui::SetNextItemWidth(120.0f);
-                if (ImGui::InputText("##key", key_buffer, sizeof(key_buffer))) {
-                    property.key = key_buffer;
-                    dirty = true;
-                }
-                after_item("Edit property key");
-                ImGui::SameLine();
-                ImGui::SetNextItemWidth(-62.0f);
-                if (ImGui::InputText("##value", value_buffer, sizeof(value_buffer))) {
-                    property.value = value_buffer;
-                    dirty = true;
-                }
-                after_item("Edit property value");
-                ImGui::SameLine();
-                if (ImGui::SmallButton("X")) {
-                    remove_property = static_cast<int>(i);
-                }
-                ImGui::PopID();
-            }
-            if (remove_property >= 0) {
-                push_undo("Remove property");
-                object.properties.erase(object.properties.begin() + remove_property);
-                dirty = true;
-            }
-            if (ImGui::Button("Add Property")) {
-                push_undo("Add property");
-                object.properties.push_back({"key", "value"});
-                dirty = true;
-            }
-            ImGui::Separator();
-            if (ImGui::Button("Duplicate Selected")) {
-                duplicate_selected();
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Delete Selected")) {
-                delete_selected();
-            }
-        } else {
-            ImGui::TextUnformatted("No selection.");
-            ImGui::TextWrapped("Choose a tool on the left, then draw/place in the level view. "
-                               "Use Select to inspect and edit objects.");
-        }
+        InspectorContext inspector_context{
+            map, selected, selection, selection_offset, bulk_material, outliner_filter, new_layer_name,
+            layer_rename, active_layer, kind_visible, show_outliner, dirty, map_preview_dirty,
+            snap_enabled, snap_size, status, io, ui_locked, kPanelFlags, push_undo_state,
+            [&](std::string label) { push_undo(std::move(label)); }, delete_selected,
+            duplicate_selected, validate_current, find_layer, is_selected, toggle_selection,
+            object_locked, snap_value};
+        draw_inspector(inspector_context);
 
-        ImGui::Separator();
-        if (ImGui::CollapsingHeader("Map Properties", ImGuiTreeNodeFlags_DefaultOpen)) {
-            char map_name_buffer[128];
-            copy_text(map_name_buffer, sizeof(map_name_buffer), map.name);
-            if (ImGui::InputText("Name", map_name_buffer, sizeof(map_name_buffer))) {
-                map.name = map_name_buffer;
-                dirty = true;
-            }
-            char map_author_buffer[128];
-            copy_text(map_author_buffer, sizeof(map_author_buffer), map.author);
-            if (ImGui::InputText("Author", map_author_buffer, sizeof(map_author_buffer))) {
-                map.author = map_author_buffer;
-                dirty = true;
-            }
-            ImGui::Text("Objects: %d", static_cast<int>(map.objects.size()));
-            ImGui::Text("Grid: %.0f units (%s)", snap_size, snap_enabled ? "snap on" : "snap off");
-            if (ImGui::Button("Validate Map", {-1, 0})) {
-                validate_current();
-            }
-        }
-        ImGui::Separator();
-        if (show_outliner && ImGui::CollapsingHeader("Outliner")) {
-            ImGui::SetNextItemWidth(-1.0f);
-            ImGui::InputTextWithHint("##outliner_filter", "Filter objects...", outliner_filter,
-                                     sizeof(outliner_filter));
-            ImGui::BeginChild("##outliner_list", {0.0f, 180.0f}, true);
-            const std::string filter = outliner_filter;
-            for (int i = 0; i < static_cast<int>(map.objects.size()); ++i) {
-                const editor::MapObject& object = map.objects[static_cast<std::size_t>(i)];
-                if (!filter.empty() && object.name.find(filter) == std::string::npos &&
-                    std::string{kind_label(object.kind)}.find(filter) == std::string::npos) {
-                    continue;
-                }
-                const editor::MapLayer* layer = find_layer(object.layer);
-                const std::string state_tag =
-                    std::string{object.hidden ? " hidden" : ""} + (object.locked ? " locked" : "") +
-                    (layer != nullptr && !layer->visible ? " layer-hidden" : "");
-                const std::string label = std::format("{}  [{}]{}##obj{}", object.name,
-                                                      kind_label(object.kind), state_tag, i);
-                if (ImGui::Selectable(label.c_str(), is_selected(i))) {
-                    if (!object_locked(object)) {
-                        toggle_selection(i, io.KeyShift || io.KeyCtrl, io.KeyCtrl);
-                    } else {
-                        status = "Object is locked.";
-                    }
-                }
-            }
-            ImGui::EndChild();
-        }
-        if (ImGui::CollapsingHeader("Visgroups")) {
-            static constexpr std::array<const char*, 8> names{
-                "Brushes",    "T Spawns",  "CT Spawns", "Bombsite A",
-                "Bombsite B", "Buy Zones", "Lights",    "Props"};
-            for (std::size_t i = 0; i < names.size(); ++i) {
-                if (ImGui::Checkbox(names[i], &kind_visible[i])) {
-                    map_preview_dirty = true;
-                }
-            }
-        }
-        if (ImGui::CollapsingHeader("Layers", ImGuiTreeNodeFlags_DefaultOpen)) {
-            const editor::MapLayer* active = find_layer(active_layer);
-            ImGui::Text("Active: %s", active != nullptr ? active->name.c_str() : "(none)");
-            for (editor::MapLayer& layer : map.layers) {
-                ImGui::PushID(layer.id.c_str());
-                if (ImGui::Checkbox("##visible", &layer.visible)) {
-                    dirty = true;
-                    map_preview_dirty = true;
-                }
-                ImGui::SameLine();
-                if (ImGui::Selectable(layer.name.c_str(), layer.id == active_layer,
-                                      ImGuiSelectableFlags_AllowDoubleClick)) {
-                    active_layer = layer.id;
-                    copy_text(layer_rename, sizeof(layer_rename), layer.name);
-                    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                        ImGui::OpenPopup("RenameLayer");
-                    }
-                }
-                ImGui::SameLine();
-                if (ImGui::Checkbox("Lock", &layer.locked)) {
-                    dirty = true;
-                }
-                if (layer.id != "default") {
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton("Remove")) {
-                        push_undo("Remove layer");
-                        for (editor::MapObject& object : map.objects) {
-                            if (object.layer == layer.id) {
-                                object.layer = "default";
-                            }
-                        }
-                        map.layers.erase(std::remove_if(map.layers.begin(), map.layers.end(),
-                                                        [&](const editor::MapLayer& candidate) {
-                                                            return candidate.id == layer.id;
-                                                        }),
-                                         map.layers.end());
-                        if (active_layer == layer.id) {
-                            active_layer = "default";
-                        }
-                        map_preview_dirty = true;
-                        ImGui::PopID();
-                        break;
-                    }
-                }
-                if (ImGui::BeginPopup("RenameLayer")) {
-                    ImGui::SetNextItemWidth(180.0f);
-                    ImGui::InputText("##layer_name", layer_rename, sizeof(layer_rename));
-                    if (ImGui::Button("Rename")) {
-                        if (layer_rename[0] != '\0') {
-                            push_undo("Rename layer");
-                            layer.name = layer_rename;
-                            dirty = true;
-                        }
-                        ImGui::CloseCurrentPopup();
-                    }
-                    ImGui::EndPopup();
-                }
-                ImGui::PopID();
-            }
-            ImGui::SetNextItemWidth(150.0f);
-            ImGui::InputTextWithHint("##new_layer", "New layer name...", new_layer_name,
-                                     sizeof(new_layer_name));
-            ImGui::SameLine();
-            if (ImGui::Button("Add Layer") && new_layer_name[0] != '\0') {
-                push_undo("Add layer");
-                editor::MapLayer layer;
-                layer.id = editor::generate_id();
-                layer.name = new_layer_name;
-                map.layers.push_back(std::move(layer));
-                active_layer = map.layers.back().id;
-                new_layer_name[0] = '\0';
-                dirty = true;
-            }
-        }
-        ImGui::End();
-
-        if (show_asset_browser) {
-            ImGui::SetNextWindowPos(
-                {display.x - right_width, menu_height + inspector_height + 8.0f});
-            ImGui::SetNextWindowSize({right_width, assets_panel_height});
-            ImGui::Begin("Assets", &show_asset_browser,
-                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                             ImGuiWindowFlags_NoCollapse);
-            if (ImGui::Button("Refresh")) {
-                asset_database.refresh();
-                status = "Asset index refreshed.";
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Import Asset...")) {
-                begin_file_dialog(FileAction::import_asset);
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Open Assets Folder")) {
-                std::string open_error;
-                if (!editor::reveal_in_file_manager("assets", open_error)) {
-                    status = open_error;
-                }
-            }
-            ImGui::SameLine();
-            ImGui::Text("%d assets", static_cast<int>(asset_database.entries().size()));
-            ImGui::SetNextItemWidth(-1.0f);
-            ImGui::InputTextWithHint("##asset_filter", "Filter assets...", asset_filter,
-                                     sizeof(asset_filter));
-            static constexpr const char* asset_categories[] = {"All assets", "Models", "Textures",
-                                                               "Materials",  "Maps",   "Weapons",
-                                                               "Prefabs",    "Audio"};
-            ImGui::SetNextItemWidth(-1.0f);
-            ImGui::Combo("##asset_category", &asset_category_filter, asset_categories,
-                         static_cast<int>(std::size(asset_categories)));
-            const auto category_matches = [&](const editor::AssetEntry& asset) {
-                switch (asset_category_filter) {
-                case 1:
-                    return asset.kind == editor::AssetKind::model;
-                case 2:
-                    return asset.kind == editor::AssetKind::texture;
-                case 3:
-                    return asset.kind == editor::AssetKind::material ||
-                           asset.kind == editor::AssetKind::texture;
-                case 4:
-                    return asset.kind == editor::AssetKind::map;
-                case 5:
-                    return asset.kind == editor::AssetKind::weapon;
-                case 6:
-                    return asset.kind == editor::AssetKind::prefab;
-                case 7:
-                    return asset.kind == editor::AssetKind::audio;
-                default:
-                    return asset.kind != editor::AssetKind::other;
-                }
-            };
-            const auto texture_for_asset = [&](const editor::AssetEntry& asset) {
-                if (asset.kind != editor::AssetKind::texture &&
-                    asset.kind != editor::AssetKind::material) {
-                    return Renderer::UiTextureHandle{0};
-                }
-                const auto existing = asset_thumbnails.find(asset.relative_path);
-                if (existing != asset_thumbnails.end()) {
-                    return existing->second;
-                }
-                std::string texture_error;
-                const Renderer::UiTextureHandle handle =
-                    renderer.create_ui_texture(asset.path.string(), texture_error);
-                if (handle == 0) {
-                    log::warn("Asset thumbnail unavailable for {}: {}", asset.relative_path,
-                              texture_error);
-                }
-                asset_thumbnails.emplace(asset.relative_path, handle);
-                return handle;
-            };
-            if (!selected_asset_path.empty()) {
-                const auto selected_asset =
-                    std::find_if(asset_database.entries().begin(), asset_database.entries().end(),
-                                 [&](const editor::AssetEntry& asset) {
-                                     return asset.relative_path == selected_asset_path;
-                                 });
-                if (selected_asset != asset_database.entries().end()) {
-                    const std::uint64_t texture_id =
-                        renderer.ui_texture_id(texture_for_asset(*selected_asset));
-                    if (texture_id != 0) {
-                        ImGui::Image(static_cast<ImTextureID>(texture_id), {96.0f, 96.0f});
-                        ImGui::SameLine();
-                    }
-                    ImGui::BeginGroup();
-                    ImGui::TextUnformatted(selected_asset->relative_path.c_str());
-                    ImGui::TextDisabled("%s | %.1f KiB",
-                                        editor::AssetDatabase::kind_name(selected_asset->kind),
-                                        static_cast<double>(selected_asset->size) / 1024.0);
-                    ImGui::TextWrapped("Double-click to place/apply. Right-click for external "
-                                       "editing actions.");
-                    ImGui::EndGroup();
-                    ImGui::Separator();
-                }
-            }
-            ImGui::BeginChild("##asset_list", {0.0f, 0.0f}, true);
-            const std::string filter = asset_filter;
-            for (const editor::AssetEntry& asset : asset_database.entries()) {
-                if (!category_matches(asset) ||
-                    (!filter.empty() && asset.relative_path.find(filter) == std::string::npos)) {
-                    continue;
-                }
-                const std::uint64_t texture_id = renderer.ui_texture_id(texture_for_asset(asset));
-                if (texture_id != 0) {
-                    ImGui::Image(static_cast<ImTextureID>(texture_id), {40.0f, 40.0f});
-                    ImGui::SameLine();
-                } else {
-                    ImGui::Dummy({40.0f, 40.0f});
-                    ImGui::SameLine();
-                }
-                const double size_kb = static_cast<double>(asset.size) / 1024.0;
-                const std::string label =
-                    std::format("{}\n{}  {:.1f} KiB", asset.relative_path,
-                                editor::AssetDatabase::kind_name(asset.kind), size_kb);
-                const bool clicked =
-                    ImGui::Selectable(label.c_str(), asset.relative_path == selected_asset_path,
-                                      ImGuiSelectableFlags_AllowDoubleClick, {0.0f, 40.0f});
-                if (clicked) {
-                    selected_asset_path = asset.relative_path;
-                }
-                if (clicked && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                    handle_asset(asset);
-                }
-                if (ImGui::BeginDragDropSource()) {
-                    ImGui::SetDragDropPayload("OS_ASSET_PATH", asset.relative_path.c_str(),
-                                              asset.relative_path.size() + 1);
-                    ImGui::TextUnformatted(asset.relative_path.c_str());
-                    ImGui::EndDragDropSource();
-                }
-                if (ImGui::BeginPopupContextItem()) {
-                    if (ImGui::MenuItem("Place / Apply")) {
-                        handle_asset(asset);
-                    }
-                    if (ImGui::MenuItem("Open in default application")) {
-                        std::string open_error;
-                        if (!editor::open_external(std::filesystem::absolute(asset.path).string(),
-                                                   editor::ExternalTool::default_application,
-                                                   open_error)) {
-                            status = open_error;
-                        }
-                    }
-                    if (asset.kind == editor::AssetKind::model &&
-                        ImGui::MenuItem("Open in Blender")) {
-                        std::string open_error;
-                        if (!editor::open_external(std::filesystem::absolute(asset.path).string(),
-                                                   editor::ExternalTool::blender, open_error)) {
-                            status = open_error;
-                        }
-                    }
-                    if (ImGui::MenuItem("Reveal in Explorer")) {
-                        std::string open_error;
-                        if (!editor::reveal_in_file_manager(
-                                std::filesystem::absolute(asset.path).string(), open_error)) {
-                            status = open_error;
-                        }
-                    }
-                    ImGui::EndPopup();
-                }
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("%s\nDouble-click to place/apply; right-click for actions",
-                                      asset.path.generic_string().c_str());
-                }
-            }
-            ImGui::EndChild();
-            ImGui::End();
-        }
-        ImGui::EndDisabled();
+        AssetPanelContext asset_panel_context{
+            renderer, asset_database, asset_thumbnails, selected_asset_path, asset_filter,
+            asset_category_filter, show_asset_browser, status, ui_locked, kPanelFlags, begin_file_dialog,
+            handle_asset, [&](const std::string& path) { model_inspector.open(path, renderer, status); }};
+        draw_asset_panel(asset_panel_context);
+        model_inspector.draw(renderer, ImGui::GetIO().DeltaTime);
+        movement_lab.draw(show_movement_lab, ImGui::GetIO().DeltaTime);
 
         // Weapon maker window.
-        if (show_weapon_editor) {
-            ImGui::SetNextWindowSize({440.0f, 560.0f}, ImGuiCond_FirstUseEver);
-            ImGui::Begin("Weapon Maker", &show_weapon_editor, ImGuiWindowFlags_NoCollapse);
-            char id_buffer[128];
-            copy_text(id_buffer, sizeof(id_buffer), weapon.id);
-            if (ImGui::InputText("Weapon id", id_buffer, sizeof(id_buffer))) {
-                weapon.id = id_buffer;
-            }
-            ImGui::InputInt("Damage", &weapon.damage);
-            ImGui::DragFloat("RPM", &weapon.rpm, 1.0f, 30.0f, 2000.0f);
-            ImGui::InputInt("Magazine", &weapon.magazine);
-            ImGui::InputInt("Reserve", &weapon.reserve);
-            ImGui::DragFloat("Reload (s)", &weapon.reload_seconds, 0.05f, 0.1f, 10.0f);
-            ImGui::DragFloat("Armor penetration", &weapon.armor_penetration, 0.01f, 0.0f, 1.0f);
-            ImGui::DragFloat("First-shot spread", &weapon.first_shot_spread, 0.01f, 0.0f, 20.0f);
-            ImGui::DragFloat("Spread per shot", &weapon.spread_per_shot, 0.01f, 0.0f, 20.0f);
-            ImGui::DragFloat("Max spread", &weapon.max_spread, 0.01f, 0.0f, 30.0f);
-            ImGui::DragFloat("Moving inaccuracy", &weapon.moving_inaccuracy, 0.01f, 0.0f, 30.0f);
-            ImGui::DragFloat("Jumping inaccuracy", &weapon.jumping_inaccuracy, 0.01f, 0.0f, 40.0f);
-            ImGui::DragFloat("Recoil recovery", &weapon.recoil_recovery_per_second, 0.1f, 0.0f,
-                             60.0f);
-            ImGui::DragFloat("Penetration power", &weapon.penetration_power, 0.01f, 0.0f, 2.0f);
-            ImGui::InputInt("Pellets", &weapon.pellets);
-            ImGui::SeparatorText("Presentation");
-            char viewmodel_buffer[256];
-            copy_text(viewmodel_buffer, sizeof(viewmodel_buffer), weapon.viewmodel);
-            if (ImGui::InputText("Viewmodel", viewmodel_buffer, sizeof(viewmodel_buffer))) {
-                weapon.viewmodel = viewmodel_buffer;
-            }
-            char skin_name_buffer[128];
-            copy_text(skin_name_buffer, sizeof(skin_name_buffer), weapon.skin_name);
-            if (ImGui::InputText("Skin Name", skin_name_buffer, sizeof(skin_name_buffer))) {
-                weapon.skin_name = skin_name_buffer;
-            }
-            char skin_texture_buffer[256];
-            copy_text(skin_texture_buffer, sizeof(skin_texture_buffer), weapon.skin_texture);
-            if (ImGui::InputText("Skin Texture", skin_texture_buffer,
-                                 sizeof(skin_texture_buffer))) {
-                weapon.skin_texture = skin_texture_buffer;
-            }
-            ImGui::Separator();
-            ImGui::TextUnformatted("Hit multipliers");
-            const char* hit_names[] = {"Head", "Chest", "Stomach", "Legs"};
-            for (int i = 0; i < 4; ++i) {
-                ImGui::DragFloat(hit_names[i], &weapon.hit_multipliers[static_cast<std::size_t>(i)],
-                                 0.01f, 0.0f, 10.0f);
-            }
-            ImGui::Separator();
-            ImGui::TextUnformatted("Recoil pattern");
-            int remove_index = -1;
-            for (int i = 0; i < static_cast<int>(weapon.recoil_pattern.size()); ++i) {
-                ImGui::PushID(i);
-                ImGui::DragFloat("Yaw",
-                                 &weapon.recoil_pattern[static_cast<std::size_t>(i)].yaw_degrees,
-                                 0.01f, -20.0f, 20.0f);
-                ImGui::SameLine();
-                ImGui::DragFloat("Pitch",
-                                 &weapon.recoil_pattern[static_cast<std::size_t>(i)].pitch_degrees,
-                                 0.01f, -20.0f, 20.0f);
-                ImGui::SameLine();
-                if (ImGui::Button("Remove")) {
-                    remove_index = i;
-                }
-                ImGui::PopID();
-            }
-            if (remove_index >= 0) {
-                weapon.recoil_pattern.erase(weapon.recoil_pattern.begin() + remove_index);
-            }
-            if (ImGui::Button("Add recoil sample")) {
-                weapon.recoil_pattern.push_back(
-                    {0.0f, 0.1f + 0.05f * static_cast<float>(weapon.recoil_pattern.size())});
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Clear pattern")) {
-                weapon.recoil_pattern.clear();
-            }
-            if (!weapon.recoil_pattern.empty()) {
-                const ImVec2 plot_origin = ImGui::GetCursorScreenPos();
-                const ImVec2 plot_size{360.0f, 110.0f};
-                ImGui::InvisibleButton("##recoil_plot", plot_size);
-                ImDrawList* plot = ImGui::GetWindowDrawList();
-                plot->AddRectFilled(plot_origin,
-                                    {plot_origin.x + plot_size.x, plot_origin.y + plot_size.y},
-                                    IM_COL32(18, 21, 26, 255));
-                plot->AddRect(plot_origin,
-                              {plot_origin.x + plot_size.x, plot_origin.y + plot_size.y},
-                              IM_COL32(80, 90, 105, 255));
-                const ImVec2 center{plot_origin.x + plot_size.x * 0.5f,
-                                    plot_origin.y + plot_size.y * 0.5f};
-                plot->AddLine({center.x, plot_origin.y}, {center.x, plot_origin.y + plot_size.y},
-                              IM_COL32(60, 68, 78, 255));
-                plot->AddLine({plot_origin.x, center.y}, {plot_origin.x + plot_size.x, center.y},
-                              IM_COL32(60, 68, 78, 255));
-                ImVec2 previous = center;
-                for (const RecoilSample& sample : weapon.recoil_pattern) {
-                    const ImVec2 point{center.x + sample.yaw_degrees * 8.0f,
-                                       center.y + sample.pitch_degrees * 8.0f};
-                    plot->AddLine(previous, point, IM_COL32(235, 160, 45, 220));
-                    plot->AddCircleFilled(point, 3.0f, IM_COL32(235, 160, 45, 255));
-                    previous = point;
-                }
-            }
-            ImGui::Separator();
-            if (ImGui::Button("Save Weapon")) {
-                std::string save_error;
-                if (editor::save_weapon(kWeaponPath, weapon, save_error)) {
-                    status = std::string{"Saved "} + kWeaponPath;
-                } else {
-                    status = "Weapon save failed: " + save_error;
-                }
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Reload Weapon")) {
-                std::string load_error;
-                if (editor::load_weapon(kWeaponPath, weapon, load_error)) {
-                    status = std::string{"Loaded "} + kWeaponPath;
-                } else {
-                    status = "Weapon load failed: " + load_error;
-                }
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Reset to Rifle")) {
-                weapon = make_default_rifle();
-                status = "Weapon reset to default rifle.";
-            }
-            ImGui::End();
-        }
+        WeaponMakerContext weapon_maker_context{weapon, show_weapon_editor, status, kWeaponPath};
+        draw_weapon_maker(weapon_maker_context);
 
         if (show_validation) {
             ImGui::SetNextWindowSize({460.0f, 320.0f}, ImGuiCond_FirstUseEver);
             ImGui::Begin("Map Validation", &show_validation, ImGuiWindowFlags_NoCollapse);
             if (validation_issues.empty()) {
-                ImGui::TextColored({0.4f, 0.9f, 0.5f, 1.0f}, "Map validation passed.");
+                ImGui::TextColored(editor::theme::vec(editor::theme::success), "Map validation passed.");
             } else {
                 for (const std::string& issue : validation_issues) {
                     ImGui::BulletText("%s", issue.c_str());
@@ -3584,21 +2368,41 @@ int main(int argc, char** argv) {
         handle_hub_result(hub_result);
 
         // Status bar.
-        ImGui::SetNextWindowPos({0.0f, display.y - status_height});
-        ImGui::SetNextWindowSize({display.x, status_height});
-        ImGui::Begin("##status", nullptr,
-                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                         ImGuiWindowFlags_NoSavedSettings);
-        ImGui::Text("Objects: %d | Selected: %d | Tool: %s | Cursor: %.1f, %.1f | "
-                    "Zoom: %.2f px/u | %s",
-                    static_cast<int>(map.objects.size()), selected,
-                    (tool == Tool::brush    ? "Brush"
-                     : tool == Tool::select ? "Select"
-                                            : kind_label(make_object(tool, 0, 0).kind)),
-                    mouse_world_x, mouse_world_y, pixels_per_unit, status.c_str());
+        ImGui::BeginViewportSideBar("##status", ImGui::GetMainViewport(), ImGuiDir_Down, status_height,
+                                    ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+        {
+            namespace t = editor::theme;
+            const char* tool_name = tool == Tool::brush    ? "Block"
+                                    : tool == Tool::select ? "Select"
+                                    : tool == Tool::vertex ? "Vertex Edit"
+                                    : tool == Tool::clip   ? "Clip"
+                                                           : kind_label(make_object(tool, 0, 0).kind);
+            const auto segment = [&](const char* icon, const std::string& value) {
+                ImGui::TextColored(t::vec(t::text_disabled), "%s", icon);
+                ImGui::SameLine(0.0f, 6.0f);
+                ImGui::TextColored(t::vec(t::text_muted), "%s", value.c_str());
+                ImGui::SameLine(0.0f, 20.0f);
+            };
+            segment(ICON_SELECT, tool_name);
+            segment(ICON_LAYERS, std::format("{} objects", map.objects.size()));
+            segment(ICON_CROSSHAIR, selection.empty() ? std::string{"Nothing selected"}
+                                                      : std::format("{} selected", selection.size()));
+            segment(ICON_MOVE, std::format("{:.0f}, {:.0f}", mouse_world_x, mouse_world_y));
+            segment(ICON_SEARCH, std::format("{:.2f} px/u", pixels_per_unit));
+            segment(ICON_SNAP, snap_enabled ? std::format("Snap {:.0f}", snap_size) : std::string{"Snap off"});
+            ImGui::TextColored(t::vec(t::text_muted), "%s", status.c_str());
+        }
         ImGui::End();
 
-        ImGui::End(); // root
+        if (status != toast_status) {
+            toast_status = status;
+            toasts.push_back(make_toast(status));
+            if (toasts.size() > 4) {
+                toasts.erase(toasts.begin());
+            }
+        }
+        draw_toasts(toasts, {display.x - right_width - 24.0f, display.y - status_height - 16.0f});
+
         (void)renderer.draw(0.05f, 0.06f, 0.08f);
     }
 

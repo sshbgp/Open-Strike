@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -35,6 +36,54 @@ enum class HitGroup : std::size_t {
     return "?";
 }
 
+enum class WeaponCategory : uint8_t {
+    melee = 0,
+    pistol,
+    smg,
+    shotgun,
+    heavy,
+    rifle,
+    sniper,
+    count,
+};
+
+// Inventory slot a weapon occupies. Values double as the 1/2/3 select keys.
+enum class WeaponSlot : uint8_t {
+    primary = 0,
+    secondary = 1,
+    melee = 2,
+    count,
+};
+
+// Which side may buy a weapon. Values match game::Team (1 attackers, 2 defenders).
+enum class WeaponTeam : uint8_t {
+    both = 0,
+    attackers = 1,
+    defenders = 2,
+};
+
+[[nodiscard]] inline constexpr const char* weapon_category_name(WeaponCategory category) {
+    switch (category) {
+    case WeaponCategory::melee:
+        return "Melee";
+    case WeaponCategory::pistol:
+        return "Pistols";
+    case WeaponCategory::smg:
+        return "SMGs";
+    case WeaponCategory::shotgun:
+        return "Shotguns";
+    case WeaponCategory::heavy:
+        return "Heavy";
+    case WeaponCategory::rifle:
+        return "Rifles";
+    case WeaponCategory::sniper:
+        return "Snipers";
+    case WeaponCategory::count:
+        break;
+    }
+    return "?";
+}
+
 struct RecoilSample {
     float yaw_degrees = 0.0f;
     float pitch_degrees = 0.0f;
@@ -44,6 +93,16 @@ struct RecoilSample {
 // against our own tests; they are not claims of CS:GO/CS2 equivalence.
 struct WeaponDef {
     std::string id = "rifle";
+    std::string name = "Rifle"; // display name
+    std::string model;          // model asset stem (viewmodels/<model>.glb); empty = id
+    WeaponCategory category = WeaponCategory::rifle;
+    WeaponSlot slot = WeaponSlot::primary;
+    WeaponTeam team = WeaponTeam::both;
+    int price = 0;
+    int kill_reward = 300;
+    float move_speed = 250.0f; // max ground speed while held (units/s), applied by movement
+    float zoom_fov = 0.0f;     // > 0 for scoped weapons
+    bool melee = false;        // melee weapons never use ammo
     int damage = 30;
     float rpm = 600.0f;
     int magazine = 30;
@@ -72,7 +131,7 @@ struct WeaponDef {
     float penetration_power = 1.0f;
 
     // Presentation metadata edited by Wrench. Gameplay does not depend on these.
-    std::string viewmodel = "assets/models/external/ak47_quaternius_cc0.glb";
+    std::string viewmodel = "assets/models/weapons/rifle.glb";
     std::string skin_name = "Default";
     std::string skin_texture;
 };

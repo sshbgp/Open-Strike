@@ -1,0 +1,162 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "ak47",
+  "name": "AK-47",
+  "category": 5,
+  "slot": 0,
+  "team": 0,
+  "price": 2700,
+  "kill_reward": 300,
+  "move_speed": 215.0,
+  "zoom_fov": 0.0,
+  "melee": false,
+  "damage": 36,
+  "rpm": 600.0,
+  "magazine": 30,
+  "reserve": 90,
+  "reload_seconds": 2.45,
+  "range": 8192.0,
+  "armor_penetration": 0.775,
+  "first_shot_spread": 0.2,
+  "spread_per_shot": 0.13,
+  "max_spread": 2.6,
+  "spread_recovery_per_second": 5.5,
+  "moving_inaccuracy": 2.2,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 2.0,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/ak47.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0256,
+      "pitch": 0.1925
+    },
+    {
+      "yaw": 0.0256,
+      "pitch": 0.2283
+    },
+    {
+      "yaw": 0.0256,
+      "pitch": 0.264
+    },
+    {
+      "yaw": 0.0256,
+      "pitch": 0.2997
+    },
+    {
+      "yaw": 0.0256,
+      "pitch": 0.3355
+    },
+    {
+      "yaw": 0.1078,
+      "pitch": 0.3713
+    },
+    {
+      "yaw": -0.0609,
+      "pitch": 0.407
+    },
+    {
+      "yaw": -0.2056,
+      "pitch": 0.4427
+    },
+    {
+      "yaw": -0.2975,
+      "pitch": 0.4785
+    },
+    {
+      "yaw": -0.3182,
+      "pitch": 0.5143
+    },
+    {
+      "yaw": -0.2636,
+      "pitch": 0.1602
+    },
+    {
+      "yaw": -0.1446,
+      "pitch": 0.1123
+    },
+    {
+      "yaw": 0.015,
+      "pitch": 0.0835
+    },
+    {
+      "yaw": 0.1836,
+      "pitch": 0.0956
+    },
+    {
+      "yaw": 0.3276,
+      "pitch": 0.1393
+    },
+    {
+      "yaw": 0.4182,
+      "pitch": 0.1817
+    },
+    {
+      "yaw": 0.4375,
+      "pitch": 0.1906
+    },
+    {
+      "yaw": 0.3816,
+      "pitch": 0.1593
+    },
+    {
+      "yaw": 0.2616,
+      "pitch": 0.1115
+    },
+    {
+      "yaw": 0.1015,
+      "pitch": 0.0834
+    },
+    {
+      "yaw": -0.067,
+      "pitch": 0.0962
+    },
+    {
+      "yaw": -0.2101,
+      "pitch": 0.1403
+    },
+    {
+      "yaw": -0.2996,
+      "pitch": 0.1823
+    },
+    {
+      "yaw": -0.3174,
+      "pitch": 0.1904
+    },
+    {
+      "yaw": -0.2602,
+      "pitch": 0.1585
+    },
+    {
+      "yaw": -0.1392,
+      "pitch": 0.1107
+    },
+    {
+      "yaw": 0.0214,
+      "pitch": 0.0832
+    },
+    {
+      "yaw": 0.1897,
+      "pitch": 0.0968
+    },
+    {
+      "yaw": 0.3321,
+      "pitch": 0.1412
+    },
+    {
+      "yaw": 0.4203,
+      "pitch": 0.1828
+    }
+  ]
+}

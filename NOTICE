@@ -19,15 +19,7 @@ or fetched at build time; each retains its own license and copyright:
   Used to load optional material texture images.
 - GLM (MIT), https://github.com/g-truc/glm
   Used for renderer math (GLM 1.0.1, MIT).
-- Vulkan-Headers / Vulkan-Loader 1.4.357 (Apache-2.0), https://github.com/KhronosGroup
-  Used for the Vulkan renderer.
-- glslang 16.3.0 (BSD-3-Clause / Apache-2.0), https://github.com/KhronosGroup/glslang
-  Used at build time to compile GLSL shaders to SPIR-V.
-- Vulkan Validation Layers 1.4.357 (Apache-2.0), https://github.com/KhronosGroup/Vulkan-ValidationLayers
-  Used in Debug builds for renderer validation (not shipped as a runtime requirement).
-- VulkanMemoryAllocator (MIT), https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
-  Planned GPU memory allocation.
-- Dear ImGui v1.93.1 (MIT), https://github.com/ocornut/imgui
+- Dear ImGui v1.93.1-docking (MIT), https://github.com/ocornut/imgui
   Used for the rendered HUD, buy menu and developer overlay.
 - Tracy Profiler (BSD-3-Clause), https://github.com/wolfpld/tracy
   Planned profiling integration.
@@ -43,9 +35,8 @@ included for reference. Godot itself is not bundled.
 
 No Valve, Counter-Strike, Source or Source 2 source code, assets, maps, sounds or
 branding are included in this repository.
-- M9 Bayonet model by AdamKokrito, Poly Pizza, CC0.
-- AK-47 model by Quaternius, Poly Pizza, CC0.
-  Optional external weapon meshes under assets/models/external/.
 - Starter material color maps from ambientCG, CC0 1.0 Universal.
   Concrete034, Bricks075A, Metal032, Wood051, WoodFloor051, MetalPlates006.
-  https://ambientcg.com/ — see assets/materials/README.txt.
+  https://ambientcg.com/ — see docs/third-party-assets.md.
+
+This work is based on "Ak47" (https://sketchfab.com/3d-models/ak47-831519a097d84e079fd8bc4b15e5b57d) by wburton (https://sketchfab.com/wburton95) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

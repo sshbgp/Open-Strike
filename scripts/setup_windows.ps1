@@ -56,11 +56,9 @@ if (-not (Test-Path (Join-Path $msysRoot "usr\bin\pacman.exe"))) {
 }
 
 $gxx = Join-Path $msysRoot "ucrt64\bin\g++.exe"
-$vulkanHeader = Join-Path $msysRoot "ucrt64\include\vulkan\vulkan.h"
-$validationLayer = Join-Path $msysRoot "ucrt64\bin\VkLayer_khronos_validation.json"
-if (-not (Test-Path $gxx) -or -not (Test-Path $vulkanHeader) -or -not (Test-Path $validationLayer)) {
-    Write-Host "Installing MSYS2 UCRT64 GCC and Vulkan development packages..."
-    & (Join-Path $msysRoot "usr\bin\bash.exe") -lc "pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader mingw-w64-ucrt-x86_64-vulkan-validation-layers mingw-w64-ucrt-x86_64-glslang"
+if (-not (Test-Path $gxx)) {
+    Write-Host "Installing MSYS2 UCRT64 GCC..."
+    & (Join-Path $msysRoot "usr\bin\bash.exe") -lc "pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-gcc"
 }
 
 Refresh-Path

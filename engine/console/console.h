@@ -102,6 +102,9 @@ class Console {
     [[nodiscard]] const std::map<std::string, Command>& commands() const {
         return commands_;
     }
+    [[nodiscard]] const std::map<std::string, std::string>& aliases() const {
+        return aliases_;
+    }
 
     // Convenience command registration used by the client.
     void register_default_commands();
@@ -130,6 +133,8 @@ class Console {
 
     std::map<std::string, Cvar> cvars_;
     std::map<std::string, Command> commands_;
+    std::map<std::string, std::string> aliases_;
+    int alias_depth_ = 0;
     std::vector<std::string> output_;
     std::vector<ConsoleColor> output_colors_;
     std::string config_path_ = "openstrike.cfg";

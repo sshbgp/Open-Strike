@@ -88,7 +88,7 @@ void Weapon::tick(WeaponState& state, double now_seconds) {
 }
 
 bool Weapon::start_reload(WeaponState& state, double now_seconds) {
-    if (state.reloading || state.ammo_in_mag >= def_.magazine || state.reserve_ammo <= 0) {
+    if (def_.melee || state.reloading || state.ammo_in_mag >= def_.magazine || state.reserve_ammo <= 0) {
         return false;
     }
     state.reloading = true;
@@ -96,9 +96,14 @@ bool Weapon::start_reload(WeaponState& state, double now_seconds) {
     return true;
 }
 
+constexpr float kUnscopedInaccuracyDegrees = 4.0f;
+
 bool Weapon::try_fire(WeaponState& state, double now_seconds, const FireContext& context,
                       ShotEvent& event) {
-    if (state.reloading || state.ammo_in_mag <= 0 || now_seconds + 1.0e-9 < state.next_fire_time) {
+    if (now_seconds + 1.0e-9 < state.next_fire_time) {
+        return false;
+    }
+    if (!def_.melee && (state.reloading || state.ammo_in_mag <= 0)) {
         return false;
     }
 
@@ -113,6 +118,9 @@ bool Weapon::try_fire(WeaponState& state, double now_seconds, const FireContext&
         spread *= def_.crouch_accuracy_multiplier;
     }
     spread = std::min(spread, def_.max_spread + def_.jumping_inaccuracy);
+    if (def_.zoom_fov > 0.0f && !context.scoped) {
+        spread += kUnscopedInaccuracyDegrees; // no-scope shots: snipers are only precise in the scope
+    }
 
     RecoilSample recoil{};
     if (!def_.recoil_pattern.empty()) {
@@ -144,7 +152,9 @@ bool Weapon::try_fire(WeaponState& state, double now_seconds, const FireContext&
     event.recoil_pitch_degrees = state.recoil_pitch;
     event.seed = seed;
 
-    --state.ammo_in_mag;
+    if (!def_.melee) {
+        --state.ammo_in_mag;
+    }
     event.ammo_after = state.ammo_in_mag;
     ++state.shots_fired;
     ++state.shot_in_burst;
@@ -152,6 +162,24 @@ bool Weapon::try_fire(WeaponState& state, double now_seconds, const FireContext&
     state.next_fire_time = now_seconds + 60.0 / std::max(def_.rpm, 1.0f);
     state.last_shot_time = now_seconds;
     return true;
+}
+
+std::vector<Vec3> Weapon::pellet_directions(const ShotEvent& event) const {
+    const int pellets = std::max(def_.pellets, 1);
+    std::vector<Vec3> directions;
+    directions.reserve(static_cast<std::size_t>(pellets));
+    directions.push_back(event.direction);
+    // Extra pellets scatter uniformly within the shot's spread cone, seeded from the
+    // shot so client and server agree on the pattern.
+    Rng rng{event.seed ^ 0xA0761D6478BD642FULL};
+    const float cone = std::max(event.spread_degrees, 0.5f);
+    for (int i = 1; i < pellets; ++i) {
+        const float angle = rng.next_float() * 2.0f * kPi;
+        const float radius = std::sqrt(rng.next_float()) * cone;
+        directions.push_back(
+            rotate_direction(event.direction, radius * std::cos(angle), radius * std::sin(angle)));
+    }
+    return directions;
 }
 
 } // namespace ose

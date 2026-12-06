@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
                 input.jump = (tick % 96 == 0);
                 input.crouch = (tick % 160 > 120);
             }
-            const net::InputCommand command = client.send_input(input, 0.0f, now);
+            const net::InputCommand command = client.send_input(input, 0.0f, 0.0f, now);
             if (fire_tick >= 0 && tick == fire_tick) {
                 const Vec3 origin = client.predicted_state().position + Vec3{0.0f, 0.0f, 64.0f};
                 client.send_shot(origin, {1.0f, 0.0f, 0.0f}, command.client_tick);

@@ -406,3 +406,16 @@ TEST(Convex, RepeatedSimulationIsDeterministic) {
     EXPECT_EQ(a.velocity.y, b.velocity.y);
     EXPECT_EQ(a.velocity.z, b.velocity.z);
 }
+
+TEST(WeaponSpeed, HeldWeaponCapsGroundSpeed) {
+    Harness h;
+    h.world.add_box({{-5000.0f, -500.0f, -16.0f}, {5000.0f, 500.0f, 0.0f}});
+    h.state.grounded = true;
+    MovementInput input = forward_input();
+    input.max_speed = 215.0f;
+    h.ticks(400, input);
+    EXPECT_NEAR(length_2d(h.state.velocity), 215.0f, 1.0f);
+    input.max_speed = 0.0f; // no weapon cap: rules speed
+    h.ticks(400, input);
+    EXPECT_NEAR(length_2d(h.state.velocity), h.rules.max_speed, 1.0f);
+}
