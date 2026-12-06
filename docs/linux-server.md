@@ -32,6 +32,26 @@ starts it. Re-run it after `git pull` to update.
 Weapon files are part of the weapon-catalog hash checked at connect. The server's
 `assets/weapons` must match the players' copies, or the server refuses their clients.
 
+## Deploy pipeline from the development PC (`deploy/vps.sh`)
+
+Day-to-day updates do not build on the VPS. From WSL (Debian 13, same glibc as the VPS):
+
+| Command | What it does |
+|---|---|
+| `deploy/vps.sh deploy` | build `linux-server-release`, run the tests (stop on failure), package binary + maps + weapon files, upload as a new release, switch `current` to it, restart, then connect a scripted client over the internet and check its inputs are acknowledged |
+| `deploy/vps.sh status` | service state, live release, options, last stats line |
+| `deploy/vps.sh logs [N]` / `follow` | recent / live log |
+| `deploy/vps.sh releases` / `rollback` | list the last 5 releases / switch back to the previous one |
+| `deploy/vps.sh args "--port 27015 --map assets/maps/default.bsp --freeze-time 15"` | change options and restart |
+| `deploy/vps.sh verify` | the connection check alone |
+
+Settings are in `deploy/vps.env`. It holds `VPS`, `VPS_KEY` and `VPS_PORT`, and it is
+git-ignored: the repository is public, so the server address must never be committed.
+`ssh.exe`/`scp.exe` from Windows do the transfer with the Windows key.
+
+Layout on the server: `/opt/openstrike/releases/<date>-<commit>/` and the symlink
+`/opt/openstrike/current`, used by the unit. Options are in `/etc/default/openstrike-server`.
+
 ## Configure
 
 Edit `/etc/default/openstrike-server`, then run `sudo systemctl restart openstrike-server`. For
@@ -65,4 +85,5 @@ build, run `net_client --server <vps-ip>:27015 --ticks 384 --simple`.
   server-side test suite.
 - A Linux `net_client` and the Windows `net_client.exe` both connected, moved and had a shot
   accepted. That confirms the same weapon catalog hash and physics on both compilers.
-- Not yet run on a real VPS.
+- 2026-12-06: deployed to the OVH VPS (Debian 13) with `deploy/vps.sh deploy`. A client on the
+  development PC connected over the internet and had all 384 inputs acknowledged.
