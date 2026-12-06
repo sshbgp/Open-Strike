@@ -118,6 +118,16 @@ struct Spec {
     def.name = s.name;
     def.category = s.category;
     def.viewmodel_origin = default_viewmodel_origin(s.category);
+    // Per-gun placement (barrel tip lower right, checked by Viewmodel.EveryWeaponMuzzleSitsLowerRight).
+    if (def.id == "awp") {
+        def.viewmodel_origin = {6.34f, 8.0f, -2.42f};
+    } else if (def.id == "usp_s") {
+        def.viewmodel_origin = {1.73f, 4.0f, -0.85f};
+    } else if (def.id == "glock17") {
+        def.viewmodel_origin = {0.45f, 4.0f, 1.38f};
+    } else if (def.id == "rifle") {
+        def.viewmodel_origin = {3.5f, 8.0f, 0.6f};
+    }
     def.automatic = s.category != WeaponCategory::pistol && s.category != WeaponCategory::equipment;
     def.team = s.team;
     def.price = s.price;

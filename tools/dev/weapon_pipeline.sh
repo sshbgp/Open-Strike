@@ -8,6 +8,7 @@ id=$1; R=$(cd "$(dirname "$0")/../.." && pwd); M=/mnt/c/Users/siR/OpenStrikeBuil
 B=/mnt/c/Users/siR/OpenStrikeBuild/blender/blender-5.3.0-windows-x64/blender.exe
 W='C:\Users\siR\OpenStrikeBuild\src'
 t0=$SECONDS
+python3 "$R/tools/dev/check_weapon_spec.py" "$id" || { echo "fix the spec first"; exit 1; }
 cp "$R"/tools/blender/*.py "$M/tools/blender/"; cp "$R/assets/source/weapons/$id.json" "$M/assets/source/weapons/"
 (cd "$M" && "$B" -b --python-expr "import sys; sys.path.insert(0, r'$W\tools\blender'); import trace_weapon as T; print(T.build(r'$W\assets\source\weapons\\$id.json', r'$W\assets\source\weapons\\$id.blend'))" \
   </dev/null 2>&1 | tr -d '\r' | grep -E "length_m|Error|Traceback" || true)

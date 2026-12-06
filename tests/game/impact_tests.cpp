@@ -1,3 +1,4 @@
+#include "engine/weapons/weapon_catalog.h"
 #include "engine/weapons/weapon_file.h"
 #include "game/client/impacts.h"
 #include "game/maps/skinned_gltf.h"
@@ -157,6 +158,7 @@ using namespace ose::client;
 TEST(Viewmodel, EveryWeaponMuzzleSitsLowerRight) {
     const std::filesystem::path root{OS_SOURCE_DIR};
     int checked = 0;
+    std::vector<WeaponDef> defs;
     for (const auto& entry : std::filesystem::directory_iterator(root / "assets/weapons")) {
         if (entry.path().extension() != ".osweapon") {
             continue;
@@ -164,6 +166,15 @@ TEST(Viewmodel, EveryWeaponMuzzleSitsLowerRight) {
         WeaponDef def;
         std::string error;
         ASSERT_TRUE(load_weapon(entry.path().string(), def, error)) << entry.path() << error;
+        defs.push_back(def);
+    }
+    for (const WeaponDef& def : weapon_catalog()) { // built-in guns (AWP, USP-S, ...) too
+        if (std::ranges::none_of(defs, [&](const WeaponDef& d) { return d.id == def.id; })) {
+            defs.push_back(def);
+        }
+    }
+    for (const WeaponDef& def : defs) {
+        std::string error;
         if (def.melee) {
             continue; // blades have no muzzle
         }

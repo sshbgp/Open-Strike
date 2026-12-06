@@ -434,8 +434,9 @@ TEST(WeaponCatalog, PistolsAreSemiAutoTapOnly) {
 }
 
 TEST(WeaponCatalog, ViewmodelOriginDefaultsByCategory) {
-    // Weapons without a file placement get the category default; files override it.
+    // Weapons without a file or catalog placement get the category default; overrides win.
     EXPECT_FLOAT_EQ(default_viewmodel_origin(WeaponCategory::pistol)[0], 1.0f);
     EXPECT_FLOAT_EQ(default_viewmodel_origin(WeaponCategory::rifle)[0], 3.5f);
-    EXPECT_FLOAT_EQ(weapon_def(*find_weapon("glock17")).viewmodel_origin[0], 1.0f);
+    EXPECT_FLOAT_EQ(weapon_def(*find_weapon("glock17")).viewmodel_origin[0], 0.45f); // tuned
+    EXPECT_FLOAT_EQ(weapon_def(*find_weapon("shotgun")).viewmodel_origin[0], 3.5f);   // default
 }

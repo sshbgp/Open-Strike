@@ -13,8 +13,8 @@ CS:Source as design references (CS:GO/CS2 feel is the target).
 ## Current state (2026-12-07)
 - Engine "Briscard"; editor Wrench. Windows-only client; Linux only for the dedicated server.
 - Weapons: every roster gun is traced from a real reference photo (`assets/source/weapons/<id>.json`).
-  The AK-47 is the finished gold standard; the rest still need the same pass.
-  Read `docs/weapon-gold-standard.md` before any weapon work; rebuild one gun with
+  Finished to the gold standard: AK-47 (AKM) and AWP (AI AWM / G22). The rest still need the same pass.
+  Read `docs/weapon-gold-standard.md` (agents: follow `docs/weapon-playbook-for-agents.md` step by step) before any weapon work; rebuild one gun with
   `tools/dev/weapon_pipeline.sh <id>` (headless Blender, outline check, export, tests, ~25 s).
 - Reference photos and .blend files are git-ignored (`assets/source/references/`, `*.blend`).
 - View feel (recoil punch, shot kick, shake, shell casings): `game/client/camera_feel.h`.
