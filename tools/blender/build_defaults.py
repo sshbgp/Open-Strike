@@ -1626,17 +1626,17 @@ def build_viewmodels(only=None):
         "zeus", zeus_parts, {"bolt": "bolt"},
         grip_r=(0.02, 0.0, -0.02), grip_l=(-0.02, 0.03, 0.02),
         bones={"bolt": (-0.09, 0.0, 0.045)},
-        clips=zeus_viewmodel_clips(), offset=(0.09, 0.28, -0.12))
+        clips=zeus_viewmodel_clips(), offset=(0.09, 0.28, -0.12), fp_hands=fp_hold("pistol"))
     rigs["smg"] = lambda: build_viewmodel_rig(
         "smg", smg_parts, {"magazine": "magazine", "bolt": "bolt"},
         grip_r=(0.02, 0.0, -0.02), grip_l=(-0.20, 0.0, 0.02),
         bones={"magazine": (-0.015, 0.0, -0.02), "bolt": (-0.01, 0.0, 0.078)},
-        clips=smg_viewmodel_clips(), offset=(0.10, 0.30, -0.13))
+        clips=smg_viewmodel_clips(), offset=(0.10, 0.30, -0.13), fp_hands=fp_hold("handguard"))
     rigs["lmg"] = lambda: build_viewmodel_rig(
         "lmg", lmg_parts, {"magazine": "magazine", "bolt": "bolt"},
         grip_r=(0.02, 0.0, -0.02), grip_l=(-0.42, 0.0, 0.03),
         bones={"magazine": (-0.10, 0.065, 0.03), "bolt": (0.04, 0.045, 0.07)},
-        clips=lmg_viewmodel_clips(), offset=(0.14, 0.34, -0.19))
+        clips=lmg_viewmodel_clips(), offset=(0.14, 0.34, -0.19), fp_hands=fp_hold("handguard"))
     rigs["awp"] = lambda: build_viewmodel_rig("awp", awp_parts, {"bolt": "bolt", "magazine": "magazine"},
                                               grip_r=(0.03, 0.0, -0.02), grip_l=(-0.45, 0.0, 0.0),
                                               bones={"bolt": (0.02, 0.02, 0.072), "magazine": (-0.12, 0.0, 0.02)},
@@ -1648,30 +1648,30 @@ def build_viewmodels(only=None):
             return lambda: build_viewmodel_rig(
                 wid, fn, {"pump": "pump"}, grip_r=(0.02, 0.0, -0.02), grip_l=(-0.30, 0.0, 0.01),
                 bones={"pump": (-0.26, 0.0, 0.04)}, clips=shotgun_viewmodel_clips(),
-                offset=(0.12, 0.32, -0.16))
+                offset=(0.12, 0.32, -0.16), fp_hands=fp_hold("handguard"))
         if kind == "sniper":
             return lambda: build_viewmodel_rig(
                 wid, fn, {"bolt": "bolt", "magazine": "magazine"},
                 grip_r=(0.03, 0.0, -0.02), grip_l=(-0.40, 0.0, 0.0),
                 bones={"bolt": (0.02, 0.04, 0.072), "magazine": (-0.10, 0.0, 0.0)},
-                clips=sniper_viewmodel_clips(), offset=(0.13, 0.32, -0.18))
+                clips=sniper_viewmodel_clips(), offset=(0.13, 0.32, -0.18), fp_hands=fp_hold("handguard"))
         if kind == "lmg":
             return lambda: build_viewmodel_rig(
                 wid, fn, {"magazine": "magazine", "bolt": "bolt"},
                 grip_r=(0.02, 0.0, -0.02), grip_l=(-0.36, 0.0, 0.02),
                 bones={"magazine": (-0.08, 0.06, 0.0), "bolt": (0.02, 0.04, 0.07)},
-                clips=lmg_viewmodel_clips(), offset=(0.14, 0.34, -0.18))
+                clips=lmg_viewmodel_clips(), offset=(0.14, 0.34, -0.18), fp_hands=fp_hold("handguard"))
         if kind == "smg":
             return lambda: build_viewmodel_rig(
                 wid, fn, {"magazine": "magazine", "bolt": "bolt"},
                 grip_r=(0.02, 0.0, -0.02), grip_l=(-0.22, 0.0, 0.02),
                 bones={"magazine": (-0.08, 0.0, -0.02), "bolt": (0.0, 0.04, 0.07)},
-                clips=smg_viewmodel_clips(), offset=(0.10, 0.30, -0.13))
+                clips=smg_viewmodel_clips(), offset=(0.10, 0.30, -0.13), fp_hands=fp_hold("handguard"))
         return lambda: build_viewmodel_rig(
             wid, fn, {"magazine": "magazine", "bolt": "bolt"},
             grip_r=(0.02, 0.0, -0.02), grip_l=(-0.36, 0.0, 0.0),
             bones={"magazine": (-0.12, 0.0, -0.02), "bolt": (0.02, 0.04, 0.07)},
-            clips=rifle_viewmodel_clips(), offset=(0.12, 0.32, -0.16))
+            clips=rifle_viewmodel_clips(), offset=(0.12, 0.32, -0.16), fp_hands=fp_hold("handguard"))
 
     for wid, profile in GUNS.items():
         fn = bind_parts(profile)
