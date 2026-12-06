@@ -9,7 +9,8 @@
 
 namespace ose {
 
-[[nodiscard]] bool save_weapon(const std::string& path, const WeaponDef& weapon, std::string& error);
+[[nodiscard]] bool save_weapon(const std::string& path, const WeaponDef& weapon,
+                               std::string& error);
 [[nodiscard]] bool load_weapon(const std::string& path, WeaponDef& weapon, std::string& error);
 
 } // namespace ose

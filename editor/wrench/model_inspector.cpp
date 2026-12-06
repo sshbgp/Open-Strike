@@ -3,8 +3,8 @@
 #include "editor/wrench/interop.h"
 #include "engine/networking/control_server.h"
 
-#include <format>
 #include "game/maps/viewmodel_animator.h"
+#include <format>
 
 #include <imgui.h>
 
@@ -21,8 +21,8 @@ RenderSkinnedModel to_render(const maps::SkinnedModel& model) {
     RenderSkinnedModel out;
     out.vertices.reserve(model.vertices.size());
     for (const maps::SkinVertex& v : model.vertices) {
-        out.vertices.push_back({v.vertex.position, v.vertex.normal, v.vertex.color, v.vertex.u, v.vertex.v,
-                                v.vertex.material, v.joints, v.weights});
+        out.vertices.push_back({v.vertex.position, v.vertex.normal, v.vertex.color, v.vertex.u,
+                                v.vertex.v, v.vertex.material, v.joints, v.weights});
     }
     out.indices = model.indices;
     return out;
@@ -64,7 +64,8 @@ void ModelInspector::open(const std::string& path, Renderer& renderer, std::stri
     checks_ = {};
     maps::validate_asset_file(path, checks_);
     weapon_id_ = first_person_ ? std::filesystem::path(path).stem().string() : "";
-    if (std::string hold_error; !weapon_id_.empty() && !load_hold(hold_path(weapon_id_), hold_, hold_error)) {
+    if (std::string hold_error;
+        !weapon_id_.empty() && !load_hold(hold_path(weapon_id_), hold_, hold_error)) {
         notice_ = hold_error;
     }
     open_ = true; // viewmodels (assets/models/viewmodels/*) open in the in-game first-person view
@@ -89,7 +90,8 @@ void ModelInspector::poll_reload(Renderer& renderer, float dt) {
         return;
     }
     // Keep the selected clip (by name) and time across the reload.
-    const std::string clip_name = clip_ >= 0 ? preview_.model.clips[static_cast<std::size_t>(clip_)].name : "";
+    const std::string clip_name =
+        clip_ >= 0 ? preview_.model.clips[static_cast<std::size_t>(clip_)].name : "";
     const float time = time_;
     const bool first_person = first_person_;
     std::string status;
@@ -129,10 +131,11 @@ std::string ModelInspector::describe() const {
         }
     }
     const std::string clip = clip_ >= 0 ? m.clips[static_cast<std::size_t>(clip_)].name : "";
-    return std::format(R"({{"open":true,"path":{},"skinned":{},"joints":{},"clips":[{}],"clip":{},"time":{:.3f},"playing":{},"first_person":{},"notice":{},"errors":{},"warnings":{},"sockets":{{{}}}}})",
-                       net::json_quote(preview_.path), preview_.skinned ? "true" : "false", m.joints.size(), clips,
-                       net::json_quote(clip), time_, playing_ ? "true" : "false", first_person_ ? "true" : "false",
-                       net::json_quote(notice_), checks_.error_count(), checks_.warning_count(), sockets);
+    return std::format(
+        R"({{"open":true,"path":{},"skinned":{},"joints":{},"clips":[{}],"clip":{},"time":{:.3f},"playing":{},"first_person":{},"notice":{},"errors":{},"warnings":{},"sockets":{{{}}}}})",
+        net::json_quote(preview_.path), preview_.skinned ? "true" : "false", m.joints.size(), clips,
+        net::json_quote(clip), time_, playing_ ? "true" : "false", first_person_ ? "true" : "false",
+        net::json_quote(notice_), checks_.error_count(), checks_.warning_count(), sockets);
 }
 
 bool ModelInspector::select_clip(const std::string& name) {
@@ -150,13 +153,16 @@ bool ModelInspector::select_clip(const std::string& name) {
 // Validator results plus the texture files behind each material (base, normal, ORM).
 void ModelInspector::draw_checks() {
     const std::size_t errors = checks_.error_count(), warnings = checks_.warning_count();
-    const std::string title = errors + warnings == 0 ? "Checks: all passed###checks"
-                                                     : std::format("Checks: {} errors, {} warnings###checks", errors, warnings);
+    const std::string title =
+        errors + warnings == 0
+            ? "Checks: all passed###checks"
+            : std::format("Checks: {} errors, {} warnings###checks", errors, warnings);
     if (ImGui::CollapsingHeader(title.c_str(), errors > 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
         for (const maps::AssetIssue& issue : checks_.issues) {
             const bool error = issue.severity == maps::AssetSeverity::error;
-            ImGui::TextColored(error ? ImVec4{0.97f, 0.32f, 0.29f, 1} : ImVec4{0.82f, 0.6f, 0.13f, 1}, "%s",
-                               error ? "error" : "warning");
+            ImGui::TextColored(error ? ImVec4{0.97f, 0.32f, 0.29f, 1}
+                                     : ImVec4{0.82f, 0.6f, 0.13f, 1},
+                               "%s", error ? "error" : "warning");
             ImGui::SameLine();
             ImGui::TextWrapped("%s", issue.message.c_str());
         }
@@ -175,7 +181,8 @@ void ModelInspector::draw_checks() {
                 if (ec) {
                     ImGui::TextDisabled("%s missing", *suffix ? suffix + 1 : "base");
                 } else {
-                    ImGui::Text("%s %.0f KB", *suffix ? suffix + 1 : "base", static_cast<double>(bytes) / 1024.0);
+                    ImGui::Text("%s %.0f KB", *suffix ? suffix + 1 : "base",
+                                static_cast<double>(bytes) / 1024.0);
                 }
             }
         }
@@ -217,7 +224,8 @@ void ModelInspector::draw_hands() {
         } else if (rebuild && !start_viewmodel_rebuild(weapon_id_, rebuild_, error)) {
             notice_ = error;
         } else {
-            notice_ = rebuild ? "Rebuilding " + weapon_id_ + " in Blender (about a minute)..." : "Saved " + path;
+            notice_ = rebuild ? "Rebuilding " + weapon_id_ + " in Blender (about a minute)..."
+                              : "Saved " + path;
         }
     }
     if (busy) {
@@ -230,12 +238,14 @@ void ModelInspector::draw(Renderer& renderer, float dt) {
         return;
     }
     if (int code = 0; rebuild_ != 0 && !rebuild_running(rebuild_, code)) {
-        notice_ = code == 0 ? "Rebuild finished: reloading" : "Rebuild failed (Blender exit code " + std::to_string(code) + ")";
+        notice_ = code == 0 ? "Rebuild finished: reloading"
+                            : "Rebuild failed (Blender exit code " + std::to_string(code) + ")";
         poll_timer_ = 1.0f;
     }
     poll_reload(renderer, dt);
     const maps::SkinnedModel& model = preview_.model;
-    const float duration = clip_ >= 0 ? model.clips[static_cast<std::size_t>(clip_)].duration : 0.0f;
+    const float duration =
+        clip_ >= 0 ? model.clips[static_cast<std::size_t>(clip_)].duration : 0.0f;
     if (playing_ && duration > 0.0f) {
         time_ += dt * speed_;
         if (time_ > duration) {
@@ -253,10 +263,11 @@ void ModelInspector::draw(Renderer& renderer, float dt) {
         if (ImGui::Button("Open in Blender")) {
             std::string error;
             const std::string source = blender_source_for(preview_.path);
-            notice_ = open_external(preview_.path, ExternalTool::blender, error)
-                          ? (source.empty() ? "Blender: importing the exported model (no .blend source)"
-                                            : "Blender: opening " + source)
-                          : error;
+            notice_ =
+                open_external(preview_.path, ExternalTool::blender, error)
+                    ? (source.empty() ? "Blender: importing the exported model (no .blend source)"
+                                      : "Blender: opening " + source)
+                    : error;
         }
         ImGui::SameLine();
         if (ImGui::Button("Reload")) {
@@ -267,9 +278,12 @@ void ModelInspector::draw(Renderer& renderer, float dt) {
             ImGui::TextDisabled("%s", notice_.c_str());
         }
         ImGui::Separator();
-        const auto size = [&](std::size_t i) { return preview_.bounds_max[i] - preview_.bounds_min[i]; };
-        ImGui::Text("%s  |  %zu triangles  |  %zu vertices", preview_.skinned ? "Skinned" : "Static",
-                    preview_.triangles, model.vertices.size());
+        const auto size = [&](std::size_t i) {
+            return preview_.bounds_max[i] - preview_.bounds_min[i];
+        };
+        ImGui::Text("%s  |  %zu triangles  |  %zu vertices",
+                    preview_.skinned ? "Skinned" : "Static", preview_.triangles,
+                    model.vertices.size());
         ImGui::Text("Size: %.3f x %.3f x %.3f m", size(0), size(1), size(2));
 
         if (ImGui::CollapsingHeader("Materials", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -288,7 +302,8 @@ void ModelInspector::draw(Renderer& renderer, float dt) {
                     if (model.joints[i].parent != parent) {
                         continue;
                     }
-                    if (ImGui::TreeNodeEx(model.joints[i].name.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (ImGui::TreeNodeEx(model.joints[i].name.c_str(),
+                                          ImGuiTreeNodeFlags_DefaultOpen)) {
                         tree(static_cast<int>(i));
                         ImGui::TreePop();
                     }
@@ -296,7 +311,8 @@ void ModelInspector::draw(Renderer& renderer, float dt) {
             };
             tree(-1);
         }
-        if (preview_.skinned && ImGui::CollapsingHeader("Animations", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (preview_.skinned &&
+            ImGui::CollapsingHeader("Animations", ImGuiTreeNodeFlags_DefaultOpen)) {
             if (ImGui::Selectable("(bind pose)", clip_ < 0)) {
                 clip_ = -1;
                 time_ = 0.0f;
@@ -346,8 +362,8 @@ void ModelInspector::draw(Renderer& renderer, float dt) {
             for (std::size_t i = 0; i < model.joints.size() && i < world.size(); ++i) {
                 if (model.joints[i].name.starts_with("socket_")) {
                     any = true;
-                    ImGui::BulletText("%s  (%.3f, %.3f, %.3f) m", model.joints[i].name.c_str(), world[i][12],
-                                      world[i][13], world[i][14]);
+                    ImGui::BulletText("%s  (%.3f, %.3f, %.3f) m", model.joints[i].name.c_str(),
+                                      world[i][12], world[i][13], world[i][14]);
                 }
             }
             if (!any) {
@@ -367,7 +383,8 @@ void ModelInspector::draw(Renderer& renderer, float dt) {
         maps::to_first_person_view(palette);
         renderer.set_viewmodel_joints(palette);
         view.fov_degrees = fov_; // same offset rule as the game uses for authored viewmodels
-        view.position = {(offset_[0] - 1.0f) * 0.6f, (offset_[2] + 1.0f) * 0.6f, -(offset_[1] - 1.0f) * 0.6f};
+        view.position = {(offset_[0] - 1.0f) * 0.6f, (offset_[2] + 1.0f) * 0.6f,
+                         -(offset_[1] - 1.0f) * 0.6f};
     } else {
         renderer.set_viewmodel_joints(model_preview_palette(preview_, clip_, time_, yaw_, pitch_));
         view.fov_degrees = 50.0f;

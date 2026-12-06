@@ -127,9 +127,9 @@ TEST(Scope, TogglesAndDropsOnShotOrBlock) {
     EXPECT_TRUE(next_scoped(false, {40.0f, true, false, false}));
     EXPECT_FALSE(next_scoped(true, {40.0f, true, false, false}));
     EXPECT_TRUE(next_scoped(true, {40.0f, false, false, false}));
-    EXPECT_FALSE(next_scoped(true, {40.0f, false, true, false}));   // fired: bolt cycles
-    EXPECT_FALSE(next_scoped(true, {40.0f, false, false, true}));   // reloading / switched
-    EXPECT_FALSE(next_scoped(false, {0.0f, true, false, false}));   // weapon without a scope
+    EXPECT_FALSE(next_scoped(true, {40.0f, false, true, false})); // fired: bolt cycles
+    EXPECT_FALSE(next_scoped(true, {40.0f, false, false, true})); // reloading / switched
+    EXPECT_FALSE(next_scoped(false, {0.0f, true, false, false})); // weapon without a scope
     EXPECT_FLOAT_EQ(scoped_sensitivity_scale(true, 40.0f, 90.0f), 40.0f / 90.0f);
     EXPECT_FLOAT_EQ(scoped_sensitivity_scale(false, 40.0f, 90.0f), 1.0f);
 }

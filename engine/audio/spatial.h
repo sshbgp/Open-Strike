@@ -8,8 +8,8 @@
 namespace ose::audio {
 
 struct Spatial {
-    float gain = 0.0f; // 0..1, already includes distance falloff
-    float pan = 0.0f;  // -1 left .. 1 right
+    float gain = 0.0f;       // 0..1, already includes distance falloff
+    float pan = 0.0f;        // -1 left .. 1 right
     float lowpass_hz = 0.0f; // air absorption + head shadow: far and behind sounds lose highs
 };
 

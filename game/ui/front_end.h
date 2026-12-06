@@ -41,7 +41,7 @@ struct NavResult {
     bool quit = false;     // power icon
 };
 struct NavItem {
-    const char* icon;  // engine/renderer/icons.h
+    const char* icon; // engine/renderer/icons.h
     const char* label;
 };
 // Left sidebar: wordmark, icon nav rows with animated highlight, settings/quit and profile.

@@ -148,9 +148,9 @@ const char* task_name(Task task) {
 
 const std::vector<std::string>& bot_names() {
     static const std::vector<std::string> names = {
-        "Vector", "Basalt", "Rook",   "Kestrel", "Juniper", "Mako",  "Quill",  "Sable",
+        "Vector", "Basalt", "Rook",   "Kestrel", "Juniper", "Mako",    "Quill",  "Sable",
         "Talon",  "Onyx",   "Riven",  "Cinder",  "Halyard", "Bramble", "Fathom", "Gale",
-        "Ingot",  "Lumen",  "Marrow", "Nettle",  "Pike",    "Shale",  "Thorn",  "Umber"};
+        "Ingot",  "Lumen",  "Marrow", "Nettle",  "Pike",    "Shale",   "Thorn",  "Umber"};
     return names;
 }
 
@@ -194,8 +194,10 @@ void NavGraph::build(const CollisionWorld& world, const Movement& movement, cons
     nodes_.clear();
     const Vec3 half = movement.hull_half_extents(MovementState{});
     const float step = movement.rules().step_height;
-    const int cells_x = std::clamp(static_cast<int>((bounds.max.x - bounds.min.x) / spacing), 1, 160);
-    const int cells_y = std::clamp(static_cast<int>((bounds.max.y - bounds.min.y) / spacing), 1, 160);
+    const int cells_x =
+        std::clamp(static_cast<int>((bounds.max.x - bounds.min.x) / spacing), 1, 160);
+    const int cells_y =
+        std::clamp(static_cast<int>((bounds.max.y - bounds.min.y) / spacing), 1, 160);
     std::unordered_map<int64_t, std::vector<int>> cells;
     const auto key = [](int x, int y) {
         return (static_cast<int64_t>(x) << 32) ^ static_cast<int64_t>(static_cast<uint32_t>(y));
@@ -256,9 +258,9 @@ void NavGraph::build(const CollisionWorld& world, const Movement& movement, cons
                                 continue;
                             }
                             // Require ground under the midpoint unless this is a drop.
-                            if (rise > -step &&
-                                !world.hull_overlaps_solid({mid.x, mid.y, std::min(pa.z, pb.z) - 3.0f},
-                                                           {2.0f, 2.0f, 2.0f})) {
+                            if (rise > -step && !world.hull_overlaps_solid(
+                                                    {mid.x, mid.y, std::min(pa.z, pb.z) - 3.0f},
+                                                    {2.0f, 2.0f, 2.0f})) {
                                 continue;
                             }
                             nodes_[static_cast<std::size_t>(a)].links.push_back(b);
@@ -315,8 +317,9 @@ std::vector<int> NavGraph::find_path(int start, int goal) const {
         }
         const NavNode& node = nodes_[static_cast<std::size_t>(current)];
         for (const int next : node.links) {
-            const float cost = g[static_cast<std::size_t>(current)] +
-                               length(nodes_[static_cast<std::size_t>(next)].position - node.position);
+            const float cost =
+                g[static_cast<std::size_t>(current)] +
+                length(nodes_[static_cast<std::size_t>(next)].position - node.position);
             if (cost < g[static_cast<std::size_t>(next)]) {
                 g[static_cast<std::size_t>(next)] = cost;
                 came[static_cast<std::size_t>(next)] = current;
@@ -414,7 +417,8 @@ void BotManager::respawn(std::size_t index, double now) {
         bot.move.position = bot.spawn + offset;
         bot.drift = {};
         bot.yaw = bot.spawn_yaw;
-        bot.move.ducking = (t.crouch == 1 || (t.crouch == 2 && rng_.next_float() < 0.5f)) ? 1.0f : 0.0f;
+        bot.move.ducking =
+            (t.crouch == 1 || (t.crouch == 2 && rng_.next_float() < 0.5f)) ? 1.0f : 0.0f;
         bot.move_sign = rng_.next_float() < 0.5f ? -1.0f : 1.0f;
         bot.next_turn = now;
         bot.run_goal = bot.move.position;
@@ -429,8 +433,8 @@ void BotManager::respawn(std::size_t index, double now) {
         const std::size_t pick =
             static_cast<std::size_t>(rng_.next_u64() % static_cast<uint64_t>(points.size()));
         // Small jitter so bots sharing a spawn do not stack.
-        bot.move.position = points[pick] + Vec3{rng_.uniform(-24.0f, 24.0f),
-                                                rng_.uniform(-24.0f, 24.0f), 0.0f};
+        bot.move.position =
+            points[pick] + Vec3{rng_.uniform(-24.0f, 24.0f), rng_.uniform(-24.0f, 24.0f), 0.0f};
         bot.yaw = pick < spawn_yaws_[list].size() ? spawn_yaws_[list][pick] : 0.0f;
     }
     bot.move.grounded = true;
@@ -473,8 +477,8 @@ void BotManager::tick(const TickContext& context, std::vector<Shot>& shots) {
     for (std::size_t i = 0; i < bots_.size(); ++i) {
         const Bot& bot = bots_[i];
         if (bot.mode == Mode::combat) {
-            agents.push_back({static_cast<int>(i), bot.team, bot.move.position, bot.move.ducking,
-                              bot.alive});
+            agents.push_back(
+                {static_cast<int>(i), bot.team, bot.move.position, bot.move.ducking, bot.alive});
         }
     }
     for (std::size_t i = 0; i < bots_.size(); ++i) {
@@ -499,15 +503,16 @@ void BotManager::tick_target(Bot& bot, const TickContext& context) {
     const Vec3 home = bot.spawn + bot.spawn_offset;
     const Vec3 before = bot.move.position;
     const float dt = std::max(context.dt, 1e-4f);
-    const Motion motion = t.motion == Motion::map ? (bot.strafe_target ? Motion::map : Motion::still)
-                                                  : t.motion;
+    const Motion motion =
+        t.motion == Motion::map ? (bot.strafe_target ? Motion::map : Motion::still) : t.motion;
     switch (motion) {
     case Motion::still:
         bot.move.position = home;
         break;
-    case Motion::map:  // authored smooth strafe
+    case Motion::map: // authored smooth strafe
         bot.phase += dt * 1.4f * t.speed;
-        bot.move.position = home + Vec3{std::sin(bot.phase) * 28.0f, std::cos(bot.phase * 0.73f) * 18.0f, 0.0f};
+        bot.move.position =
+            home + Vec3{std::sin(bot.phase) * 28.0f, std::cos(bot.phase * 0.73f) * 18.0f, 0.0f};
         break;
     case Motion::strafe: {
         // A/D strafing like a player: constant speed, random direction changes, stay near home.
@@ -515,7 +520,8 @@ void BotManager::tick_target(Bot& bot, const TickContext& context) {
         const Vec3 side{-std::sin(yaw_rad), std::cos(yaw_rad), 0.0f};
         const float along = dot(bot.drift, side);
         if (context.now >= bot.next_turn || std::abs(along) > 110.0f) {
-            bot.move_sign = std::abs(along) > 110.0f ? (along > 0.0f ? -1.0f : 1.0f) : -bot.move_sign;
+            bot.move_sign =
+                std::abs(along) > 110.0f ? (along > 0.0f ? -1.0f : 1.0f) : -bot.move_sign;
             bot.next_turn = context.now + rng_.uniform(0.25f, 0.9f);
         }
         bot.drift = bot.drift + side * (bot.move_sign * 220.0f * t.speed * dt);
@@ -720,8 +726,8 @@ void BotManager::tick_combat(std::size_t index, const TickContext& context,
             bot.pitch =
                 approach_angle(bot.pitch, want_pitch, profile.aim_speed_degrees * context.dt);
         }
-        const float aim_off = std::hypot(wrap_degrees(want_yaw - bot.yaw),
-                                         wrap_degrees(want_pitch - bot.pitch));
+        const float aim_off =
+            std::hypot(wrap_degrees(want_yaw - bot.yaw), wrap_degrees(want_pitch - bot.pitch));
         const float distance = length(bot.last_known - my_eye);
 
         // Strafe-peek: shuffle left/right, stop to shoot when counter-strafing.
@@ -818,8 +824,8 @@ void BotManager::tick_combat(std::size_t index, const TickContext& context,
                 bot.task = Task::roam;
                 bot.path.clear();
             } else if (bot.path.empty() && !nav_.empty()) {
-                bot.path = nav_.find_path(nav_.nearest(bot.move.position),
-                                          nav_.nearest(bot.last_known));
+                bot.path =
+                    nav_.find_path(nav_.nearest(bot.move.position), nav_.nearest(bot.last_known));
                 bot.path_index = 0;
                 if (bot.path.empty()) {
                     bot.task = Task::roam;
@@ -833,8 +839,8 @@ void BotManager::tick_combat(std::size_t index, const TickContext& context,
                 bot.yaw = approach_angle(bot.yaw, yaw, 240.0f * context.dt);
             }
         }
-        if (bot.task == Task::roam && (bot.path.empty() || bot.path_index >= bot.path.size() ||
-                                       now >= bot.repath_at)) {
+        if (bot.task == Task::roam &&
+            (bot.path.empty() || bot.path_index >= bot.path.size() || now >= bot.repath_at)) {
             pick_roam_goal(bot, now);
         }
         follow_path(bot, context, wish);

@@ -57,7 +57,8 @@ TEST(Spatial, DistanceAndBehindDarkenSounds) {
     const V right{1, 0, 0}; // forward is +Y
     const float near = ose::audio::spatialize(listener, right, V{0, 200, 0}, 100, 3000).lowpass_hz;
     const float far = ose::audio::spatialize(listener, right, V{0, 2500, 0}, 100, 3000).lowpass_hz;
-    const float behind = ose::audio::spatialize(listener, right, V{0, -200, 0}, 100, 3000).lowpass_hz;
+    const float behind =
+        ose::audio::spatialize(listener, right, V{0, -200, 0}, 100, 3000).lowpass_hz;
     EXPECT_GT(near, 12000.0f);
     EXPECT_LT(far, 4000.0f);
     EXPECT_LT(behind, near * 0.5f);

@@ -356,9 +356,9 @@ void rotate_subtree(const SkinnedModel& model, std::vector<Mat4>& world, int roo
     const std::array<float, 4> q{axis[0] * s, axis[1] * s, axis[2] * s, std::cos(half)};
     const Mat4& r = world[static_cast<std::size_t>(root)];
     const std::array<float, 3> pivot{r[12], r[13], r[14]};
-    const Mat4 about = multiply(from_trs(pivot, q, {1.0f, 1.0f, 1.0f}),
-                                from_trs({-pivot[0], -pivot[1], -pivot[2]}, {0.0f, 0.0f, 0.0f, 1.0f},
-                                         {1.0f, 1.0f, 1.0f}));
+    const Mat4 about = multiply(
+        from_trs(pivot, q, {1.0f, 1.0f, 1.0f}),
+        from_trs({-pivot[0], -pivot[1], -pivot[2]}, {0.0f, 0.0f, 0.0f, 1.0f}, {1.0f, 1.0f, 1.0f}));
     for (std::size_t j = 0; j < model.joints.size(); ++j) {
         int p = static_cast<int>(j);
         while (p >= 0 && p != root) {
@@ -443,7 +443,8 @@ void raise_foot(const SkinnedModel& model, std::vector<Mat4>& world, int thigh, 
     bend = {bend[0] / bend_length, bend[1] / bend_length, bend[2] / bend_length};
     const float along = (upper * upper - lower * lower + reach * reach) / (2.0f * reach);
     const float out = std::sqrt(std::max(0.0f, upper * upper - along * along));
-    const V3 new_knee{hip[0] + dir[0] * along + bend[0] * out, hip[1] + dir[1] * along + bend[1] * out,
+    const V3 new_knee{hip[0] + dir[0] * along + bend[0] * out,
+                      hip[1] + dir[1] * along + bend[1] * out,
                       hip[2] + dir[2] * along + bend[2] * out};
     aim_subtree(model, world, thigh, knee, new_knee);
     aim_subtree(model, world, calf, joint_position(world, foot), target);
@@ -458,8 +459,10 @@ void plant_feet(const SkinnedModel& model, std::vector<Mat4>& world, const BodyP
         int thigh, calf, foot;
         float ground = 0.0f;
     };
-    std::array<Leg, 2> legs{Leg{find_joint(model, "thigh_l"), find_joint(model, "calf_l"), find_joint(model, "foot_l")},
-                            Leg{find_joint(model, "thigh_r"), find_joint(model, "calf_r"), find_joint(model, "foot_r")}};
+    std::array<Leg, 2> legs{
+        Leg{find_joint(model, "thigh_l"), find_joint(model, "calf_l"), find_joint(model, "foot_l")},
+        Leg{find_joint(model, "thigh_r"), find_joint(model, "calf_r"),
+            find_joint(model, "foot_r")}};
     for (Leg& leg : legs) {
         if (leg.foot < 0 || pelvis < 0) {
             return;
@@ -745,9 +748,9 @@ std::vector<std::array<float, 16>> sample_bone_world_matrices(const SkinnedModel
 }
 
 std::vector<bool> upper_body_mask(const SkinnedModel& model) {
-    static constexpr std::string_view kPrefixes[] = {"spine_02", "spine_03", "neck", "head", "clavicle", "upperarm", "lowerarm",
-                                                     "hand_",    "index",    "middle",   "ring",     "pinky",
-                                                     "thumb"};
+    static constexpr std::string_view kPrefixes[] = {
+        "spine_02", "spine_03", "neck",   "head", "clavicle", "upperarm", "lowerarm",
+        "hand_",    "index",    "middle", "ring", "pinky",    "thumb"};
     std::vector<bool> mask(model.joints.size(), false);
     for (std::size_t j = 0; j < model.joints.size(); ++j) {
         for (const std::string_view prefix : kPrefixes) {
@@ -757,13 +760,15 @@ std::vector<bool> upper_body_mask(const SkinnedModel& model) {
     return mask;
 }
 
-std::vector<std::array<float, 16>> sample_skin_palette_layered(const SkinnedModel& model, int clip, float time,
-                                                               const ClipLayer& layer, const BodyPose& body) {
+std::vector<std::array<float, 16>> sample_skin_palette_layered(const SkinnedModel& model, int clip,
+                                                               float time, const ClipLayer& layer,
+                                                               const BodyPose& body) {
     return compute_skin_matrices(model, clip, time, &layer, &body);
 }
 
-std::vector<std::array<float, 16>> sample_bone_world_matrices_layered(const SkinnedModel& model, int clip,
-                                                                      float time, const ClipLayer& layer,
+std::vector<std::array<float, 16>> sample_bone_world_matrices_layered(const SkinnedModel& model,
+                                                                      int clip, float time,
+                                                                      const ClipLayer& layer,
                                                                       const BodyPose& body) {
     std::vector<Mat4> world = compute_world_matrices(model, clip, time, &layer, &body);
     for (Mat4& m : world) {
@@ -828,8 +833,9 @@ void sample_skinned_model_blend(const SkinnedModel& model, int clip_a, float tim
     }
 }
 
-std::vector<std::array<float, 16>> skin_palette_from_world(const SkinnedModel& model,
-                                                           const std::vector<std::array<float, 16>>& world) {
+std::vector<std::array<float, 16>>
+skin_palette_from_world(const SkinnedModel& model,
+                        const std::vector<std::array<float, 16>>& world) {
     std::vector<std::array<float, 16>> palette(model.joints.size(), identity());
     for (std::size_t i = 0; i < model.joints.size() && i < world.size(); ++i) {
         Mat4 inverse_bind{};

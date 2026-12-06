@@ -56,7 +56,8 @@ namespace {
         const std::filesystem::path foundation = std::filesystem::path(base) / "Blender Foundation";
         for (const auto& entry : std::filesystem::directory_iterator(foundation, ec)) {
             const auto exe = entry.path() / "blender.exe";
-            if (std::filesystem::exists(exe, ec) && (best.empty() || entry.path().filename() > best.parent_path().filename())) {
+            if (std::filesystem::exists(exe, ec) &&
+                (best.empty() || entry.path().filename() > best.parent_path().filename())) {
                 best = exe;
             }
         }
@@ -101,11 +102,12 @@ bool open_external(const std::string& path, ExternalTool tool, std::string& erro
         } else {
             std::string absolute = std::filesystem::absolute(path).generic_string();
             arguments = L"--python-expr \"import bpy; bpy.ops.wm.read_homefile(use_empty=True); "
-                        L"bpy.ops.import_scene.gltf(filepath=r'" + widen(absolute) + L"')\"";
+                        L"bpy.ops.import_scene.gltf(filepath=r'" +
+                        widen(absolute) + L"')\"";
         }
         const std::wstring blender = find_blender();
-        const HINSTANCE result =
-            ShellExecuteW(nullptr, L"open", blender.c_str(), arguments.c_str(), nullptr, SW_SHOWNORMAL);
+        const HINSTANCE result = ShellExecuteW(nullptr, L"open", blender.c_str(), arguments.c_str(),
+                                               nullptr, SW_SHOWNORMAL);
         if (reinterpret_cast<std::intptr_t>(result) <= 32) {
             error = "could not launch Blender";
             return false;

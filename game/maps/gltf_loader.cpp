@@ -45,7 +45,8 @@ void append_primitive(const cgltf_primitive& primitive, const cgltf_float* world
     const cgltf_accessor* positions = nullptr;
     const cgltf_accessor* normals = nullptr;
     const cgltf_accessor* uvs = nullptr;
-    const cgltf_accessor* colors = nullptr; // COLOR_0: lighting baked in Blender (AO), multiplies the tint
+    const cgltf_accessor* colors =
+        nullptr; // COLOR_0: lighting baked in Blender (AO), multiplies the tint
     for (cgltf_size i = 0; i < primitive.attributes_count; ++i) {
         const cgltf_attribute& attribute = primitive.attributes[i];
         if (attribute.type == cgltf_attribute_type_position) {

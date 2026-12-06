@@ -7,8 +7,8 @@
 #include "game/maps/skinned_gltf.h"
 
 #include <array>
-#include <vector>
 #include <cstddef>
+#include <vector>
 
 namespace ose::maps {
 
@@ -32,9 +32,9 @@ inline constexpr std::size_t kCoreViewmodelActions = 6; // idle..inspect are val
 
 // Clip names an animated viewmodel GLB provides (only "idle" is required). A clip may also be
 // named "<weapon id>_<name>", e.g. "ak47_reload".
-inline constexpr std::array<const char*, static_cast<std::size_t>(ViewmodelAction::count)> kViewmodelClipNames{
-    "idle", "draw", "fire", "reload", "reload_empty", "inspect",
-    "idle_variation", "equip", "dry_fire", "holster", "lower", "raise"};
+inline constexpr std::array<const char*, static_cast<std::size_t>(ViewmodelAction::count)>
+    kViewmodelClipNames{"idle",           "draw",  "fire",     "reload",  "reload_empty", "inspect",
+                        "idle_variation", "equip", "dry_fire", "holster", "lower",        "raise"};
 
 struct ViewmodelClips {
     std::array<int, static_cast<std::size_t>(ViewmodelAction::count)> index = [] {
@@ -47,7 +47,8 @@ struct ViewmodelClips {
     }
 };
 
-[[nodiscard]] ViewmodelClips find_viewmodel_clips(const SkinnedModel& model, std::string_view weapon_id = {});
+[[nodiscard]] ViewmodelClips find_viewmodel_clips(const SkinnedModel& model,
+                                                  std::string_view weapon_id = {});
 
 class ViewmodelAnimator {
   public:
@@ -60,13 +61,25 @@ class ViewmodelAnimator {
     // Advances time; one-shot actions return to idle when their clip ends.
     void update(float dt, const ViewmodelClips& clips, const SkinnedModel& model);
 
-    [[nodiscard]] ViewmodelAction action() const { return action_; }
-    [[nodiscard]] int clip() const { return clip_; }
-    [[nodiscard]] float time() const { return time_; }
-    [[nodiscard]] int previous_clip() const { return previous_clip_; }
-    [[nodiscard]] float previous_time() const { return previous_time_; }
+    [[nodiscard]] ViewmodelAction action() const {
+        return action_;
+    }
+    [[nodiscard]] int clip() const {
+        return clip_;
+    }
+    [[nodiscard]] float time() const {
+        return time_;
+    }
+    [[nodiscard]] int previous_clip() const {
+        return previous_clip_;
+    }
+    [[nodiscard]] float previous_time() const {
+        return previous_time_;
+    }
     // 0 = previous clip only, 1 = current clip only.
-    [[nodiscard]] float blend() const { return blend_; }
+    [[nodiscard]] float blend() const {
+        return blend_;
+    }
 
   private:
     void start(ViewmodelAction action, int clip, float rate);

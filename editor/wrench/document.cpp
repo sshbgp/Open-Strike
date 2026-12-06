@@ -505,8 +505,6 @@ std::vector<MapObject> subtract_brush(const MapObject& target, const MapObject& 
     return parts;
 }
 
-
-
 Aabb object_box(const MapObject& object) {
     return {{object.x, object.y, object.z},
             {object.x + object.w, object.y + object.d, object.z + object.h}};

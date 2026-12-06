@@ -165,8 +165,8 @@ std::vector<Plane> hull_planes(const std::vector<Vec3>& points) {
 }
 
 std::vector<Plane> box_planes(const Aabb& box) {
-    return {{{1, 0, 0}, box.max.x},  {{-1, 0, 0}, -box.min.x}, {{0, 1, 0}, box.max.y},
-            {{0, -1, 0}, -box.min.y}, {{0, 0, 1}, box.max.z},  {{0, 0, -1}, -box.min.z}};
+    return {{{1, 0, 0}, box.max.x},   {{-1, 0, 0}, -box.min.x}, {{0, 1, 0}, box.max.y},
+            {{0, -1, 0}, -box.min.y}, {{0, 0, 1}, box.max.z},   {{0, 0, -1}, -box.min.z}};
 }
 
 std::vector<Plane> planes_to_local(const std::vector<Plane>& world, const Aabb& box) {

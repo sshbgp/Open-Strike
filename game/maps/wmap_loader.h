@@ -26,8 +26,8 @@ struct FaceTexture {
 
 struct MapBrush {
     Aabb box;
-    float slope_height = 0.0f; // rise along +X across the brush width
-    std::vector<Plane> planes; // arbitrary convex brush (empty for box/slope brushes)
+    float slope_height = 0.0f;      // rise along +X across the brush width
+    std::vector<Plane> planes;      // arbitrary convex brush (empty for box/slope brushes)
     std::vector<FaceTexture> faces; // parallel to planes; may be empty
     std::string material = "default";
     std::string name;

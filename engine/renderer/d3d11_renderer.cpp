@@ -273,7 +273,8 @@ void append_quad(RenderMesh& mesh, const glm::vec3& a, const glm::vec3& b, const
             for (uint32_t oy = 0; oy < step_y; ++oy) {
                 for (uint32_t ox = 0; ox < step_x; ++ox) {
                     const std::size_t source =
-                        (static_cast<std::size_t>(std::min<uint32_t>(sy + oy, static_cast<uint32_t>(height) - 1)) *
+                        (static_cast<std::size_t>(
+                             std::min<uint32_t>(sy + oy, static_cast<uint32_t>(height) - 1)) *
                              static_cast<uint32_t>(width) +
                          std::min<uint32_t>(sx + ox, static_cast<uint32_t>(width) - 1)) *
                         4;
@@ -498,8 +499,8 @@ struct Renderer::Impl {
         ID3D11ShaderResourceView* null_srv[2]{nullptr, nullptr};
         context->PSSetShaderResources(0, 2, null_srv);
         context->OMSetRenderTargets(1, &target, nullptr);
-        D3D11_VIEWPORT viewport{0.0f, 0.0f, static_cast<float>(target_w),
-                                static_cast<float>(target_h), 0.0f, 1.0f};
+        D3D11_VIEWPORT viewport{
+            0.0f, 0.0f, static_cast<float>(target_w), static_cast<float>(target_h), 0.0f, 1.0f};
         context->RSSetViewports(1, &viewport);
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (SUCCEEDED(context->Map(blur_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
@@ -714,7 +715,8 @@ struct Renderer::Impl {
         desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 
         std::vector<std::vector<uint8_t>> images(layer_count);
-        std::vector<std::vector<uint8_t>> mips(static_cast<std::size_t>(layer_count) * kMaterialMipLevels);
+        std::vector<std::vector<uint8_t>> mips(static_cast<std::size_t>(layer_count) *
+                                               kMaterialMipLevels);
         std::vector<D3D11_SUBRESOURCE_DATA> data(mips.size());
         for (uint32_t layer = 0; layer < layer_count; ++layer) {
             std::string path{"assets/materials/"};
@@ -738,7 +740,8 @@ struct Renderer::Impl {
                                                         : std::array<uint8_t, 4>{255, 204, 0, 255};
                 images[layer].resize(kMaterialTextureSize * kMaterialTextureSize * 4);
                 for (std::size_t i = 0; i < images[layer].size(); i += 4) {
-                    std::copy(flat.begin(), flat.end(), images[layer].begin() + static_cast<std::ptrdiff_t>(i));
+                    std::copy(flat.begin(), flat.end(),
+                              images[layer].begin() + static_cast<std::ptrdiff_t>(i));
                 }
             } else if (!loaded) {
                 images[layer].resize(kMaterialTextureSize * kMaterialTextureSize * 4);
@@ -773,11 +776,14 @@ struct Renderer::Impl {
                             for (uint32_t c = 0; c < 4; ++c) {
                                 const auto at = [&](uint32_t px, uint32_t py) {
                                     return static_cast<uint32_t>(
-                                        parent[(static_cast<std::size_t>(py) * parent_size + px) * 4 + c]);
+                                        parent[(static_cast<std::size_t>(py) * parent_size + px) *
+                                                   4 +
+                                               c]);
                                 };
                                 level[(static_cast<std::size_t>(y) * mip_size + x) * 4 + c] =
                                     static_cast<uint8_t>((at(x * 2, y * 2) + at(x * 2 + 1, y * 2) +
-                                                          at(x * 2, y * 2 + 1) + at(x * 2 + 1, y * 2 + 1)) /
+                                                          at(x * 2, y * 2 + 1) +
+                                                          at(x * 2 + 1, y * 2 + 1)) /
                                                          4);
                             }
                         }
@@ -833,8 +839,8 @@ struct Renderer::Impl {
             !compile_shader(shader_name, "MeshPS", "ps_5_0", &mesh_ps_blob, error) ||
             !compile_shader(shader_name, "SkyVS", "vs_5_0", &sky_vs_blob, error) ||
             !compile_shader(shader_name, "SkyPS", "ps_5_0", &sky_ps_blob, error)) {
-            for (ID3DBlob* blob : {mesh_vs_blob, skinned_vs_blob, shadow_vs_blob, shadow_ps_blob, mesh_ps_blob,
-                                   sky_vs_blob, sky_ps_blob}) {
+            for (ID3DBlob* blob : {mesh_vs_blob, skinned_vs_blob, shadow_vs_blob, shadow_ps_blob,
+                                   mesh_ps_blob, sky_vs_blob, sky_ps_blob}) {
                 release(blob);
             }
             return false;
@@ -850,8 +856,8 @@ struct Renderer::Impl {
         const bool ok =
             create_vs(mesh_vs_blob, &mesh_vs) && create_vs(skinned_vs_blob, &skinned_vs) &&
             create_vs(shadow_vs_blob, &shadow_vs) && create_ps(shadow_ps_blob, &shadow_ps) &&
-            create_ps(mesh_ps_blob, &mesh_ps) &&
-            create_vs(sky_vs_blob, &sky_vs) && create_ps(sky_ps_blob, &sky_ps);
+            create_ps(mesh_ps_blob, &mesh_ps) && create_vs(sky_vs_blob, &sky_vs) &&
+            create_ps(sky_ps_blob, &sky_ps);
 
         const std::array<D3D11_INPUT_ELEMENT_DESC, 7> mesh_elements{{
             {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(GpuVertex, position),
@@ -932,7 +938,8 @@ struct Renderer::Impl {
             return false;
         }
         D3D11_SAMPLER_DESC sampler{};
-        // 8x anisotropic (16x measured ~0.2 ms dearer for no visible gain): floors and walls stay sharp at grazing angles (cheap on any GPU).
+        // 8x anisotropic (16x measured ~0.2 ms dearer for no visible gain): floors and walls stay
+        // sharp at grazing angles (cheap on any GPU).
         sampler.Filter = D3D11_FILTER_ANISOTROPIC;
         sampler.MaxAnisotropy = 8;
         sampler.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
@@ -1056,9 +1063,9 @@ struct Renderer::Impl {
         release(msaa_texture);
         release(backbuffer_rtv);
         release(backbuffer_texture);
-        if (FAILED(swapchain->ResizeBuffers(0, static_cast<UINT>(new_width),
-                                            static_cast<UINT>(new_height), DXGI_FORMAT_UNKNOWN,
-                                            tearing_supported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0))) {
+        if (FAILED(swapchain->ResizeBuffers(
+                0, static_cast<UINT>(new_width), static_cast<UINT>(new_height), DXGI_FORMAT_UNKNOWN,
+                tearing_supported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0))) {
             error = "ResizeBuffers failed";
             return false;
         }
@@ -1087,11 +1094,13 @@ struct Renderer::Impl {
         // lets VSync-off frames present immediately (required for uncapped FPS with flip).
         {
             IDXGIFactory5* factory5 = nullptr;
-            if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory5), reinterpret_cast<void**>(&factory5)))) {
+            if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory5),
+                                             reinterpret_cast<void**>(&factory5)))) {
                 BOOL allow = FALSE;
-                tearing_supported = SUCCEEDED(factory5->CheckFeatureSupport(
-                                        DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allow, sizeof(allow))) &&
-                                    allow == TRUE;
+                tearing_supported =
+                    SUCCEEDED(factory5->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING,
+                                                            &allow, sizeof(allow))) &&
+                    allow == TRUE;
                 factory5->Release();
             }
         }
@@ -1110,7 +1119,8 @@ struct Renderer::Impl {
         // Queue at most one frame ahead of the GPU: less input lag.
         {
             IDXGIDevice1* dxgi_device = nullptr;
-            if (SUCCEEDED(device->QueryInterface(__uuidof(IDXGIDevice1), reinterpret_cast<void**>(&dxgi_device)))) {
+            if (SUCCEEDED(device->QueryInterface(__uuidof(IDXGIDevice1),
+                                                 reinterpret_cast<void**>(&dxgi_device)))) {
                 dxgi_device->SetMaximumFrameLatency(1);
                 dxgi_device->Release();
             }
@@ -1383,7 +1393,8 @@ struct Renderer::Impl {
             draw_gpu_mesh(effect_mesh);
         }
 
-        const bool skinned_viewmodel = viewmodel_visible && viewmodel_skinned_mesh.index_count > 0 &&
+        const bool skinned_viewmodel = viewmodel_visible &&
+                                       viewmodel_skinned_mesh.index_count > 0 &&
                                        !viewmodel_joints.empty();
         if (scene_visible && (!skinned_players.empty() || skinned_viewmodel)) {
             upload_bones();
@@ -1474,8 +1485,10 @@ struct Renderer::Impl {
                 context->VSSetShader(skinned_vs, nullptr, 0);
                 context->PSSetShader(mesh_ps, nullptr, 0);
                 context->VSSetShaderResources(2, 1, &bone_srv);
-                context->IASetVertexBuffers(0, 1, &viewmodel_skinned_mesh.vertex_buffer, &stride, &offset);
-                context->IASetIndexBuffer(viewmodel_skinned_mesh.index_buffer, DXGI_FORMAT_R32_UINT, 0);
+                context->IASetVertexBuffers(0, 1, &viewmodel_skinned_mesh.vertex_buffer, &stride,
+                                            &offset);
+                context->IASetIndexBuffer(viewmodel_skinned_mesh.index_buffer, DXGI_FORMAT_R32_UINT,
+                                          0);
                 context->DrawIndexed(viewmodel_skinned_mesh.index_count, 0, 0);
             } else {
                 update_object_constants(model, glm::vec4(1.0f), 0);
@@ -1497,7 +1510,8 @@ struct Renderer::Impl {
             ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
             imgui_frame_active = false;
         }
-        swapchain->Present(vsync ? 1 : 0, !vsync && tearing_supported ? DXGI_PRESENT_ALLOW_TEARING : 0);
+        swapchain->Present(vsync ? 1 : 0,
+                           !vsync && tearing_supported ? DXGI_PRESENT_ALLOW_TEARING : 0);
     }
 
     bool begin_ui_frame() {
@@ -1531,7 +1545,8 @@ struct Renderer::Impl {
         for (GpuMesh& mesh : skinned_meshes) {
             destroy_mesh(mesh);
         }
-        for (GpuMesh* mesh : {&world_mesh, &effect_mesh, &viewmodel_mesh, &viewmodel_skinned_mesh}) {
+        for (GpuMesh* mesh :
+             {&world_mesh, &effect_mesh, &viewmodel_mesh, &viewmodel_skinned_mesh}) {
             destroy_mesh(*mesh);
         }
         for (GpuMesh& weapon : world_weapon_meshes) {
@@ -1715,14 +1730,16 @@ void Renderer::set_viewmodel_skinned(const RenderSkinnedModel& model) {
     std::string error;
     impl_->destroy_mesh(impl_->viewmodel_skinned_mesh);
     impl_->viewmodel_joints.clear();
-    if (!model.vertices.empty() && !impl_->create_skinned_mesh(model, impl_->viewmodel_skinned_mesh, error)) {
+    if (!model.vertices.empty() &&
+        !impl_->create_skinned_mesh(model, impl_->viewmodel_skinned_mesh, error)) {
         impl_->destroy_mesh(impl_->viewmodel_skinned_mesh);
     }
 }
 void Renderer::set_viewmodel_joints(std::span<const std::array<float, 16>> joints) {
     if (!impl_)
         return;
-    impl_->viewmodel_joints.assign(joints.begin(), joints.begin() + std::min<std::size_t>(joints.size(), kMaxSkinJoints));
+    impl_->viewmodel_joints.assign(
+        joints.begin(), joints.begin() + std::min<std::size_t>(joints.size(), kMaxSkinJoints));
 }
 void Renderer::set_skinned_model(const RenderSkinnedModel& model, int slot) {
     if (!impl_ || slot < 0 || slot >= kMaxSkinnedModels)

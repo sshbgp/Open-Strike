@@ -6,8 +6,8 @@
 #include "game/maps/player_model.h"
 #include "game/maps/ragdoll.h"
 #include "game/maps/skinned_gltf.h"
-#include "game/maps/viewmodel_animator.h"
 #include "game/maps/trenchbroom_import.h"
+#include "game/maps/viewmodel_animator.h"
 #include "game/maps/wmap_loader.h"
 
 #include <gtest/gtest.h>
@@ -435,7 +435,6 @@ TEST(PlayerModel, BuildsBlockoutSkeletonAndAnimatedPalette) {
 
 } // namespace
 
-
 // The starter content built by tools/blender/build_defaults.py must load with everything the
 // client relies on: all animation states, the weapon socket, and every default weapon model.
 TEST(DefaultContent, MannequinWeaponsAndMapLoad) {
@@ -443,29 +442,32 @@ TEST(DefaultContent, MannequinWeaponsAndMapLoad) {
     const std::string root = OS_SOURCE_DIR;
     ose::maps::SkinnedModel mannequin;
     std::string error;
-    ASSERT_TRUE(ose::maps::load_skinned_gltf(root + "/assets/models/characters/default.glb", mannequin, error))
+    ASSERT_TRUE(ose::maps::load_skinned_gltf(root + "/assets/models/characters/default.glb",
+                                             mannequin, error))
         << error;
     EXPECT_LE(mannequin.joints.size(), 64u);
     EXPECT_GE(ose::maps::find_joint(mannequin, "weapon_socket"), 0);
-    for (const char* clip : {"idle", "walk", "run", "crouch_idle", "crouch_walk", "jump", "fall", "land",
-                             "death", "fire", "reload"}) {
+    for (const char* clip : {"idle", "walk", "run", "crouch_idle", "crouch_walk", "jump", "fall",
+                             "land", "death", "fire", "reload"}) {
         bool found = false;
         for (const auto& c : mannequin.clips) {
             found = found || c.name == clip;
         }
         EXPECT_TRUE(found) << clip;
     }
-    for (const char* id : {"knife", "pistol", "rifle", "shotgun", "sniper", "usp_s", "glock17", "awp", "m9_bayonet",
-                           "butterfly"}) {
+    for (const char* id : {"knife", "pistol", "rifle", "shotgun", "sniper", "usp_s", "glock17",
+                           "awp", "m9_bayonet", "butterfly"}) {
         for (const char* folder : {"weapons", "viewmodels"}) {
             ose::maps::GeometryMesh mesh;
-            EXPECT_TRUE(ose::maps::load_gltf_mesh(root + "/assets/models/" + folder + "/" + id + ".glb", mesh, error))
+            EXPECT_TRUE(ose::maps::load_gltf_mesh(
+                root + "/assets/models/" + folder + "/" + id + ".glb", mesh, error))
                 << folder << "/" << id << ": " << error;
             EXPECT_FALSE(mesh.vertices.empty());
         }
     }
     ose::maps::RuntimeMap map;
-    EXPECT_TRUE(ose::maps::load_runtime_map(root + "/assets/maps/default.wmap", map, error)) << error;
+    EXPECT_TRUE(ose::maps::load_runtime_map(root + "/assets/maps/default.wmap", map, error))
+        << error;
     EXPECT_FALSE(map.terrorist_spawns.empty());
     EXPECT_FALSE(map.counter_terrorist_spawns.empty());
 #endif
@@ -493,8 +495,8 @@ TEST(DefaultContent, AnimatedRifleViewmodelPlaysClips) {
 #ifdef OS_SOURCE_DIR
     ose::maps::SkinnedModel rig;
     std::string error;
-    ASSERT_TRUE(ose::maps::load_skinned_gltf(std::string{OS_SOURCE_DIR} + "/assets/models/viewmodels/rifle.glb",
-                                             rig, error))
+    ASSERT_TRUE(ose::maps::load_skinned_gltf(
+        std::string{OS_SOURCE_DIR} + "/assets/models/viewmodels/rifle.glb", rig, error))
         << error;
     const auto clips = ose::maps::find_viewmodel_clips(rig);
     for (std::size_t i = 0; i < ose::maps::kCoreViewmodelActions; ++i) {
@@ -520,8 +522,8 @@ TEST(DefaultContent, AnimatedShotgunViewmodelRacksPump) {
 #ifdef OS_SOURCE_DIR
     ose::maps::SkinnedModel rig;
     std::string error;
-    ASSERT_TRUE(ose::maps::load_skinned_gltf(std::string{OS_SOURCE_DIR} + "/assets/models/viewmodels/shotgun.glb",
-                                             rig, error))
+    ASSERT_TRUE(ose::maps::load_skinned_gltf(
+        std::string{OS_SOURCE_DIR} + "/assets/models/viewmodels/shotgun.glb", rig, error))
         << error;
     const auto clips = ose::maps::find_viewmodel_clips(rig);
     const int fire = clips[ose::maps::ViewmodelAction::fire];
@@ -543,11 +545,12 @@ TEST(DefaultContent, AnimatedShotgunViewmodelRacksPump) {
 // Pistol slide and sniper bolt each have a bone that the fire clip moves.
 TEST(DefaultContent, PistolAndSniperRigsCycleOnFire) {
 #ifdef OS_SOURCE_DIR
-    for (const auto& [id, bone, frame] : {std::tuple{"pistol", "slide", 1.0f}, std::tuple{"sniper", "bolt", 25.0f}}) {
+    for (const auto& [id, bone, frame] :
+         {std::tuple{"pistol", "slide", 1.0f}, std::tuple{"sniper", "bolt", 25.0f}}) {
         ose::maps::SkinnedModel rig;
         std::string error;
-        ASSERT_TRUE(ose::maps::load_skinned_gltf(std::string{OS_SOURCE_DIR} + "/assets/models/viewmodels/" + id + ".glb",
-                                                 rig, error))
+        ASSERT_TRUE(ose::maps::load_skinned_gltf(
+            std::string{OS_SOURCE_DIR} + "/assets/models/viewmodels/" + id + ".glb", rig, error))
             << error;
         const auto clips = ose::maps::find_viewmodel_clips(rig);
         for (std::size_t i = 0; i < ose::maps::kCoreViewmodelActions; ++i) {
@@ -573,12 +576,13 @@ TEST(DefaultContent, KnifeRigSlashes) {
 #ifdef OS_SOURCE_DIR
     ose::maps::SkinnedModel rig;
     std::string error;
-    ASSERT_TRUE(ose::maps::load_skinned_gltf(std::string{OS_SOURCE_DIR} + "/assets/models/viewmodels/knife.glb", rig,
-                                             error))
+    ASSERT_TRUE(ose::maps::load_skinned_gltf(
+        std::string{OS_SOURCE_DIR} + "/assets/models/viewmodels/knife.glb", rig, error))
         << error;
     const auto clips = ose::maps::find_viewmodel_clips(rig);
-    for (const auto action : {ose::maps::ViewmodelAction::idle, ose::maps::ViewmodelAction::draw,
-                              ose::maps::ViewmodelAction::fire, ose::maps::ViewmodelAction::inspect}) {
+    for (const auto action :
+         {ose::maps::ViewmodelAction::idle, ose::maps::ViewmodelAction::draw,
+          ose::maps::ViewmodelAction::fire, ose::maps::ViewmodelAction::inspect}) {
         EXPECT_GE(clips[action], 0);
     }
     const int weapon = ose::maps::find_joint(rig, "weapon");
@@ -614,8 +618,8 @@ TEST(SkinnedModel, UpperBodyLayerOnlyMovesMaskedBones) {
 #ifdef OS_SOURCE_DIR
     ose::maps::SkinnedModel model;
     std::string error;
-    ASSERT_TRUE(ose::maps::load_skinned_gltf(std::string{OS_SOURCE_DIR} + "/assets/models/characters/default.glb",
-                                             model, error))
+    ASSERT_TRUE(ose::maps::load_skinned_gltf(
+        std::string{OS_SOURCE_DIR} + "/assets/models/characters/default.glb", model, error))
         << error;
     const auto mask = ose::maps::upper_body_mask(model);
     int run = -1;
@@ -647,9 +651,9 @@ TEST(SkinnedModel, UpperBodyLayerOnlyMovesMaskedBones) {
     };
     const auto f = static_cast<std::size_t>(foot);
     const auto h = static_cast<std::size_t>(hand);
-    EXPECT_LT(diff(mixed[f], base[f]), 1e-4f);             // legs keep running
-    EXPECT_GT(diff(base[h], action[h]), 0.01f);            // the clips really differ at the hand
-    EXPECT_GT(diff(mixed[h], base[h]), 0.01f);             // the hand follows the reload
+    EXPECT_LT(diff(mixed[f], base[f]), 1e-4f);  // legs keep running
+    EXPECT_GT(diff(base[h], action[h]), 0.01f); // the clips really differ at the hand
+    EXPECT_GT(diff(mixed[h], base[h]), 0.01f);  // the hand follows the reload
 #endif
 }
 
@@ -727,8 +731,8 @@ TEST(SkinnedModel, BodyPosePitchesArms) {
 #ifdef OS_SOURCE_DIR
     ose::maps::SkinnedModel model;
     std::string error;
-    ASSERT_TRUE(ose::maps::load_skinned_gltf(std::string{OS_SOURCE_DIR} + "/assets/models/characters/default.glb",
-                                             model, error))
+    ASSERT_TRUE(ose::maps::load_skinned_gltf(
+        std::string{OS_SOURCE_DIR} + "/assets/models/characters/default.glb", model, error))
         << error;
     int idle = -1;
     for (std::size_t i = 0; i < model.clips.size(); ++i) {
@@ -737,19 +741,30 @@ TEST(SkinnedModel, BodyPosePitchesArms) {
     ASSERT_GE(idle, 0);
     const ose::maps::ClipLayer none;
     const auto held = ose::maps::sample_bone_world_matrices_layered(model, idle, 0.0f, none);
-    const auto aimed = ose::maps::sample_bone_world_matrices_layered(model, idle, 0.0f, none, [] { ose::maps::BodyPose b; b.pitch_degrees = 45.0f; return b; }());
+    const auto aimed = ose::maps::sample_bone_world_matrices_layered(model, idle, 0.0f, none, [] {
+        ose::maps::BodyPose b;
+        b.pitch_degrees = 45.0f;
+        return b;
+    }());
     const auto hand = static_cast<std::size_t>(ose::maps::find_joint(model, "hand_r"));
     const auto foot = static_cast<std::size_t>(ose::maps::find_joint(model, "foot_l"));
     EXPECT_GT(aimed[hand][14], held[hand][14] + 0.02f); // engine Z up
     EXPECT_NEAR(aimed[foot][14], held[foot][14], 1e-4f);
     // Twisting toward the aim turns the chest but leaves the feet.
-    const auto twisted = ose::maps::sample_bone_world_matrices_layered(model, idle, 0.0f, none, [] { ose::maps::BodyPose b; b.twist_degrees = 60.0f; return b; }());
+    const auto twisted = ose::maps::sample_bone_world_matrices_layered(model, idle, 0.0f, none, [] {
+        ose::maps::BodyPose b;
+        b.twist_degrees = 60.0f;
+        return b;
+    }());
     EXPECT_GT(std::abs(twisted[hand][13] - held[hand][13]), 0.05f);
     EXPECT_NEAR(twisted[foot][13], held[foot][13], 1e-4f);
     // Foot planting: the left foot on a 0.15 m step rises onto it, the right stays down.
     ose::maps::BodyPose step;
-    step.ground = [](const std::array<float, 3>& p) { return p[2] < 0.0f ? 0.15f : 0.0f; }; // glTF -Z = left
-    const auto planted = ose::maps::sample_bone_world_matrices_layered(model, idle, 0.0f, none, step);
+    step.ground = [](const std::array<float, 3>& p) {
+        return p[2] < 0.0f ? 0.15f : 0.0f;
+    }; // glTF -Z = left
+    const auto planted =
+        ose::maps::sample_bone_world_matrices_layered(model, idle, 0.0f, none, step);
     const auto foot_r = static_cast<std::size_t>(ose::maps::find_joint(model, "foot_r"));
     EXPECT_NEAR(planted[foot][14] - held[foot][14], 0.15f, 0.02f);
     EXPECT_NEAR(planted[foot_r][14], held[foot_r][14], 1e-3f);
@@ -763,8 +778,8 @@ TEST(DefaultContent, MannequinGaitsAndWeaponSocket) {
 #ifdef OS_SOURCE_DIR
     ose::maps::SkinnedModel model;
     std::string error;
-    ASSERT_TRUE(ose::maps::load_skinned_gltf(std::string{OS_SOURCE_DIR} + "/assets/models/characters/default.glb",
-                                             model, error))
+    ASSERT_TRUE(ose::maps::load_skinned_gltf(
+        std::string{OS_SOURCE_DIR} + "/assets/models/characters/default.glb", model, error))
         << error;
     const auto clip = [&](std::string_view name) {
         for (std::size_t i = 0; i < model.clips.size(); ++i) {
@@ -787,7 +802,8 @@ TEST(DefaultContent, MannequinGaitsAndWeaponSocket) {
     EXPECT_GE(clip("reload_shotgun"), 0);
     EXPECT_GE(clip("reload_pistol"), 0);
     const ose::maps::ClipLayer none;
-    const auto idle = ose::maps::sample_bone_world_matrices_layered(model, clip("idle"), 0.0f, none);
+    const auto idle =
+        ose::maps::sample_bone_world_matrices_layered(model, clip("idle"), 0.0f, none);
     const auto socket = static_cast<std::size_t>(ose::maps::find_joint(model, "weapon_socket"));
     // Engine-space socket frame in the aim pose (column-major): X -> +Y, Y -> -Z, Z -> -X. The
     // client's fixed weapon-in-socket rotation (game/client/main.cpp) is derived from this.
@@ -801,7 +817,8 @@ TEST(DefaultContent, MannequinGaitsAndWeaponSocket) {
     const auto travel = [&](int c, std::size_t axis) {
         const float duration = model.clips[static_cast<std::size_t>(c)].duration;
         const auto a = ose::maps::sample_bone_world_matrices_layered(model, c, 0.0f, none);
-        const auto b = ose::maps::sample_bone_world_matrices_layered(model, c, duration * 0.25f, none);
+        const auto b =
+            ose::maps::sample_bone_world_matrices_layered(model, c, duration * 0.25f, none);
         return std::abs(a[foot][12 + axis] - b[foot][12 + axis]);
     };
     EXPECT_GT(travel(clip("walk"), 0), 0.15f);
@@ -817,8 +834,8 @@ TEST(DefaultContent, MannequinHasNoUnweightedVertices) {
 #ifdef OS_SOURCE_DIR
     ose::maps::SkinnedModel model;
     std::string error;
-    ASSERT_TRUE(ose::maps::load_skinned_gltf(std::string{OS_SOURCE_DIR} + "/assets/models/characters/default.glb",
-                                             model, error));
+    ASSERT_TRUE(ose::maps::load_skinned_gltf(
+        std::string{OS_SOURCE_DIR} + "/assets/models/characters/default.glb", model, error));
     const int neutral = ose::maps::find_joint(model, "neutral_bone");
     for (const auto& v : model.vertices) {
         for (std::size_t k = 0; k < 4; ++k) {
@@ -834,8 +851,8 @@ TEST(Ragdoll, FallsAndLiesOnTheFloor) {
 #ifdef OS_SOURCE_DIR
     ose::maps::SkinnedModel model;
     std::string error;
-    ASSERT_TRUE(ose::maps::load_skinned_gltf(std::string{OS_SOURCE_DIR} + "/assets/models/characters/default.glb",
-                                             model, error))
+    ASSERT_TRUE(ose::maps::load_skinned_gltf(
+        std::string{OS_SOURCE_DIR} + "/assets/models/characters/default.glb", model, error))
         << error;
     int idle = -1;
     for (std::size_t i = 0; i < model.clips.size(); ++i) {
@@ -851,8 +868,8 @@ TEST(Ragdoll, FallsAndLiesOnTheFloor) {
     const auto head = static_cast<std::size_t>(ose::maps::find_joint(model, "head"));
     const auto knee = static_cast<std::size_t>(ose::maps::find_joint(model, "calf_l"));
     const auto foot = static_cast<std::size_t>(ose::maps::find_joint(model, "foot_l"));
-    EXPECT_LT(ragdoll.point(head)[2], 0.45f);  // lying down (was 1.6 m)
-    EXPECT_LT(ragdoll.point(head)[0], 0.0f);   // fell backwards
+    EXPECT_LT(ragdoll.point(head)[2], 0.45f); // lying down (was 1.6 m)
+    EXPECT_LT(ragdoll.point(head)[0], 0.0f);  // fell backwards
     for (std::size_t j = 0; j < model.joints.size(); ++j) {
         EXPECT_GE(ragdoll.point(j)[2], 0.0f) << model.joints[j].name;
     }
@@ -874,8 +891,8 @@ TEST(DefaultContent, Ak47ViewmodelHasAllClipsAndSockets) {
 #ifdef OS_SOURCE_DIR
     ose::maps::SkinnedModel rig;
     std::string error;
-    ASSERT_TRUE(ose::maps::load_skinned_gltf(std::string{OS_SOURCE_DIR} + "/assets/models/viewmodels/ak47.glb", rig,
-                                             error))
+    ASSERT_TRUE(ose::maps::load_skinned_gltf(
+        std::string{OS_SOURCE_DIR} + "/assets/models/viewmodels/ak47.glb", rig, error))
         << error;
     EXPECT_LT(ose::maps::find_viewmodel_clips(rig)[ose::maps::ViewmodelAction::reload], 0)
         << "prefixed names need the weapon id";
@@ -883,8 +900,8 @@ TEST(DefaultContent, Ak47ViewmodelHasAllClipsAndSockets) {
     for (std::size_t i = 0; i < clips.index.size(); ++i) {
         EXPECT_GE(clips.index[i], 0) << ose::maps::kViewmodelClipNames[i];
     }
-    for (const char* bone : {"magazine", "bolt", "trigger", "socket_muzzle", "socket_eject", "socket_magazine",
-                             "socket_hand_r", "socket_hand_l", "index_02_l"}) {
+    for (const char* bone : {"magazine", "bolt", "trigger", "socket_muzzle", "socket_eject",
+                             "socket_magazine", "socket_hand_r", "socket_hand_l", "index_02_l"}) {
         EXPECT_GE(ose::maps::find_joint(rig, bone), 0) << bone;
     }
 #endif

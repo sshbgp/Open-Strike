@@ -8,7 +8,7 @@ namespace ose {
 namespace {
 constexpr float kGravity = 800.0f;
 constexpr float kRestHeight = 2.0f; // the model lies on its side, centre ~2 units up
-}
+} // namespace
 
 const DroppedWeapon& DroppedWeapons::drop(WeaponId weapon, int ammo_in_mag, int reserve_ammo,
                                           const std::array<float, 3>& from, float yaw_degrees,
@@ -27,7 +27,8 @@ const DroppedWeapon& DroppedWeapons::drop(WeaponId weapon, int ammo_in_mag, int 
     item.reserve_ammo = std::max(0, reserve_ammo);
     item.position = from;
     item.velocity = {carrier_velocity[0] + std::cos(yaw) * kThrowSpeed,
-                     carrier_velocity[1] + std::sin(yaw) * kThrowSpeed, carrier_velocity[2] + 120.0f};
+                     carrier_velocity[1] + std::sin(yaw) * kThrowSpeed,
+                     carrier_velocity[2] + 120.0f};
     item.yaw_degrees = yaw_degrees + 90.0f; // lands across the throw direction
     items_.push_back(item);
     return items_.back();
@@ -42,11 +43,14 @@ void DroppedWeapons::step(float dt, const Floor& floor) {
         }
         item.velocity[2] -= kGravity * dt;
         for (int i = 0; i < 3; ++i) {
-            item.position[static_cast<std::size_t>(i)] += item.velocity[static_cast<std::size_t>(i)] * dt;
+            item.position[static_cast<std::size_t>(i)] +=
+                item.velocity[static_cast<std::size_t>(i)] * dt;
         }
-        item.yaw_degrees += 220.0f * dt * std::min(1.0f, std::hypot(item.velocity[0], item.velocity[1]) / 200.0f);
-        const float ground = (floor ? floor(item.position[0], item.position[1], item.position[2] + 16.0f) : 0.0f) +
-                             kRestHeight;
+        item.yaw_degrees +=
+            220.0f * dt * std::min(1.0f, std::hypot(item.velocity[0], item.velocity[1]) / 200.0f);
+        const float ground =
+            (floor ? floor(item.position[0], item.position[1], item.position[2] + 16.0f) : 0.0f) +
+            kRestHeight;
         if (item.position[2] <= ground) {
             item.position[2] = ground;
             item.velocity[2] = 0.0f;
@@ -60,8 +64,9 @@ void DroppedWeapons::step(float dt, const Floor& floor) {
     std::erase_if(items_, [](const DroppedWeapon& item) { return item.age > kLifetimeSeconds; });
 }
 
-std::optional<DroppedWeapon> DroppedWeapons::take_near(const std::array<float, 3>& feet,
-                                                       const std::function<bool(WeaponId)>& wanted) {
+std::optional<DroppedWeapon>
+DroppedWeapons::take_near(const std::array<float, 3>& feet,
+                          const std::function<bool(WeaponId)>& wanted) {
     auto best = items_.end();
     float best_distance = kPickupRadius;
     for (auto it = items_.begin(); it != items_.end(); ++it) {

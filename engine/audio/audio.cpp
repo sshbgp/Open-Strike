@@ -139,7 +139,8 @@ void AudioEngine::play(const std::string& name, float gain, float pan, float low
     const float angle = (std::clamp(pan, -1.0f, 1.0f) + 1.0f) * 0.785398f; // 0..pi/2
     voice->gain_left = g * std::cos(angle);
     voice->gain_right = g * std::sin(angle);
-    voice->filter_a = lowpass_hz > 0.0f ? 1.0f - std::exp(-6.2831853f * lowpass_hz / 48000.0f) : 1.0f;
+    voice->filter_a =
+        lowpass_hz > 0.0f ? 1.0f - std::exp(-6.2831853f * lowpass_hz / 48000.0f) : 1.0f;
     voice->filter_y = 0.0f;
     voice->active = true;
 }

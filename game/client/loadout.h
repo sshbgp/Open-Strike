@@ -50,7 +50,8 @@ class LocalLoadout {
         }
         dropped = states_[index(active_)];
         slots_[index(active_)] = kNoWeapon;
-        for (const WeaponSlot next : {WeaponSlot::primary, WeaponSlot::secondary, WeaponSlot::melee}) {
+        for (const WeaponSlot next :
+             {WeaponSlot::primary, WeaponSlot::secondary, WeaponSlot::melee}) {
             if (select(next)) {
                 break;
             }

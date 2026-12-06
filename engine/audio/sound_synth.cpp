@@ -104,9 +104,11 @@ std::vector<float> gunshot(std::uint32_t seed, float length, float body_hz, floa
         // Sub thump (felt more than heard) and the action's metallic clack ~28 ms later.
         const float sub = std::sin(kTau * body_hz * 0.5f * t) * std::exp(-t * 18.0f) * 0.5f;
         const float ct = t - 0.028f;
-        const float clack = ct > 0.0f ? (std::sin(kTau * 2900.0f * ct) * 0.5f + std::sin(kTau * 4700.0f * ct) * 0.3f) *
-                                            std::exp(-ct * 160.0f) * 0.35f
-                                      : 0.0f;
+        const float clack =
+            ct > 0.0f
+                ? (std::sin(kTau * 2900.0f * ct) * 0.5f + std::sin(kTau * 4700.0f * ct) * 0.3f) *
+                      std::exp(-ct * 160.0f) * 0.35f
+                : 0.0f;
         s[i] += crack[i] * 1.4f + tail[i] * 0.6f + sub + clack;
     }
     reverb(s, 0.35f, 1.0f);
@@ -135,8 +137,11 @@ std::vector<float> footstep(std::uint32_t seed) {
         // Grit (sparse crackle under the sole) and a faint kit rattle a beat after the step.
         const float grit = rng.next() > 0.93f ? rng.next() * heel * 0.9f : 0.0f;
         const float rt = t - 0.05f;
-        const float rattle = rt > 0.0f ? std::sin(kTau * 3300.0f * rt) * rng.next() * std::exp(-rt * 60.0f) * 0.12f : 0.0f;
-        s[i] = rng.next() * (heel + toe) * 0.7f + std::sin(kTau * pitch * t) * heel * 0.8f + grit + rattle;
+        const float rattle =
+            rt > 0.0f ? std::sin(kTau * 3300.0f * rt) * rng.next() * std::exp(-rt * 60.0f) * 0.12f
+                      : 0.0f;
+        s[i] = rng.next() * (heel + toe) * 0.7f + std::sin(kTau * pitch * t) * heel * 0.8f + grit +
+               rattle;
     }
     low_pass(s, 2200.0f);
     high_pass(s, 50.0f);
@@ -161,8 +166,8 @@ std::vector<float> tone(float length, float freq, float decay, float peak, float
     for (std::size_t i = 0; i < s.size(); ++i) {
         const float t = static_cast<float>(i) / kSampleRate;
         const float attack = std::min(1.0f, t * 400.0f);
-        s[i] = (std::sin(kTau * freq * t) + harmonic * std::sin(kTau * freq * 2.0f * t)) *
-               attack * std::exp(-t * decay);
+        s[i] = (std::sin(kTau * freq * t) + harmonic * std::sin(kTau * freq * 2.0f * t)) * attack *
+               std::exp(-t * decay);
     }
     normalize(s, peak);
     return s;
@@ -183,7 +188,8 @@ std::vector<SynthClip> synthesize_default_sounds() {
     clips.push_back({"shot_sniper", gunshot(37u, 1.10f, 60.0f, 9000.0f, 1200.0f, 4.5f)});
     clips.push_back({"shot_shotgun", gunshot(41u, 0.80f, 55.0f, 6000.0f, 1500.0f, 7.0f)});
     for (int i = 0; i < 4; ++i) {
-        clips.push_back({"footstep_" + std::to_string(i + 1), footstep(100u + static_cast<std::uint32_t>(i) * 17u)});
+        clips.push_back({"footstep_" + std::to_string(i + 1),
+                         footstep(100u + static_cast<std::uint32_t>(i) * 17u)});
     }
     std::vector<float> land = footstep(311u);
     for (float& x : land) {

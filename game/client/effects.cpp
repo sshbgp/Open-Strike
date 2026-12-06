@@ -34,8 +34,9 @@ void append_effect_puff(RenderMesh& mesh, const Vec3& center, const Vec3& right,
     for (int i = 0; i < kSides; ++i) {
         const float a = static_cast<float>(i) * (6.2831853f / kSides);
         const Vec3 dir = right * std::cos(a) + up * std::sin(a);
-        mesh.vertices.push_back({center + dir * radius, normalized(dir + facing * 0.9f), color * 0.9f,
-                                 0.5f + 0.5f * std::cos(a), 0.5f + 0.5f * std::sin(a), 0.0f});
+        mesh.vertices.push_back({center + dir * radius, normalized(dir + facing * 0.9f),
+                                 color * 0.9f, 0.5f + 0.5f * std::cos(a), 0.5f + 0.5f * std::sin(a),
+                                 0.0f});
     }
     for (int i = 0; i < kSides; ++i) {
         mesh.indices.insert(mesh.indices.end(),

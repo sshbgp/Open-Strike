@@ -19,11 +19,21 @@ std::string json_quote(const std::string& text) {
     std::string out = "\"";
     for (const unsigned char c : text) {
         switch (c) {
-        case '"': out += "\\\""; break;
-        case '\\': out += "\\\\"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        case '\t': out += "\\t"; break;
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
         default:
             if (c < 0x20) {
                 char buf[8];
@@ -59,7 +69,8 @@ bool ControlServer::listen(std::uint16_t port, std::string& error) {
         return false;
     }
     BOOL exclusive = TRUE;
-    setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof exclusive);
+    setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive),
+               sizeof exclusive);
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
@@ -67,7 +78,8 @@ bool ControlServer::listen(std::uint16_t port, std::string& error) {
     u_long nonblocking = 1;
     if (bind(s, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 || ::listen(s, 4) != 0 ||
         ioctlsocket(s, FIONBIO, &nonblocking) != 0) {
-        error = "control port " + std::to_string(port) + " unavailable (WSA " + std::to_string(WSAGetLastError()) + ")";
+        error = "control port " + std::to_string(port) + " unavailable (WSA " +
+                std::to_string(WSAGetLastError()) + ")";
         closesocket(s);
         return false;
     }
@@ -79,7 +91,8 @@ void ControlServer::poll(const Handler& handler) {
     if (!listening()) {
         return;
     }
-    for (SOCKET c; (c = accept(static_cast<SOCKET>(listener_), nullptr, nullptr)) != INVALID_SOCKET;) {
+    for (SOCKET c;
+         (c = accept(static_cast<SOCKET>(listener_), nullptr, nullptr)) != INVALID_SOCKET;) {
         u_long nonblocking = 1;
         ioctlsocket(c, FIONBIO, &nonblocking);
         clients_.push_back({static_cast<std::uintptr_t>(c), {}});
@@ -107,7 +120,8 @@ void ControlServer::poll(const Handler& handler) {
             std::string reply = handler(line) + "\n";
             u_long blocking = 0; // replies are small; send them whole
             ioctlsocket(s, FIONBIO, &blocking);
-            closed = send(s, reply.data(), static_cast<int>(reply.size()), 0) != static_cast<int>(reply.size());
+            closed = send(s, reply.data(), static_cast<int>(reply.size()), 0) !=
+                     static_cast<int>(reply.size());
             u_long nonblocking = 1;
             ioctlsocket(s, FIONBIO, &nonblocking);
         }
@@ -119,7 +133,8 @@ void ControlServer::poll(const Handler& handler) {
         }
     }
 }
-bool control_request(std::uint16_t port, const std::string& line, std::string& reply, std::string& error) {
+bool control_request(std::uint16_t port, const std::string& line, std::string& reply,
+                     std::string& error) {
     WSADATA data{};
     if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
         error = "WSAStartup failed";
@@ -131,7 +146,8 @@ bool control_request(std::uint16_t port, const std::string& line, std::string& r
         return false;
     }
     DWORD timeout_ms = 500;
-    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout_ms), sizeof timeout_ms);
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout_ms),
+               sizeof timeout_ms);
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);

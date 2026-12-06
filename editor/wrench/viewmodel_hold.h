@@ -18,15 +18,18 @@ struct ViewmodelHold {
     HoldSide left;
 };
 
-[[nodiscard]] std::string hold_path(const std::string& weapon_id, const std::string& sources = "assets_src");
+[[nodiscard]] std::string hold_path(const std::string& weapon_id,
+                                    const std::string& sources = "assets_src");
 // Missing file = all zero (preset hold), not an error.
 [[nodiscard]] bool load_hold(const std::string& path, ViewmodelHold& hold, std::string& error);
 // Updates grip/shoulder and keeps any other keys already in the file (fingers, palm, ...).
-[[nodiscard]] bool save_hold(const std::string& path, const ViewmodelHold& hold, std::string& error);
+[[nodiscard]] bool save_hold(const std::string& path, const ViewmodelHold& hold,
+                             std::string& error);
 
 // Rebuilds one weapon's viewmodel with Blender in the background (no window). `process` is an
 // opaque handle for rebuild_running(). Uses the installed Blender (it has the MPFB add-on).
-[[nodiscard]] bool start_viewmodel_rebuild(const std::string& weapon_id, std::uintptr_t& process, std::string& error);
+[[nodiscard]] bool start_viewmodel_rebuild(const std::string& weapon_id, std::uintptr_t& process,
+                                           std::string& error);
 // True while running; on exit sets `exit_code` and releases the handle.
 [[nodiscard]] bool rebuild_running(std::uintptr_t& process, int& exit_code);
 

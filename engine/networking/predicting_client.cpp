@@ -1,6 +1,6 @@
+#include "engine/networking/predicting_client.h"
 #include <algorithm>
 #include <cmath>
-#include "engine/networking/predicting_client.h"
 
 #include <utility>
 
@@ -26,7 +26,8 @@ InputCommand PredictingClient::make_command(const MovementInput& input, float ya
     command.client_tick = client_tick_++;
     command.movement = input;
     command.yaw_degrees = yaw_degrees;
-    command.pitch_degrees = static_cast<int8_t>(std::lround(std::clamp(pitch_degrees, -89.0f, 89.0f)));
+    command.pitch_degrees =
+        static_cast<int8_t>(std::lround(std::clamp(pitch_degrees, -89.0f, 89.0f)));
     return command;
 }
 

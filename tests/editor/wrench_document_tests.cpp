@@ -1,7 +1,7 @@
-#include "editor/wrench/model_preview.h"
 #include "editor/wrench/assets.h"
 #include "editor/wrench/compiler.h"
 #include "editor/wrench/document.h"
+#include "editor/wrench/model_preview.h"
 #include "engine/collision/collision.h"
 
 #include <gtest/gtest.h>
@@ -39,7 +39,8 @@ TEST(WrenchDocument, MapRoundTrip) {
     brush.d = 512.0f;
     brush.h = 128.0f;
     brush.material = "concrete";
-    ASSERT_TRUE(set_world_planes(brush, box_planes({{-512.0f, -256.0f, 0.0f}, {512.0f, 256.0f, 128.0f}})));
+    ASSERT_TRUE(
+        set_world_planes(brush, box_planes({{-512.0f, -256.0f, 0.0f}, {512.0f, 256.0f, 128.0f}})));
     map.objects.push_back(brush);
 
     MapObject spawn;
@@ -298,13 +299,17 @@ TEST(ModelPreview, LoadsStaticAndSkinnedModels) {
     const std::string root = OS_SOURCE_DIR;
     ose::editor::ModelPreview gun;
     std::string error;
-    ASSERT_TRUE(ose::editor::load_model_preview(root + "/assets/models/weapons/pistol.glb", gun, error)) << error;
+    ASSERT_TRUE(
+        ose::editor::load_model_preview(root + "/assets/models/weapons/pistol.glb", gun, error))
+        << error;
     EXPECT_FALSE(gun.skinned);
     EXPECT_EQ(gun.model.joints.size(), 1u);
     EXPECT_GT(gun.triangles, 0u);
 
     ose::editor::ModelPreview rig;
-    ASSERT_TRUE(ose::editor::load_model_preview(root + "/assets/models/viewmodels/rifle.glb", rig, error)) << error;
+    ASSERT_TRUE(
+        ose::editor::load_model_preview(root + "/assets/models/viewmodels/rifle.glb", rig, error))
+        << error;
     EXPECT_TRUE(rig.skinned);
     EXPECT_GE(rig.model.clips.size(), 6u);
     EXPECT_FALSE(rig.materials.empty());
@@ -327,9 +332,12 @@ TEST(WrenchInterop, FindsBlenderSourceOfAnExportedAsset) {
     std::filesystem::create_directories(root / "weapons" / "rifles" / "ak47" / "source");
     std::ofstream(root / "weapons" / "rifles" / "ak47" / "source" / "ak47.blend") << "x";
     const std::string sources = root.generic_string();
-    EXPECT_TRUE(ose::editor::blender_source_for("assets/models/viewmodels/ak47.glb", sources).ends_with("ak47.blend"));
-    EXPECT_TRUE(ose::editor::blender_source_for("assets/models/weapons/ak47_dropped.glb", sources).ends_with("ak47.blend"));
-    EXPECT_TRUE(ose::editor::blender_source_for("assets/models/weapons/pistol.glb", sources).empty());
+    EXPECT_TRUE(ose::editor::blender_source_for("assets/models/viewmodels/ak47.glb", sources)
+                    .ends_with("ak47.blend"));
+    EXPECT_TRUE(ose::editor::blender_source_for("assets/models/weapons/ak47_dropped.glb", sources)
+                    .ends_with("ak47.blend"));
+    EXPECT_TRUE(
+        ose::editor::blender_source_for("assets/models/weapons/pistol.glb", sources).empty());
     std::filesystem::remove_all(root);
 }
 

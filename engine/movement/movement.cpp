@@ -210,7 +210,8 @@ MovementStep Movement::step(const MovementState& state, const MovementInput& inp
         wish = {};
     }
 
-    float wish_speed = input.max_speed > 0.0f ? std::min(input.max_speed, rules_.max_speed) : rules_.max_speed;
+    float wish_speed =
+        input.max_speed > 0.0f ? std::min(input.max_speed, rules_.max_speed) : rules_.max_speed;
     if (input.walk) {
         wish_speed *= rules_.walk_speed_factor;
     }

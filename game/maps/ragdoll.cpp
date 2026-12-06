@@ -65,8 +65,9 @@ std::array<float, 9> rotation_between(V3 a, V3 b) {
     const float y = axis[1];
     const float z = axis[2];
     // Column-major Rodrigues.
-    return {t * x * x + cs,     t * x * y + sn * z, t * x * z - sn * y, t * x * y - sn * z, t * y * y + cs,
-            t * y * z + sn * x, t * x * z + sn * y, t * y * z - sn * x, t * z * z + cs};
+    return {t * x * x + cs,     t * x * y + sn * z, t * x * z - sn * y,
+            t * x * y - sn * z, t * y * y + cs,     t * y * z + sn * x,
+            t * x * z + sn * y, t * y * z - sn * x, t * z * z + cs};
 }
 
 std::array<float, 9> multiply3(const std::array<float, 9>& a, const std::array<float, 9>& b) {
@@ -107,7 +108,8 @@ void Ragdoll::start(const SkinnedModel& model, const std::vector<M4>& world, con
             v = {v[0] + push[0], v[1] + push[1], v[2] + push[2]};
         }
         // Verlet: previous = current - velocity * step.
-        previous_[j] = {points_[j][0] - v[0] * kStep, points_[j][1] - v[1] * kStep, points_[j][2] - v[2] * kStep};
+        previous_[j] = {points_[j][0] - v[0] * kStep, points_[j][1] - v[1] * kStep,
+                        points_[j][2] - v[2] * kStep};
         const int parent = model.joints[j].parent;
         parent_[j] = parent >= 0 && static_cast<std::size_t>(parent) < count ? parent : -1;
     }
@@ -125,7 +127,7 @@ void Ragdoll::start(const SkinnedModel& model, const std::vector<M4>& world, con
         int& aim = aim_child_[static_cast<std::size_t>(p)];
         const std::string_view name = model.joints[j].name;
         const std::string_view parent_name = model.joints[static_cast<std::size_t>(p)].name;
-        const bool prefer = parent_name == "pelvis" ? name.starts_with("spine")
+        const bool prefer = parent_name == "pelvis"               ? name.starts_with("spine")
                             : parent_name.starts_with("spine_03") ? name.starts_with("neck")
                                                                   : false;
         if (l > 1e-4f && (aim < 0 || prefer ||
@@ -139,18 +141,21 @@ void Ragdoll::start(const SkinnedModel& model, const std::vector<M4>& world, con
     const auto brace = [&](std::string_view a, std::string_view b) {
         const int ia = find_joint(model, a);
         const int ib = find_joint(model, b);
-        if (ia < 0 || ib < 0 || static_cast<std::size_t>(ia) >= count || static_cast<std::size_t>(ib) >= count) {
+        if (ia < 0 || ib < 0 || static_cast<std::size_t>(ia) >= count ||
+            static_cast<std::size_t>(ib) >= count) {
             return;
         }
         links_.push_back({static_cast<std::size_t>(ia), static_cast<std::size_t>(ib),
-                          length(sub(points_[static_cast<std::size_t>(ia)], points_[static_cast<std::size_t>(ib)]))});
+                          length(sub(points_[static_cast<std::size_t>(ia)],
+                                     points_[static_cast<std::size_t>(ib)]))});
     };
-    for (const auto& [a, b] : {std::pair{"pelvis", "spine_03"}, std::pair{"pelvis", "neck_01"},
-                               std::pair{"spine_01", "spine_03"}, std::pair{"thigh_l", "thigh_r"},
-                               std::pair{"thigh_l", "spine_02"}, std::pair{"thigh_r", "spine_02"},
-                               std::pair{"clavicle_l", "clavicle_r"}, std::pair{"upperarm_l", "upperarm_r"},
-                               std::pair{"upperarm_l", "spine_01"}, std::pair{"upperarm_r", "spine_01"},
-                               std::pair{"neck_01", "spine_02"}, std::pair{"head", "spine_03"}}) {
+    for (const auto& [a, b] :
+         {std::pair{"pelvis", "spine_03"}, std::pair{"pelvis", "neck_01"},
+          std::pair{"spine_01", "spine_03"}, std::pair{"thigh_l", "thigh_r"},
+          std::pair{"thigh_l", "spine_02"}, std::pair{"thigh_r", "spine_02"},
+          std::pair{"clavicle_l", "clavicle_r"}, std::pair{"upperarm_l", "upperarm_r"},
+          std::pair{"upperarm_l", "spine_01"}, std::pair{"upperarm_r", "spine_01"},
+          std::pair{"neck_01", "spine_02"}, std::pair{"head", "spine_03"}}) {
         brace(a, b);
     }
 }
@@ -166,7 +171,9 @@ void Ragdoll::step(float dt, const Floor& floor) {
             V3& p = points_[i];
             const V3 old = p;
             for (int k = 0; k < 3; ++k) {
-                p[static_cast<std::size_t>(k)] += (p[static_cast<std::size_t>(k)] - previous_[i][static_cast<std::size_t>(k)]) * kDamping;
+                p[static_cast<std::size_t>(k)] +=
+                    (p[static_cast<std::size_t>(k)] - previous_[i][static_cast<std::size_t>(k)]) *
+                    kDamping;
             }
             p[2] -= kGravity * kStep * kStep;
             previous_[i] = old;
@@ -210,8 +217,9 @@ std::vector<M4> Ragdoll::world_matrices() const {
         const int child = aim_child_[j];
         if (child >= 0) {
             const auto c = static_cast<std::size_t>(child);
-            rotation[j] = rotation_between(sub(position(start_world_[c]), position(start_world_[j])),
-                                           sub(points_[c], points_[j]));
+            rotation[j] =
+                rotation_between(sub(position(start_world_[c]), position(start_world_[j])),
+                                 sub(points_[c], points_[j]));
         }
     }
     for (std::size_t j = 0; j < points_.size(); ++j) {

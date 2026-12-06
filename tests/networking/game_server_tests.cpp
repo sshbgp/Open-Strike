@@ -73,7 +73,8 @@ void deliver(GameServer& game, const Endpoint& from, std::vector<uint8_t> data, 
 }
 
 // Full handshake: hello -> challenge -> hello with the cookie. Returns the final reply.
-[[nodiscard]] std::vector<ServerMessage> connect(GameServer& game, const Endpoint& from, double now) {
+[[nodiscard]] std::vector<ServerMessage> connect(GameServer& game, const Endpoint& from,
+                                                 double now) {
     auto reply = game.handle_packet(from, serialize_client_hello({}), now);
     ServerChallenge challenge;
     if (reply.size() == 1 && deserialize_server_challenge(reply.front().data, challenge)) {
@@ -564,7 +565,8 @@ TEST(GameServer, PistolRoundStartsWithPistol) {
     const ClientSession& session = game.sessions().front();
     EXPECT_EQ(session.active_slot, WeaponSlot::secondary);
     EXPECT_EQ(session.weapon_in(WeaponSlot::primary), kNoWeapon);
-    EXPECT_EQ(session.weapon_in(WeaponSlot::melee), default_melee(static_cast<uint8_t>(session.team)));
+    EXPECT_EQ(session.weapon_in(WeaponSlot::melee),
+              default_melee(static_cast<uint8_t>(session.team)));
     const WorldSnapshot snapshot = game.build_snapshot();
     ASSERT_EQ(snapshot.players.size(), 1u);
     const WeaponDef& pistol = weapon_def(default_pistol(snapshot.players[0].team));
@@ -829,6 +831,7 @@ TEST(GameServer, DropRequestThrowsHeldGunButNotKnife) {
     EXPECT_EQ(game.dropped_weapons().items()[0].weapon, pistol);
     EXPECT_EQ(game.build_snapshot().dropped.size(), 1u);
     deliver(game, player, serialize_drop_request({2}), 0.0);
-    EXPECT_EQ(s.weapon_in(WeaponSlot::melee), default_melee(static_cast<uint8_t>(s.team))) << "knife stays";
+    EXPECT_EQ(s.weapon_in(WeaponSlot::melee), default_melee(static_cast<uint8_t>(s.team)))
+        << "knife stays";
     EXPECT_EQ(game.dropped_weapons().items().size(), 1u);
 }

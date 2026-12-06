@@ -22,24 +22,24 @@ namespace ose::bots {
 enum class Difficulty : uint8_t { easy = 0, normal, hard, expert };
 
 struct Profile {
-    float reaction_seconds;   // time from first sight to first aim correction
-    float aim_speed_degrees;  // max view turn rate while tracking (deg/s)
-    float aim_error_degrees;  // initial aim offset, decays while tracking
-    float fire_cone_degrees;  // starts shooting once the aim is inside this cone
+    float reaction_seconds;  // time from first sight to first aim correction
+    float aim_speed_degrees; // max view turn rate while tracking (deg/s)
+    float aim_error_degrees; // initial aim offset, decays while tracking
+    float fire_cone_degrees; // starts shooting once the aim is inside this cone
     int burst_min;
     int burst_max;
     float burst_pause_seconds;
-    float view_cone_degrees;  // half-angle of the vision cone
-    bool counter_strafe;      // stops before shooting (accurate first shots)
-    bool head_aim;            // aims at the head instead of the chest
+    float view_cone_degrees; // half-angle of the vision cone
+    bool counter_strafe;     // stops before shooting (accurate first shots)
+    bool head_aim;           // aims at the head instead of the chest
 };
 
 [[nodiscard]] Profile profile_for(Difficulty difficulty);
 [[nodiscard]] const char* difficulty_name(Difficulty difficulty);
 
 enum class Mode : uint8_t {
-    target,  // stand still / strafe in place (aim maps); never shoots
-    combat,  // roam the map, fight enemies, respawn (deathmatch / scrim)
+    target, // stand still / strafe in place (aim maps); never shoots
+    combat, // roam the map, fight enemies, respawn (deathmatch / scrim)
 };
 
 enum class Task : uint8_t { idle, roam, engage, hunt, dead };
@@ -102,9 +102,9 @@ struct Bot {
     float phase = 0.0f;
     bool strafe_target = false;
     bool helmet = false;
-    double spawned_at = 0.0;   // for time-to-kill stats
-    Vec3 spawn_offset{};       // random spread applied at respawn
-    Vec3 drift{};              // current offset from spawn (strafe / run motion)
+    double spawned_at = 0.0; // for time-to-kill stats
+    Vec3 spawn_offset{};     // random spread applied at respawn
+    Vec3 drift{};            // current offset from spawn (strafe / run motion)
     float move_sign = 1.0f;
     double next_turn = 0.0;
     Vec3 run_goal{};
@@ -162,15 +162,15 @@ class NavGraph {
 // aim_botz-style practice target behaviour (applied on respawn / every tick).
 struct TargetSettings {
     enum class Motion { map, still, strafe, run };
-    Motion motion = Motion::map;  // map = as authored (static or sine strafe)
-    float speed = 1.0f;           // movement speed scale
-    int crouch = 0;               // 0 never, 1 always, 2 random per spawn
+    Motion motion = Motion::map; // map = as authored (static or sine strafe)
+    float speed = 1.0f;          // movement speed scale
+    int crouch = 0;              // 0 never, 1 always, 2 random per spawn
     bool face_player = true;
-    float respawn_delay = 1.0f;   // seconds after a kill
-    float health = 100.0f;        // 1 = one-tap
+    float respawn_delay = 1.0f; // seconds after a kill
+    float health = 100.0f;      // 1 = one-tap
     float armor = 0.0f;
     bool helmet = false;
-    float spread = 0.0f;          // random spawn offset radius (units)
+    float spread = 0.0f; // random spawn offset radius (units)
 };
 
 struct TickContext {

@@ -6,29 +6,29 @@
 
 #include "editor/wrench/assets.h"
 #include "editor/wrench/brush_geometry.h"
-#include "engine/renderer/icons.h"
-#include "editor/wrench/theme.h"
-#include "editor/wrench/toolbar.h"
-#include "editor/wrench/map_tools.h"
-#include "editor/wrench/playtest.h"
-#include "editor/wrench/scene.h"
-#include "editor/wrench/ui_widgets.h"
-#include <imgui_internal.h>
-#include "engine/renderer/material_layers.h"
 #include "editor/wrench/compiler.h"
 #include "editor/wrench/document.h"
 #include "editor/wrench/hub.h"
 #include "editor/wrench/interop.h"
+#include "editor/wrench/map_tools.h"
+#include "editor/wrench/playtest.h"
 #include "editor/wrench/recent.h"
+#include "editor/wrench/scene.h"
+#include "editor/wrench/theme.h"
+#include "editor/wrench/toolbar.h"
+#include "editor/wrench/ui_widgets.h"
 #include "engine/core/log.h"
 #include "engine/input/input.h"
 #include "engine/movement/movement.h"
 #include "engine/platform/platform.h"
+#include "engine/renderer/icons.h"
+#include "engine/renderer/material_layers.h"
 #include "engine/renderer/renderer.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "game/maps/bsp.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/wmap_loader.h"
+#include <imgui_internal.h>
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -39,9 +39,6 @@
 #include <windows.h>
 #endif
 #include <SDL3/SDL.h>
-#include <imgui.h>
-#include <imgui_impl_sdl3.h>
-#include <imgui_internal.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -53,6 +50,9 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <imgui.h>
+#include <imgui_impl_sdl3.h>
+#include <imgui_internal.h>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -263,8 +263,7 @@ void draw_inspector(InspectorContext& ctx) {
         }
         after_item("Edit name");
         const editor::MapLayer* current_layer = find_layer(object.layer);
-        const char* layer_name =
-            current_layer != nullptr ? current_layer->name.c_str() : "Default";
+        const char* layer_name = current_layer != nullptr ? current_layer->name.c_str() : "Default";
         if (ImGui::BeginCombo("Layer", layer_name)) {
             for (const editor::MapLayer& layer : map.layers) {
                 const bool selected_layer = layer.id == object.layer;
@@ -327,8 +326,7 @@ void draw_inspector(InspectorContext& ctx) {
             }
             after_item("Resize object");
             if (object.kind == editor::ObjectKind::brush &&
-                ImGui::DragFloat("Slope height", &object.slope_height, 1.0f, -1024.0f,
-                                 1024.0f)) {
+                ImGui::DragFloat("Slope height", &object.slope_height, 1.0f, -1024.0f, 1024.0f)) {
                 dirty = true;
                 map_preview_dirty = true;
             }
@@ -373,8 +371,8 @@ void draw_inspector(InspectorContext& ctx) {
                                 planes.push_back({{0, 0, 1}, object.z + object.h + slope});
                             }
                         }
-                        (void)editor::set_world_planes(object, editor::hull_planes(
-                                                                   editor::convex_vertices(planes)));
+                        (void)editor::set_world_planes(
+                            object, editor::hull_planes(editor::convex_vertices(planes)));
                         dirty = true;
                         map_preview_dirty = true;
                     }
@@ -382,12 +380,14 @@ void draw_inspector(InspectorContext& ctx) {
                     object.faces.resize(object.planes.size());
                     const std::vector<Plane> planes = editor::world_planes(object);
                     static int face_index = 0;
-                    face_index = std::clamp(face_index, 0, static_cast<int>(object.faces.size()) - 1);
+                    face_index =
+                        std::clamp(face_index, 0, static_cast<int>(object.faces.size()) - 1);
                     const auto face_label = [&](int i) {
                         const auto& face = object.faces[static_cast<std::size_t>(i)];
-                        return std::format("Face {} ({}) - {}", i + 1,
-                                           face_direction(planes[static_cast<std::size_t>(i)].normal),
-                                           face.material.empty() ? "brush material" : face.material);
+                        return std::format(
+                            "Face {} ({}) - {}", i + 1,
+                            face_direction(planes[static_cast<std::size_t>(i)].normal),
+                            face.material.empty() ? "brush material" : face.material);
                     };
                     if (ImGui::BeginCombo("Face", face_label(face_index).c_str())) {
                         for (int i = 0; i < static_cast<int>(object.faces.size()); ++i) {
@@ -398,7 +398,8 @@ void draw_inspector(InspectorContext& ctx) {
                         ImGui::EndCombo();
                     }
                     maps::FaceTexture& face = object.faces[static_cast<std::size_t>(face_index)];
-                    const char* shown = face.material.empty() ? "(brush material)" : face.material.c_str();
+                    const char* shown =
+                        face.material.empty() ? "(brush material)" : face.material.c_str();
                     if (ImGui::BeginCombo("Face Material", shown)) {
                         if (ImGui::Selectable("(brush material)", face.material.empty())) {
                             push_undo("Face material");
@@ -428,7 +429,8 @@ void draw_inspector(InspectorContext& ctx) {
                         map_preview_dirty = dirty = true;
                     }
                     after_item("Scale texture");
-                    if (ImGui::DragFloat("Rotation", &face.rotation, 1.0f, -360.0f, 360.0f, "%.0f deg")) {
+                    if (ImGui::DragFloat("Rotation", &face.rotation, 1.0f, -360.0f, 360.0f,
+                                         "%.0f deg")) {
                         map_preview_dirty = dirty = true;
                     }
                     after_item("Rotate texture");
@@ -447,10 +449,9 @@ void draw_inspector(InspectorContext& ctx) {
                 }
             }
         }
-        if (is_point(object.kind) &&
-            (object.kind == editor::ObjectKind::terrorist_spawn ||
-             object.kind == editor::ObjectKind::counter_terrorist_spawn ||
-             object.kind == editor::ObjectKind::prop_static)) {
+        if (is_point(object.kind) && (object.kind == editor::ObjectKind::terrorist_spawn ||
+                                      object.kind == editor::ObjectKind::counter_terrorist_spawn ||
+                                      object.kind == editor::ObjectKind::prop_static)) {
             if (ImGui::DragFloat("Angle", &object.angle, 1.0f, -180.0f, 180.0f)) {
                 dirty = true;
                 map_preview_dirty = true;
@@ -591,9 +592,9 @@ void draw_inspector(InspectorContext& ctx) {
         ImGui::EndChild();
     }
     if (section_header(ICON_EYE "  Visgroups")) {
-        static constexpr std::array<const char*, 8> names{
-            "Brushes",    "T Spawns",  "CT Spawns", "Bombsite A",
-            "Bombsite B", "Buy Zones", "Lights",    "Props"};
+        static constexpr std::array<const char*, 8> names{"Brushes",    "T Spawns",   "CT Spawns",
+                                                          "Bombsite A", "Bombsite B", "Buy Zones",
+                                                          "Lights",     "Props"};
         for (std::size_t i = 0; i < names.size(); ++i) {
             if (ImGui::Checkbox(names[i], &kind_visible[i])) {
                 map_preview_dirty = true;

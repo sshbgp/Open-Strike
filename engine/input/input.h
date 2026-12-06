@@ -61,11 +61,11 @@ struct InputFrame {
     ButtonState jump;
     ButtonState crouch;
     ButtonState walk;
-    ButtonState fire;       // primary mouse button
-    ButtonState reload;     // R
-    ButtonState use;        // E (plant/defuse)
-    ButtonState buy;        // B (toggle buy menu)
-    ButtonState training;   // T (practice training panel)
+    ButtonState fire;           // primary mouse button
+    ButtonState reload;         // R
+    ButtonState use;            // E (plant/defuse)
+    ButtonState buy;            // B (toggle buy menu)
+    ButtonState training;       // T (practice training panel)
     ButtonState slot_primary;   // 1
     ButtonState slot_secondary; // 2
     ButtonState slot_melee;     // 3
@@ -73,8 +73,8 @@ struct InputFrame {
     ButtonState inspect;        // F (look at weapon)
     ButtonState zoom;           // right mouse (scope)
     ButtonState drop;           // G (drop weapon)
-    ButtonState scoreboard; // Tab
-    ButtonState console;    // ~ / grave
+    ButtonState scoreboard;     // Tab
+    ButtonState console;        // ~ / grave
 
     bool quit = false;
 

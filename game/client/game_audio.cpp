@@ -11,9 +11,9 @@
 namespace ose::client {
 namespace {
 
-constexpr float kStepStride = 78.0f;       // units between footsteps while running
-constexpr float kSilentSpeed = 140.0f;     // walking (Shift) and crouching are silent
-constexpr float kFootstepRange = 1100.0f;  // how far enemy footsteps carry
+constexpr float kStepStride = 78.0f;      // units between footsteps while running
+constexpr float kSilentSpeed = 140.0f;    // walking (Shift) and crouching are silent
+constexpr float kFootstepRange = 1100.0f; // how far enemy footsteps carry
 constexpr float kGunshotRange = 4500.0f;
 
 } // namespace

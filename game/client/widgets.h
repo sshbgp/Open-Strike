@@ -8,8 +8,8 @@
 #include "game/maps/map_geometry.h"
 #include "game/maps/skinned_gltf.h"
 
-#include <imgui.h>
 #include <glm/glm.hpp>
+#include <imgui.h>
 
 #include <array>
 #include <string>

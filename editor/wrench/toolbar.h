@@ -2,15 +2,27 @@
 
 // Wrench top toolbar (icon buttons) and the default dock layout.
 
-#include "engine/renderer/icons.h"
 #include "editor/wrench/theme.h"
+#include "engine/renderer/icons.h"
 
 #include <imgui.h>
 #include <imgui_internal.h>
 
 namespace ose::editor {
 
-enum class ToolbarAction { none, save, open, undo, redo, view_2d, view_3d, view_first_person, snap, validate, playtest };
+enum class ToolbarAction {
+    none,
+    save,
+    open,
+    undo,
+    redo,
+    view_2d,
+    view_3d,
+    view_first_person,
+    snap,
+    validate,
+    playtest
+};
 
 struct Toolbar {
     ToolbarAction action = ToolbarAction::none;
@@ -44,7 +56,8 @@ inline void toolbar_divider() {
     namespace t = theme;
     const ImVec2 pos = ImGui::GetCursorScreenPos();
     const float h = ImGui::GetFrameHeight() + 4.0f;
-    ImGui::GetWindowDrawList()->AddLine({pos.x + 4.0f, pos.y + 6.0f}, {pos.x + 4.0f, pos.y + h - 6.0f}, t::border_strong);
+    ImGui::GetWindowDrawList()->AddLine({pos.x + 4.0f, pos.y + 6.0f},
+                                        {pos.x + 4.0f, pos.y + h - 6.0f}, t::border_strong);
     ImGui::Dummy({9.0f, h});
     ImGui::SameLine(0.0f, 4.0f);
 }
@@ -57,8 +70,10 @@ inline void draw_toolbar(Toolbar& bar) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {t::space_s, 6.0f});
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0, 0, 0, 0});
     if (ImGui::BeginViewportSideBar("##toolbar", ImGui::GetMainViewport(), ImGuiDir_Up, height,
-                                    ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings)) {
-        const auto act = [&](const char* icon, const char* tip, ToolbarAction action, bool on = false) {
+                                    ImGuiWindowFlags_NoDecoration |
+                                        ImGuiWindowFlags_NoSavedSettings)) {
+        const auto act = [&](const char* icon, const char* tip, ToolbarAction action,
+                             bool on = false) {
             if (toolbar_button(icon, tip, on)) {
                 bar.action = action;
             }
@@ -71,7 +86,8 @@ inline void draw_toolbar(Toolbar& bar) {
         toolbar_divider();
         act(ICON_TOP_VIEW, "2D top view (F3)", ToolbarAction::view_2d, bar.view_2d);
         act(ICON_FLY, "3D fly view (F5)", ToolbarAction::view_3d, bar.view_3d);
-        act(ICON_FIRST_PERSON, "First-person walk (F4)", ToolbarAction::view_first_person, bar.view_first_person);
+        act(ICON_FIRST_PERSON, "First-person walk (F4)", ToolbarAction::view_first_person,
+            bar.view_first_person);
         toolbar_divider();
         act(ICON_SNAP, "Grid snap (G)", ToolbarAction::snap, bar.snap);
         act(ICON_OK, "Validate map", ToolbarAction::validate);
@@ -101,13 +117,16 @@ inline void build_default_layout(ImGuiID dock_id, bool force) {
     }
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::DockBuilderRemoveNode(dock_id);
-    ImGui::DockBuilderAddNode(dock_id, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) |
-                                            ImGuiDockNodeFlags_PassthruCentralNode);
+    ImGui::DockBuilderAddNode(dock_id,
+                              static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) |
+                                  ImGuiDockNodeFlags_PassthruCentralNode);
     ImGui::DockBuilderSetNodeSize(dock_id, viewport->WorkSize);
     ImGuiID center = dock_id;
-    const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.16f, nullptr, &center);
+    const ImGuiID left =
+        ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.16f, nullptr, &center);
     ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.25f, nullptr, &center);
-    const ImGuiID right_bottom = ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.36f, nullptr, &right);
+    const ImGuiID right_bottom =
+        ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.36f, nullptr, &right);
     ImGui::DockBuilderDockWindow("###Tools", left);
     ImGui::DockBuilderDockWindow("###Inspector", right);
     ImGui::DockBuilderDockWindow("###Assets", right_bottom);

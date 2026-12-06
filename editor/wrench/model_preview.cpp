@@ -18,7 +18,8 @@ Mat multiply(const Mat& a, const Mat& b) {
         for (int row = 0; row < 4; ++row) {
             float sum = 0.0f;
             for (int k = 0; k < 4; ++k) {
-                sum += a[static_cast<std::size_t>(k * 4 + row)] * b[static_cast<std::size_t>(c * 4 + k)];
+                sum += a[static_cast<std::size_t>(k * 4 + row)] *
+                       b[static_cast<std::size_t>(c * 4 + k)];
             }
             r[static_cast<std::size_t>(c * 4 + row)] = sum;
         }
@@ -61,7 +62,8 @@ bool load_model_preview(const std::string& path, ModelPreview& preview, std::str
     }
     error.clear();
     out.triangles = out.model.indices.size() / 3;
-    out.bounds_min = out.bounds_max = {out.model.vertices[0].vertex.position.x, out.model.vertices[0].vertex.position.y,
+    out.bounds_min = out.bounds_max = {out.model.vertices[0].vertex.position.x,
+                                       out.model.vertices[0].vertex.position.y,
                                        out.model.vertices[0].vertex.position.z};
     std::set<int> layers;
     for (const maps::SkinVertex& v : out.model.vertices) {
@@ -74,15 +76,17 @@ bool load_model_preview(const std::string& path, ModelPreview& preview, std::str
     }
     const auto& names = material_layer_names();
     for (const int layer : layers) {
-        out.materials.push_back(layer >= 0 && static_cast<std::size_t>(layer) < names.size() ? names[static_cast<std::size_t>(layer)]
-                                                                                           : "?");
+        out.materials.push_back(layer >= 0 && static_cast<std::size_t>(layer) < names.size()
+                                    ? names[static_cast<std::size_t>(layer)]
+                                    : "?");
     }
     preview = std::move(out);
     return true;
 }
 
-std::vector<std::array<float, 16>> model_preview_palette(const ModelPreview& preview, int clip, float time,
-                                                         float yaw_degrees, float pitch_degrees, float distance) {
+std::vector<std::array<float, 16>> model_preview_palette(const ModelPreview& preview, int clip,
+                                                         float time, float yaw_degrees,
+                                                         float pitch_degrees, float distance) {
     std::vector<std::array<float, 16>> palette =
         preview.skinned ? maps::sample_skin_palette(preview.model, clip, time)
                         : std::vector<std::array<float, 16>>{identity()};
@@ -95,13 +99,33 @@ std::vector<std::array<float, 16>> model_preview_palette(const ModelPreview& pre
     const float s = 1.0f / std::max(radius, 1e-4f);
     const float yaw = yaw_degrees * 0.0174532925f;
     const float pitch = pitch_degrees * 0.0174532925f;
-    // Engine space (x, y, z-up) -> view space (x right, z up -> y, y forward -> -z), centred and scaled.
-    const Mat centre_scale{s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, -centre[0] * s, -centre[1] * s, -centre[2] * s, 1};
-    const Mat spin{std::cos(yaw), std::sin(yaw), 0, 0, -std::sin(yaw), std::cos(yaw), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    // Engine space (x, y, z-up) -> view space (x right, z up -> y, y forward -> -z), centred and
+    // scaled.
+    const Mat centre_scale{
+        s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, -centre[0] * s, -centre[1] * s, -centre[2] * s, 1};
+    const Mat spin{std::cos(yaw),
+                   std::sin(yaw),
+                   0,
+                   0,
+                   -std::sin(yaw),
+                   std::cos(yaw),
+                   0,
+                   0,
+                   0,
+                   0,
+                   1,
+                   0,
+                   0,
+                   0,
+                   0,
+                   1};
     const Mat to_view{1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1};
-    const Mat tilt{1, 0, 0, 0, 0, std::cos(pitch), std::sin(pitch), 0, 0, -std::sin(pitch), std::cos(pitch), 0, 0, 0, 0, 1};
+    const Mat tilt{
+        1, 0, 0, 0, 0, std::cos(pitch), std::sin(pitch), 0, 0, -std::sin(pitch), std::cos(pitch),
+        0, 0, 0, 0, 1};
     const Mat place{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -distance, 1};
-    const Mat view = multiply(place, multiply(tilt, multiply(to_view, multiply(spin, centre_scale))));
+    const Mat view =
+        multiply(place, multiply(tilt, multiply(to_view, multiply(spin, centre_scale))));
     for (auto& joint : palette) {
         joint = multiply(view, joint);
     }

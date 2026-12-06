@@ -35,7 +35,8 @@ class AudioEngine {
     // pan: -1 = left, 0 = centre, 1 = right (constant-power).
     // lowpass_hz: one-pole filter on this voice (distance / behind-the-listener muffling);
     // 0 = unfiltered.
-    void play(const std::string& name, float gain = 1.0f, float pan = 0.0f, float lowpass_hz = 0.0f);
+    void play(const std::string& name, float gain = 1.0f, float pan = 0.0f,
+              float lowpass_hz = 0.0f);
     void set_master_volume(float volume);
     void set_muted(bool muted);
 

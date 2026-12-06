@@ -6,29 +6,29 @@
 
 #include "editor/wrench/assets.h"
 #include "editor/wrench/brush_geometry.h"
-#include "engine/renderer/icons.h"
-#include "editor/wrench/theme.h"
-#include "editor/wrench/toolbar.h"
-#include "editor/wrench/map_tools.h"
-#include "editor/wrench/playtest.h"
-#include "editor/wrench/scene.h"
-#include "editor/wrench/ui_widgets.h"
-#include <imgui_internal.h>
-#include "engine/renderer/material_layers.h"
 #include "editor/wrench/compiler.h"
 #include "editor/wrench/document.h"
 #include "editor/wrench/hub.h"
 #include "editor/wrench/interop.h"
+#include "editor/wrench/map_tools.h"
+#include "editor/wrench/playtest.h"
 #include "editor/wrench/recent.h"
+#include "editor/wrench/scene.h"
+#include "editor/wrench/theme.h"
+#include "editor/wrench/toolbar.h"
+#include "editor/wrench/ui_widgets.h"
 #include "engine/core/log.h"
 #include "engine/input/input.h"
 #include "engine/movement/movement.h"
 #include "engine/platform/platform.h"
+#include "engine/renderer/icons.h"
+#include "engine/renderer/material_layers.h"
 #include "engine/renderer/renderer.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "game/maps/bsp.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/wmap_loader.h"
+#include <imgui_internal.h>
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -39,9 +39,6 @@
 #include <windows.h>
 #endif
 #include <SDL3/SDL.h>
-#include <imgui.h>
-#include <imgui_impl_sdl3.h>
-#include <imgui_internal.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -53,6 +50,9 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <imgui.h>
+#include <imgui_impl_sdl3.h>
+#include <imgui_internal.h>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -90,9 +90,8 @@ void draw_asset_panel(AssetPanelContext& ctx) {
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputTextWithHint("##asset_filter", "Filter assets...", asset_filter,
                                  sizeof(asset_filter));
-        static constexpr const char* asset_categories[] = {"All assets", "Models", "Textures",
-                                                           "Materials",  "Maps",   "Weapons",
-                                                           "Prefabs",    "Audio"};
+        static constexpr const char* asset_categories[] = {
+            "All assets", "Models", "Textures", "Materials", "Maps", "Weapons", "Prefabs", "Audio"};
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::Combo("##asset_category", &asset_category_filter, asset_categories,
                      static_cast<int>(std::size(asset_categories)));
@@ -176,14 +175,21 @@ void draw_asset_panel(AssetPanelContext& ctx) {
                 namespace t = editor::theme;
                 const auto [icon, color] = [&]() -> std::pair<const char*, ImU32> {
                     switch (asset.kind) {
-                    case editor::AssetKind::model: return {ICON_PROP, t::kind_prop};
+                    case editor::AssetKind::model:
+                        return {ICON_PROP, t::kind_prop};
                     case editor::AssetKind::texture:
-                    case editor::AssetKind::material: return {ICON_IMAGE, t::info};
-                    case editor::AssetKind::map: return {ICON_MAP, t::success};
-                    case editor::AssetKind::weapon: return {ICON_CROSSHAIR, t::kind_attacker};
-                    case editor::AssetKind::prefab: return {ICON_BLOCK, t::kind_bot};
-                    case editor::AssetKind::audio: return {ICON_INFO, t::warning};
-                    case editor::AssetKind::other: break;
+                    case editor::AssetKind::material:
+                        return {ICON_IMAGE, t::info};
+                    case editor::AssetKind::map:
+                        return {ICON_MAP, t::success};
+                    case editor::AssetKind::weapon:
+                        return {ICON_CROSSHAIR, t::kind_attacker};
+                    case editor::AssetKind::prefab:
+                        return {ICON_BLOCK, t::kind_bot};
+                    case editor::AssetKind::audio:
+                        return {ICON_INFO, t::warning};
+                    case editor::AssetKind::other:
+                        break;
                     }
                     return {ICON_FILE, t::text_muted};
                 }();
@@ -191,8 +197,9 @@ void draw_asset_panel(AssetPanelContext& ctx) {
                 ImDrawList* tile_draw = ImGui::GetWindowDrawList();
                 tile_draw->AddRectFilled(tile, {tile.x + 40.0f, tile.y + 40.0f}, t::bg2, t::radius);
                 const ImVec2 icon_size = ImGui::CalcTextSize(icon);
-                tile_draw->AddText({tile.x + (40.0f - icon_size.x) * 0.5f, tile.y + (40.0f - icon_size.y) * 0.5f},
-                                   color, icon);
+                tile_draw->AddText(
+                    {tile.x + (40.0f - icon_size.x) * 0.5f, tile.y + (40.0f - icon_size.y) * 0.5f},
+                    color, icon);
                 ImGui::Dummy({40.0f, 40.0f});
                 ImGui::SameLine();
             }
@@ -232,8 +239,7 @@ void draw_asset_panel(AssetPanelContext& ctx) {
                 if (asset.kind == editor::AssetKind::model && ImGui::MenuItem("Inspect Model")) {
                     inspect_model(asset.relative_path);
                 }
-                if (asset.kind == editor::AssetKind::model &&
-                    ImGui::MenuItem("Open in Blender")) {
+                if (asset.kind == editor::AssetKind::model && ImGui::MenuItem("Open in Blender")) {
                     std::string open_error;
                     if (!editor::open_external(std::filesystem::absolute(asset.path).string(),
                                                editor::ExternalTool::blender, open_error)) {

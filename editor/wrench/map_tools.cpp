@@ -1,15 +1,12 @@
 #include "editor/wrench/map_tools.h"
 #include "editor/wrench/ui_widgets.h"
 
-
 #include "editor/wrench/assets.h"
 #include "editor/wrench/brush_geometry.h"
-#include "engine/renderer/icons.h"
 #include "editor/wrench/theme.h"
 #include "editor/wrench/toolbar.h"
+#include "engine/renderer/icons.h"
 
-#include <imgui_internal.h>
-#include "engine/renderer/material_layers.h"
 #include "editor/wrench/compiler.h"
 #include "editor/wrench/document.h"
 #include "editor/wrench/hub.h"
@@ -19,11 +16,13 @@
 #include "engine/input/input.h"
 #include "engine/movement/movement.h"
 #include "engine/platform/platform.h"
+#include "engine/renderer/material_layers.h"
 #include "engine/renderer/renderer.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "game/maps/bsp.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/wmap_loader.h"
+#include <imgui_internal.h>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -59,7 +58,6 @@
 #include <unordered_map>
 #include <vector>
 
-
 namespace ose::editor {
 
 [[nodiscard]] bool is_volume(editor::ObjectKind kind) {
@@ -78,12 +76,18 @@ namespace ose::editor {
 
 // Compass label for a face normal, e.g. "top", "+X", "slope".
 [[nodiscard]] const char* face_direction(const Vec3& n) {
-    if (n.z > 0.99f) return "top";
-    if (n.z < -0.99f) return "bottom";
-    if (n.x > 0.99f) return "+X";
-    if (n.x < -0.99f) return "-X";
-    if (n.y > 0.99f) return "+Y";
-    if (n.y < -0.99f) return "-Y";
+    if (n.z > 0.99f)
+        return "top";
+    if (n.z < -0.99f)
+        return "bottom";
+    if (n.x > 0.99f)
+        return "+X";
+    if (n.x < -0.99f)
+        return "-X";
+    if (n.y > 0.99f)
+        return "+Y";
+    if (n.y < -0.99f)
+        return "-Y";
     return "angled";
 }
 
@@ -105,7 +109,8 @@ namespace ose::editor {
     for (int pass = 0; pass < 2; ++pass) { // Andrew's monotone chain
         const std::size_t start = hull.size();
         for (const Vec3& p : pts) {
-            while (hull.size() >= start + 2 && turn(hull[hull.size() - 2], hull.back(), p) <= 0.0f) {
+            while (hull.size() >= start + 2 &&
+                   turn(hull[hull.size() - 2], hull.back(), p) <= 0.0f) {
                 hull.pop_back();
             }
             hull.push_back(p);

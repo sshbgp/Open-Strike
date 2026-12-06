@@ -4,24 +4,22 @@
 // Wrench slice: brush/room blockouts, spawns, bombsites, buy zones, lights, and
 // weapon stats, saved as Open-Strike JSON documents.
 
+#include "editor/wrench/asset_panel.h"
 #include "editor/wrench/assets.h"
 #include "editor/wrench/brush_geometry.h"
-#include "engine/renderer/icons.h"
-#include "editor/wrench/theme.h"
-#include "editor/wrench/toolbar.h"
+#include "editor/wrench/inspector.h"
 #include "editor/wrench/map_tools.h"
-#include "editor/wrench/playtest.h"
-#include "editor/wrench/scene.h"
-#include "editor/wrench/asset_panel.h"
 #include "editor/wrench/model_inspector.h"
 #include "editor/wrench/movement_panel.h"
-#include "engine/networking/control_server.h"
-#include "editor/wrench/inspector.h"
+#include "editor/wrench/playtest.h"
+#include "editor/wrench/scene.h"
+#include "editor/wrench/theme.h"
+#include "editor/wrench/toolbar.h"
 #include "editor/wrench/ui_widgets.h"
 #include "editor/wrench/weapon_maker.h"
+#include "engine/networking/control_server.h"
+#include "engine/renderer/icons.h"
 
-#include <imgui_internal.h>
-#include "engine/renderer/material_layers.h"
 #include "editor/wrench/compiler.h"
 #include "editor/wrench/document.h"
 #include "editor/wrench/hub.h"
@@ -31,11 +29,13 @@
 #include "engine/input/input.h"
 #include "engine/movement/movement.h"
 #include "engine/platform/platform.h"
+#include "engine/renderer/material_layers.h"
 #include "engine/renderer/renderer.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "game/maps/bsp.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/wmap_loader.h"
+#include <imgui_internal.h>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -75,7 +75,6 @@ namespace {
 
 using namespace ose;
 using namespace ose::editor;
-
 
 constexpr const char* kMapPath = "assets/maps/wrench_map.wmap";
 constexpr const char* kAutosavePath = "assets/maps/wrench_autosave.wmap";
@@ -165,7 +164,7 @@ int main(int argc, char** argv) {
         } else if (std::string_view{argv[i]} == "--weapon" && i + 1 < argc) {
             startup_weapon = argv[++i];
         } else if (std::string_view{argv[i]}.ends_with(".wmap")) {
-            startup_map = argv[i];  // positional path, e.g. double-clicked file
+            startup_map = argv[i]; // positional path, e.g. double-clicked file
         }
     }
 
@@ -368,7 +367,8 @@ int main(int argc, char** argv) {
     editor::RecentFiles recent_files;
     recent_files.load();
     editor::HubState hub_state;
-    hub_state.open = !start_template && startup_map.empty() && startup_weapon.empty() && startup_model.empty();
+    hub_state.open =
+        !start_template && startup_map.empty() && startup_weapon.empty() && startup_model.empty();
     if (!startup_model.empty()) {
         model_inspector.open(startup_model, renderer, status);
     }
@@ -931,25 +931,31 @@ int main(int argc, char** argv) {
         const std::size_t space = line.find(' ');
         const std::string cmd = line.substr(0, space);
         const std::string arg = space == std::string::npos ? "" : line.substr(space + 1);
-        const auto fail = [](const std::string& why) { return R"({"ok":false,"error":)" + net::json_quote(why) + "}"; };
+        const auto fail = [](const std::string& why) {
+            return R"({"ok":false,"error":)" + net::json_quote(why) + "}";
+        };
         if (cmd == "state") {
             std::string selected_ids;
             for (const int i : selection) {
                 if (i >= 0 && static_cast<std::size_t>(i) < map.objects.size()) {
-                    selected_ids += (selected_ids.empty() ? "" : ",") + net::json_quote(map.objects[static_cast<std::size_t>(i)].id);
+                    selected_ids += (selected_ids.empty() ? "" : ",") +
+                                    net::json_quote(map.objects[static_cast<std::size_t>(i)].id);
                 }
             }
-            return std::format(R"({{"ok":true,"map":{},"dirty":{},"objects":{},"selection":[{}],"status":{},"inspector":{}}})",
-                               net::json_quote(current_map_path), dirty ? "true" : "false", map.objects.size(), selected_ids,
-                               net::json_quote(status), model_inspector.describe());
+            return std::format(
+                R"({{"ok":true,"map":{},"dirty":{},"objects":{},"selection":[{}],"status":{},"inspector":{}}})",
+                net::json_quote(current_map_path), dirty ? "true" : "false", map.objects.size(),
+                selected_ids, net::json_quote(status), model_inspector.describe());
         }
         if (cmd == "objects") {
             std::string out = R"({"ok":true,"objects":[)";
             for (std::size_t i = 0; i < map.objects.size(); ++i) {
                 const auto& o = map.objects[i];
-                out += std::format(R"({}{{"id":{},"kind":{},"name":{},"pos":[{:.1f},{:.1f},{:.1f}],"size":[{:.1f},{:.1f},{:.1f}],"material":{}}})",
-                                   i ? "," : "", net::json_quote(o.id), net::json_quote(editor::object_kind_name(o.kind)),
-                                   net::json_quote(o.name), o.x, o.y, o.z, o.w, o.d, o.h, net::json_quote(o.material));
+                out += std::format(
+                    R"({}{{"id":{},"kind":{},"name":{},"pos":[{:.1f},{:.1f},{:.1f}],"size":[{:.1f},{:.1f},{:.1f}],"material":{}}})",
+                    i ? "," : "", net::json_quote(o.id),
+                    net::json_quote(editor::object_kind_name(o.kind)), net::json_quote(o.name), o.x,
+                    o.y, o.z, o.w, o.d, o.h, net::json_quote(o.material));
             }
             return out + "]}";
         }
@@ -957,10 +963,14 @@ int main(int argc, char** argv) {
             hub_state.open = false;
             std::string inspect_status;
             model_inspector.open(arg, renderer, inspect_status);
-            return model_inspector.is_open() ? R"({"ok":true,"inspector":)" + model_inspector.describe() + "}" : fail(inspect_status);
+            return model_inspector.is_open()
+                       ? R"({"ok":true,"inspector":)" + model_inspector.describe() + "}"
+                       : fail(inspect_status);
         }
         if (cmd == "clip") {
-            return model_inspector.select_clip(arg) ? R"({"ok":true,"inspector":)" + model_inspector.describe() + "}" : fail("no clip " + arg);
+            return model_inspector.select_clip(arg)
+                       ? R"({"ok":true,"inspector":)" + model_inspector.describe() + "}"
+                       : fail("no clip " + arg);
         }
         if (cmd == "time") {
             model_inspector.set_time(std::strtof(arg.c_str(), nullptr));
@@ -983,7 +993,9 @@ int main(int argc, char** argv) {
         }
         if (cmd == "open") {
             load_from(arg);
-            return current_map_path == arg ? R"({"ok":true,"status":)" + net::json_quote(status) + "}" : fail(status);
+            return current_map_path == arg
+                       ? R"({"ok":true,"status":)" + net::json_quote(status) + "}"
+                       : fail(status);
         }
         if (cmd == "save") {
             save_current();
@@ -1003,7 +1015,8 @@ int main(int argc, char** argv) {
             running = false;
             return R"({"ok":true})";
         }
-        return fail("commands: state objects inspect clip time play pause select open save show quit");
+        return fail(
+            "commands: state objects inspect clip time play pause select open save show quit");
     };
 
     while (running) {
@@ -1210,7 +1223,6 @@ int main(int argc, char** argv) {
             }
         }
 
-
         const ImVec2 display = ImGui::GetIO().DisplaySize;
         if (hub_state.open) {
             first_person_mouse_captured = false;
@@ -1283,7 +1295,8 @@ int main(int argc, char** argv) {
                     first_person_view = true;
                     map_preview_dirty = true;
                 }
-                if (ImGui::MenuItem(ICON_FLY " 3D Fly View", "F5", show_3d_preview && !first_person_view)) {
+                if (ImGui::MenuItem(ICON_FLY " 3D Fly View", "F5",
+                                    show_3d_preview && !first_person_view)) {
                     show_3d_preview = true;
                     first_person_view = false;
                     map_preview_dirty = true;
@@ -1398,11 +1411,21 @@ int main(int argc, char** argv) {
         editor::draw_toolbar(toolbar);
         if (toolbar.action != editor::ToolbarAction::none) {
             switch (toolbar.action) {
-            case editor::ToolbarAction::save: save_current(); break;
-            case editor::ToolbarAction::open: load_current(); break;
-            case editor::ToolbarAction::undo: undo(); break;
-            case editor::ToolbarAction::redo: redo(); break;
-            case editor::ToolbarAction::view_2d: show_3d_preview = false; break;
+            case editor::ToolbarAction::save:
+                save_current();
+                break;
+            case editor::ToolbarAction::open:
+                load_current();
+                break;
+            case editor::ToolbarAction::undo:
+                undo();
+                break;
+            case editor::ToolbarAction::redo:
+                redo();
+                break;
+            case editor::ToolbarAction::view_2d:
+                show_3d_preview = false;
+                break;
             case editor::ToolbarAction::view_3d:
                 show_3d_preview = true;
                 first_person_view = false;
@@ -1413,17 +1436,25 @@ int main(int argc, char** argv) {
                 first_person_view = true;
                 map_preview_dirty = true;
                 break;
-            case editor::ToolbarAction::snap: snap_enabled = !snap_enabled; break;
-            case editor::ToolbarAction::validate: validate_current(); break;
-            case editor::ToolbarAction::playtest: playtest_current(); break;
-            case editor::ToolbarAction::none: break;
+            case editor::ToolbarAction::snap:
+                snap_enabled = !snap_enabled;
+                break;
+            case editor::ToolbarAction::validate:
+                validate_current();
+                break;
+            case editor::ToolbarAction::playtest:
+                playtest_current();
+                break;
+            case editor::ToolbarAction::none:
+                break;
             }
         }
         // The dock host must stay transparent: the 3D scene is drawn behind all UI.
         ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4{0, 0, 0, 0});
         ImGui::PushStyleColor(ImGuiCol_DockingEmptyBg, ImVec4{0, 0, 0, 0});
-        const ImGuiID dock_id = ImGui::DockSpaceOverViewport(
-            ImGui::GetID("WrenchDock"), ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
+        const ImGuiID dock_id =
+            ImGui::DockSpaceOverViewport(ImGui::GetID("WrenchDock"), ImGui::GetMainViewport(),
+                                         ImGuiDockNodeFlags_PassthruCentralNode);
         ImGui::PopStyleColor(2);
         editor::build_default_layout(dock_id, reset_layout);
         reset_layout = false;
@@ -1433,7 +1464,8 @@ int main(int argc, char** argv) {
         // Left tools.
         ImGui::Begin(ICON_SELECT " Tools###Tools", nullptr, kPanelFlags);
         ImGui::BeginDisabled(ui_locked);
-        auto tool_button = [&](const char* icon, const char* label, Tool value, const char* shortcut) {
+        auto tool_button = [&](const char* icon, const char* label, Tool value,
+                               const char* shortcut) {
             if (tool_row(icon, label, shortcut, tool == value)) {
                 tool = value;
             }
@@ -1486,7 +1518,8 @@ int main(int argc, char** argv) {
 
         // Center canvas.
         ImGuiWindowFlags viewport_flags = ImGuiWindowFlags_NoCollapse |
-            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+                                          ImGuiWindowFlags_NoScrollbar |
+                                          ImGuiWindowFlags_NoScrollWithMouse;
         if (show_3d_preview) {
             viewport_flags |= ImGuiWindowFlags_NoBackground;
         }
@@ -1496,8 +1529,9 @@ int main(int argc, char** argv) {
                 : (first_person_view ? ICON_FIRST_PERSON " Viewport — First Person###Viewport"
                                      : ICON_FLY " Viewport — 3D Fly###Viewport");
         // Docked windows still paint WindowBg; make it clear so the 3D scene behind shows through.
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, show_3d_preview ? ImVec4{0, 0, 0, 0}
-                                                                 : ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, show_3d_preview
+                                                     ? ImVec4{0, 0, 0, 0}
+                                                     : ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
         ImGui::PushStyleColor(ImGuiCol_DockingEmptyBg, ImVec4{0, 0, 0, 0});
         ImGui::Begin(viewport_title, nullptr, viewport_flags);
         ImGui::PopStyleColor(2);
@@ -1867,11 +1901,11 @@ int main(int argc, char** argv) {
                     const ImVec2 crosshair{viewport_origin.x + viewport_size.x * 0.5f,
                                            viewport_origin.y + viewport_size.y * 0.5f};
                     draw->AddLine({crosshair.x - 7.0f, crosshair.y},
-                                  {crosshair.x + 7.0f, crosshair.y}, editor::theme::rgb(0xFFFFFF, 200),
-                                  1.5f);
+                                  {crosshair.x + 7.0f, crosshair.y},
+                                  editor::theme::rgb(0xFFFFFF, 200), 1.5f);
                     draw->AddLine({crosshair.x, crosshair.y - 7.0f},
-                                  {crosshair.x, crosshair.y + 7.0f}, editor::theme::rgb(0xFFFFFF, 200),
-                                  1.5f);
+                                  {crosshair.x, crosshair.y + 7.0f},
+                                  editor::theme::rgb(0xFFFFFF, 200), 1.5f);
                 }
             } else {
                 ImGui::TextColored(editor::theme::vec(editor::theme::text_muted),
@@ -1887,7 +1921,8 @@ int main(int argc, char** argv) {
             const ImVec2 canvas_origin = ImGui::GetCursorScreenPos();
 
             const ImVec2 canvas_size = ImGui::GetContentRegionAvail();
-            if (center_pending && canvas_size.x > 64.0f && canvas_size.y > 64.0f) { // docked panels get their size a frame late
+            if (center_pending && canvas_size.x > 64.0f &&
+                canvas_size.y > 64.0f) { // docked panels get their size a frame late
                 pan = {canvas_size.x * 0.5f, canvas_size.y * 0.5f};
                 pixels_per_unit = std::min(canvas_size.x / 2300.0f, canvas_size.y / 1800.0f);
                 center_pending = false;
@@ -1915,12 +1950,14 @@ int main(int argc, char** argv) {
                 zoom_target = pixels_per_unit; // changed elsewhere (slider, menu, centre view)
             }
             if (canvas_hovered && io.MouseWheel != 0.0f) {
-                zoom_target = std::clamp(zoom_target * (io.MouseWheel > 0.0f ? 1.2f : 0.83f), 0.15f, 4.0f);
+                zoom_target =
+                    std::clamp(zoom_target * (io.MouseWheel > 0.0f ? 1.2f : 0.83f), 0.15f, 4.0f);
                 zoom_anchor = {io.MousePos.x - canvas_origin.x, io.MousePos.y - canvas_origin.y};
             }
             if (std::abs(zoom_target - pixels_per_unit) > 0.0005f) {
                 const float old_scale = pixels_per_unit;
-                pixels_per_unit += (zoom_target - pixels_per_unit) * std::min(1.0f, io.DeltaTime * 16.0f);
+                pixels_per_unit +=
+                    (zoom_target - pixels_per_unit) * std::min(1.0f, io.DeltaTime * 16.0f);
                 const float world_x = (zoom_anchor.x - pan.x) / old_scale;
                 const float world_y = (zoom_anchor.y - pan.y) / old_scale;
                 pan.x = zoom_anchor.x - world_x * pixels_per_unit;
@@ -2023,9 +2060,8 @@ int main(int argc, char** argv) {
                     const float radius = (object.kind == editor::ObjectKind::light) ? 6.0f : 10.0f;
                     draw->AddCircleFilled(p, radius, color);
                     draw->AddCircle(p, radius,
-                                    selected_now ? editor::theme::selection
-                                                 : editor::theme::bg0,
-                                    0, 2.0f);
+                                    selected_now ? editor::theme::selection : editor::theme::bg0, 0,
+                                    2.0f);
                 }
                 const ImVec2 label_pos = is_volume(object.kind)
                                              ? ImVec2{world_to_screen(object.x, object.y).x + 4.0f,
@@ -2033,7 +2069,8 @@ int main(int argc, char** argv) {
                                              : ImVec2{world_to_screen(object.x, object.y).x + 12.0f,
                                                       world_to_screen(object.x, object.y).y - 7.0f};
                 // Brushes are unlabelled (shape says enough); entity labels appear when zoomed in.
-                if (object.kind != editor::ObjectKind::brush && (selected_now || pixels_per_unit >= 0.6f)) {
+                if (object.kind != editor::ObjectKind::brush &&
+                    (selected_now || pixels_per_unit >= 0.6f)) {
                     draw->AddText(label_pos, editor::theme::text_muted, kind_label(object.kind));
                 }
             }
@@ -2088,8 +2125,8 @@ int main(int argc, char** argv) {
                         drag_end_x = snap_value(mouse_world.x);
                         drag_end_y = snap_value(mouse_world.y);
                         draw->AddLine(world_to_screen(drag_start_x, drag_start_y),
-                                      world_to_screen(drag_end_x, drag_end_y),
-                                      editor::theme::error, 2.0f);
+                                      world_to_screen(drag_end_x, drag_end_y), editor::theme::error,
+                                      2.0f);
                     }
                     if (dragging && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
                         dragging = false;
@@ -2098,16 +2135,20 @@ int main(int argc, char** argv) {
                             status = "Clip: select brushes, then drag a line across them.";
                         } else {
                             const Vec3 normal = normalized(Vec3{dir.y, -dir.x, 0.0f});
-                            const Plane cut{normal, dot(normal, Vec3{drag_start_x, drag_start_y, 0})};
+                            const Plane cut{normal,
+                                            dot(normal, Vec3{drag_start_x, drag_start_y, 0})};
                             push_undo("Clip brushes");
                             int clipped = 0;
                             std::vector<editor::MapObject> added;
                             for (const int index : selection) {
-                                editor::MapObject& object = map.objects[static_cast<std::size_t>(index)];
-                                if (object.kind != editor::ObjectKind::brush || object_locked(object)) {
+                                editor::MapObject& object =
+                                    map.objects[static_cast<std::size_t>(index)];
+                                if (object.kind != editor::ObjectKind::brush ||
+                                    object_locked(object)) {
                                     continue;
                                 }
-                                const auto parts = editor::split_convex(brush_world_planes(object), cut);
+                                const auto parts =
+                                    editor::split_convex(brush_world_planes(object), cut);
                                 if (parts.back.empty() || parts.front.empty()) {
                                     continue;
                                 }
@@ -2133,15 +2174,17 @@ int main(int argc, char** argv) {
                     if (target >= 0 && map.objects[static_cast<std::size_t>(target)].kind ==
                                            editor::ObjectKind::brush) {
                         editor::MapObject& object = map.objects[static_cast<std::size_t>(target)];
-                        const std::vector<Vec3> verts = editor::convex_vertices(brush_world_planes(object));
+                        const std::vector<Vec3> verts =
+                            editor::convex_vertices(brush_world_planes(object));
                         int hovered = -1;
                         for (int v = 0; v < static_cast<int>(verts.size()); ++v) {
                             const ImVec2 sp = world_to_screen(verts[v].x, verts[v].y);
-                            const bool close_to_mouse = std::hypot(sp.x - io.MousePos.x, sp.y - io.MousePos.y) < 7.0f;
+                            const bool close_to_mouse =
+                                std::hypot(sp.x - io.MousePos.x, sp.y - io.MousePos.y) < 7.0f;
                             hovered = (close_to_mouse && hovered < 0) ? v : hovered;
                             draw->AddRectFilled({sp.x - 4, sp.y - 4}, {sp.x + 4, sp.y + 4},
                                                 close_to_mouse ? editor::theme::selection
-                                                     : editor::theme::text);
+                                                               : editor::theme::text);
                         }
                         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hovered >= 0 &&
                             !object_locked(object)) {
@@ -2168,7 +2211,8 @@ int main(int argc, char** argv) {
                             }
                         }
                     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-                        status = "Vertex: select a brush first (Select tool), then drag its corners.";
+                        status =
+                            "Vertex: select a brush first (Select tool), then drag its corners.";
                     }
                     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
                         vertex_dragging = false;
@@ -2310,19 +2354,51 @@ int main(int argc, char** argv) {
         ImGui::End();
 
         // Right inspector.
-        InspectorContext inspector_context{
-            map, selected, selection, selection_offset, bulk_material, outliner_filter, new_layer_name,
-            layer_rename, active_layer, kind_visible, show_outliner, dirty, map_preview_dirty,
-            snap_enabled, snap_size, status, io, ui_locked, kPanelFlags, push_undo_state,
-            [&](std::string label) { push_undo(std::move(label)); }, delete_selected,
-            duplicate_selected, validate_current, find_layer, is_selected, toggle_selection,
-            object_locked, snap_value};
+        InspectorContext inspector_context{map,
+                                           selected,
+                                           selection,
+                                           selection_offset,
+                                           bulk_material,
+                                           outliner_filter,
+                                           new_layer_name,
+                                           layer_rename,
+                                           active_layer,
+                                           kind_visible,
+                                           show_outliner,
+                                           dirty,
+                                           map_preview_dirty,
+                                           snap_enabled,
+                                           snap_size,
+                                           status,
+                                           io,
+                                           ui_locked,
+                                           kPanelFlags,
+                                           push_undo_state,
+                                           [&](std::string label) { push_undo(std::move(label)); },
+                                           delete_selected,
+                                           duplicate_selected,
+                                           validate_current,
+                                           find_layer,
+                                           is_selected,
+                                           toggle_selection,
+                                           object_locked,
+                                           snap_value};
         draw_inspector(inspector_context);
 
         AssetPanelContext asset_panel_context{
-            renderer, asset_database, asset_thumbnails, selected_asset_path, asset_filter,
-            asset_category_filter, show_asset_browser, status, ui_locked, kPanelFlags, begin_file_dialog,
-            handle_asset, [&](const std::string& path) { model_inspector.open(path, renderer, status); }};
+            renderer,
+            asset_database,
+            asset_thumbnails,
+            selected_asset_path,
+            asset_filter,
+            asset_category_filter,
+            show_asset_browser,
+            status,
+            ui_locked,
+            kPanelFlags,
+            begin_file_dialog,
+            handle_asset,
+            [&](const std::string& path) { model_inspector.open(path, renderer, status); }};
         draw_asset_panel(asset_panel_context);
         model_inspector.draw(renderer, ImGui::GetIO().DeltaTime);
         movement_lab.draw(show_movement_lab, ImGui::GetIO().DeltaTime);
@@ -2335,7 +2411,8 @@ int main(int argc, char** argv) {
             ImGui::SetNextWindowSize({460.0f, 320.0f}, ImGuiCond_FirstUseEver);
             ImGui::Begin("Map Validation", &show_validation, ImGuiWindowFlags_NoCollapse);
             if (validation_issues.empty()) {
-                ImGui::TextColored(editor::theme::vec(editor::theme::success), "Map validation passed.");
+                ImGui::TextColored(editor::theme::vec(editor::theme::success),
+                                   "Map validation passed.");
             } else {
                 for (const std::string& issue : validation_issues) {
                     ImGui::BulletText("%s", issue.c_str());
@@ -2368,15 +2445,16 @@ int main(int argc, char** argv) {
         handle_hub_result(hub_result);
 
         // Status bar.
-        ImGui::BeginViewportSideBar("##status", ImGui::GetMainViewport(), ImGuiDir_Down, status_height,
-                                    ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::BeginViewportSideBar(
+            "##status", ImGui::GetMainViewport(), ImGuiDir_Down, status_height,
+            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
         {
             namespace t = editor::theme;
             const char* tool_name = tool == Tool::brush    ? "Block"
                                     : tool == Tool::select ? "Select"
                                     : tool == Tool::vertex ? "Vertex Edit"
                                     : tool == Tool::clip   ? "Clip"
-                                                           : kind_label(make_object(tool, 0, 0).kind);
+                                                         : kind_label(make_object(tool, 0, 0).kind);
             const auto segment = [&](const char* icon, const std::string& value) {
                 ImGui::TextColored(t::vec(t::text_disabled), "%s", icon);
                 ImGui::SameLine(0.0f, 6.0f);
@@ -2385,11 +2463,13 @@ int main(int argc, char** argv) {
             };
             segment(ICON_SELECT, tool_name);
             segment(ICON_LAYERS, std::format("{} objects", map.objects.size()));
-            segment(ICON_CROSSHAIR, selection.empty() ? std::string{"Nothing selected"}
-                                                      : std::format("{} selected", selection.size()));
+            segment(ICON_CROSSHAIR, selection.empty()
+                                        ? std::string{"Nothing selected"}
+                                        : std::format("{} selected", selection.size()));
             segment(ICON_MOVE, std::format("{:.0f}, {:.0f}", mouse_world_x, mouse_world_y));
             segment(ICON_SEARCH, std::format("{:.2f} px/u", pixels_per_unit));
-            segment(ICON_SNAP, snap_enabled ? std::format("Snap {:.0f}", snap_size) : std::string{"Snap off"});
+            segment(ICON_SNAP,
+                    snap_enabled ? std::format("Snap {:.0f}", snap_size) : std::string{"Snap off"});
             ImGui::TextColored(t::vec(t::text_muted), "%s", status.c_str());
         }
         ImGui::End();

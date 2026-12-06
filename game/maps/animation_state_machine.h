@@ -35,8 +35,8 @@ struct AnimationContext {
     bool dead = false;
     bool hit = false;
     float move_angle_degrees = 0.0f; // movement direction relative to facing (+ = to the left)
-    float locomotion_rate = 1.0f;    // walk/run/crouch_walk playback speed (matches stride to speed)
-    float aim_pitch_degrees = 0.0f;  // look pitch, + = up
+    float locomotion_rate = 1.0f;   // walk/run/crouch_walk playback speed (matches stride to speed)
+    float aim_pitch_degrees = 0.0f; // look pitch, + = up
     float facing_yaw_degrees = 0.0f; // look yaw (world); the body follows it with lag
     float health = 100.0f;           // a drop triggers a hit flinch
 };
@@ -146,8 +146,12 @@ class RemoteWeaponActivity {
         weapon_ = weapon;
         ammo_ = ammo;
     }
-    [[nodiscard]] bool firing(double now) const { return now < fire_until_; }
-    [[nodiscard]] bool switching(double now) const { return now < switch_until_; }
+    [[nodiscard]] bool firing(double now) const {
+        return now < fire_until_;
+    }
+    [[nodiscard]] bool switching(double now) const {
+        return now < switch_until_;
+    }
 
   private:
     bool seen_ = false;

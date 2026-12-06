@@ -25,11 +25,11 @@ namespace ose::editor::theme {
 }
 
 // Surfaces (darkest to lightest).
-inline constexpr ImU32 bg0 = rgb(0x0F1012);      // viewport canvas, app background
-inline constexpr ImU32 bg1 = rgb(0x17181B);      // panels
-inline constexpr ImU32 bg2 = rgb(0x212328);      // inputs, buttons
-inline constexpr ImU32 bg3 = rgb(0x2A2D33);      // hover
-inline constexpr ImU32 bg4 = rgb(0x34383F);      // pressed / active
+inline constexpr ImU32 bg0 = rgb(0x0F1012); // viewport canvas, app background
+inline constexpr ImU32 bg1 = rgb(0x17181B); // panels
+inline constexpr ImU32 bg2 = rgb(0x212328); // inputs, buttons
+inline constexpr ImU32 bg3 = rgb(0x2A2D33); // hover
+inline constexpr ImU32 bg4 = rgb(0x34383F); // pressed / active
 inline constexpr ImU32 border = rgb(0x24262B);
 inline constexpr ImU32 border_strong = rgb(0x45484E);
 
@@ -41,8 +41,8 @@ inline constexpr ImU32 text_disabled = rgb(0x5F636A);
 // Interaction.
 inline constexpr ImU32 accent = rgb(0x3D8BFD);
 inline constexpr ImU32 accent_hover = rgb(0x5A9DFF);
-inline constexpr ImU32 accent_soft = rgb(0x3D8BFD, 34);  // selected list rows, open headers
-inline constexpr ImU32 selection = rgb(0xFF9F1A);         // selected objects in viewports
+inline constexpr ImU32 accent_soft = rgb(0x3D8BFD, 34); // selected list rows, open headers
+inline constexpr ImU32 selection = rgb(0xFF9F1A);       // selected objects in viewports
 
 // Status.
 inline constexpr ImU32 success = rgb(0x3FB950);
@@ -61,7 +61,7 @@ inline constexpr ImU32 grid_major = rgb(0x30333A);
 
 // Map object kinds (distinct hues, readable on bg0).
 inline constexpr ImU32 kind_brush = rgb(0x8B9099, 140);
-inline constexpr ImU32 kind_attacker = rgb(0xF07167);  // coral: kept apart from selection orange
+inline constexpr ImU32 kind_attacker = rgb(0xF07167); // coral: kept apart from selection orange
 inline constexpr ImU32 kind_defender = rgb(0x4C9AFF);
 inline constexpr ImU32 kind_bombsite = rgb(0xE5484D, 100);
 inline constexpr ImU32 kind_buyzone = rgb(0x46A758, 90);

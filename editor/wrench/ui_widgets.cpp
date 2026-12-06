@@ -1,15 +1,12 @@
 #include "editor/wrench/ui_widgets.h"
 #include "editor/wrench/map_tools.h"
 
-
 #include "editor/wrench/assets.h"
 #include "editor/wrench/brush_geometry.h"
-#include "engine/renderer/icons.h"
 #include "editor/wrench/theme.h"
 #include "editor/wrench/toolbar.h"
+#include "engine/renderer/icons.h"
 
-#include <imgui_internal.h>
-#include "engine/renderer/material_layers.h"
 #include "editor/wrench/compiler.h"
 #include "editor/wrench/document.h"
 #include "editor/wrench/hub.h"
@@ -19,11 +16,13 @@
 #include "engine/input/input.h"
 #include "engine/movement/movement.h"
 #include "engine/platform/platform.h"
+#include "engine/renderer/material_layers.h"
 #include "engine/renderer/renderer.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "game/maps/bsp.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/wmap_loader.h"
+#include <imgui_internal.h>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -59,7 +58,6 @@
 #include <unordered_map>
 #include <vector>
 
-
 namespace ose::editor {
 
 void configure_wrench_style() {
@@ -78,13 +76,15 @@ void configure_wrench_style() {
         static const ImWchar private_use[] = {0xE000, 0xF8FF, 0};
         ImFontConfig text;
         text.GlyphExcludeRanges = private_use;
-        if (ImFont* font = io.Fonts->AddFontFromFileTTF("assets/fonts/Inter-Regular.ttf", 15.0f, &text)) {
+        if (ImFont* font =
+                io.Fonts->AddFontFromFileTTF("assets/fonts/Inter-Regular.ttf", 15.0f, &text)) {
             io.FontDefault = font;
             if (have_icons) {
                 (void)io.Fonts->AddFontFromFileTTF("assets/fonts/lucide.ttf", 15.0f, &icons);
             }
         }
-        if (io.Fonts->AddFontFromFileTTF("assets/fonts/Inter-SemiBold.ttf", 15.0f, &text) != nullptr &&
+        if (io.Fonts->AddFontFromFileTTF("assets/fonts/Inter-SemiBold.ttf", 15.0f, &text) !=
+                nullptr &&
             have_icons) {
             (void)io.Fonts->AddFontFromFileTTF("assets/fonts/lucide.ttf", 15.0f, &icons);
         }
@@ -170,7 +170,8 @@ float animate(ImGuiID id, float target, float speed) {
 }
 
 [[nodiscard]] ImU32 with_alpha(ImU32 color, float alpha) {
-    return (color & 0x00FFFFFFu) | (static_cast<ImU32>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f) << 24);
+    return (color & 0x00FFFFFFu) |
+           (static_cast<ImU32>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f) << 24);
 }
 
 // Small muted section caption ("BRUSH", "ENTITY" ...).
@@ -276,15 +277,23 @@ bool danger_button(const char* label) {
 
 [[nodiscard]] const char* kind_icon(editor::ObjectKind kind) {
     switch (kind) {
-    case editor::ObjectKind::brush: return ICON_BLOCK;
-    case editor::ObjectKind::terrorist_spawn: return ICON_ATTACKER;
-    case editor::ObjectKind::counter_terrorist_spawn: return ICON_DEFENDER;
+    case editor::ObjectKind::brush:
+        return ICON_BLOCK;
+    case editor::ObjectKind::terrorist_spawn:
+        return ICON_ATTACKER;
+    case editor::ObjectKind::counter_terrorist_spawn:
+        return ICON_DEFENDER;
     case editor::ObjectKind::bombsite_a:
-    case editor::ObjectKind::bombsite_b: return ICON_BOMBSITE;
-    case editor::ObjectKind::buyzone: return ICON_BUYZONE;
-    case editor::ObjectKind::light: return ICON_LIGHT;
-    case editor::ObjectKind::prop_static: return ICON_PROP;
-    case editor::ObjectKind::bot_spawn: return ICON_BOT;
+    case editor::ObjectKind::bombsite_b:
+        return ICON_BOMBSITE;
+    case editor::ObjectKind::buyzone:
+        return ICON_BUYZONE;
+    case editor::ObjectKind::light:
+        return ICON_LIGHT;
+    case editor::ObjectKind::prop_static:
+        return ICON_PROP;
+    case editor::ObjectKind::bot_spawn:
+        return ICON_BOT;
     }
     return ICON_FILE;
 }

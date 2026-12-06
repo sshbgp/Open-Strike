@@ -270,7 +270,8 @@ MaterialInfo material_info(std::string_view name) {
     if (key == "dev_orange") {
         return {{0.86f, 0.47f, 0.16f}, 1.0f, 9};
     }
-    if (const int layer = material_layer_index(key); layer >= static_cast<int>(kPhotoMaterialFirst)) {
+    if (const int layer = material_layer_index(key);
+        layer >= static_cast<int>(kPhotoMaterialFirst)) {
         return {{0.78f, 0.78f, 0.78f}, 1.0f, layer}; // photographic texture supplies the colour
     }
     return {{0.52f, 0.53f, 0.55f}, 1.0f};
@@ -391,7 +392,6 @@ GeometryMesh build_map_geometry(const RuntimeMap& map) {
     }
     return mesh;
 }
-
 
 std::pair<float, float> face_uv(const Vec3& point, const Vec3& normal, const FaceTexture& texture) {
     // World-aligned planar projection on the dominant axis, so neighbouring brushes line up.

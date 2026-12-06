@@ -4,8 +4,8 @@
 #include "engine/networking/lag_compensation.h"
 #include "engine/networking/protocol.h"
 #include "engine/networking/udp_socket.h"
-#include "engine/weapons/dropped_weapons.h"
 #include "engine/weapons/combat.h"
+#include "engine/weapons/dropped_weapons.h"
 #include "engine/weapons/weapon.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "game/rules/match.h"
@@ -159,7 +159,8 @@ class GameServer {
     [[nodiscard]] ClientSession* find_or_create_session(const net::Endpoint& endpoint, double now);
     // Stateless handshake cookie for `endpoint`, valid for its 10-second window and the next.
     [[nodiscard]] uint64_t challenge_cookie(const net::Endpoint& endpoint, int64_t window) const;
-    [[nodiscard]] bool valid_cookie(const net::Endpoint& endpoint, uint64_t cookie, double now) const;
+    [[nodiscard]] bool valid_cookie(const net::Endpoint& endpoint, uint64_t cookie,
+                                    double now) const;
     void handle_input_command(ClientSession& session, const net::InputCommand& command, double now);
     void handle_shot(ClientSession& shooter, const net::ShotRequest& shot);
     void handle_buy(ClientSession& session, const net::BuyRequest& request);

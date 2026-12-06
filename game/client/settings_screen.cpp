@@ -25,11 +25,11 @@
 #include "game/maps/skinned_gltf.h"
 #include "game/maps/wmap_loader.h"
 #include "game/ui/front_end.h"
-#include "game/ui/training.h"
 #include "game/ui/hud.h"
+#include "game/ui/training.h"
 
-#include "engine/weapons/weapon_catalog.h"
 #include "engine/renderer/icons.h"
+#include "engine/weapons/weapon_catalog.h"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -66,11 +66,12 @@ void draw_settings_screen(SettingsContext& ctx) {
     constexpr bool inline_settings = true;
     const ImVec2 display_size = ImGui::GetIO().DisplaySize;
     const float side = std::clamp(display_size.x * 0.04f, 24.0f, 96.0f);
-    const float body_top = main_menu_open ? 40.0f : std::clamp(display_size.y * 0.05f, 24.0f, 64.0f);
+    const float body_top =
+        main_menu_open ? 40.0f : std::clamp(display_size.y * 0.05f, 24.0f, 64.0f);
     const float center_x = main_menu_open ? ui::fe::side_nav_width() + side : side;
     const float center_width = std::max(0.0f, display_size.x - center_x - side);
-    const float body_height =
-        std::max(0.0f, display_size.y - body_top - std::clamp(display_size.y * 0.04f, 16.0f, 48.0f));
+    const float body_height = std::max(0.0f, display_size.y - body_top -
+                                                 std::clamp(display_size.y * 0.04f, 16.0f, 48.0f));
     if (inline_settings) {
         push_console_style();
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
@@ -82,23 +83,19 @@ void draw_settings_screen(SettingsContext& ctx) {
         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{1.0f, 1.0f, 1.0f, 0.07f});
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4{0.08f, 0.095f, 0.115f, 0.90f});
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.12f, 0.145f, 0.175f, 1.0f});
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                              ImVec4{0.18f, 0.215f, 0.255f, 1.0f});
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{0.18f, 0.215f, 0.255f, 1.0f});
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.24f, 0.29f, 0.34f, 1.0f});
         ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4{1.0f, 1.0f, 1.0f, 0.08f});
         ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImVec4{0.55f, 0.60f, 0.66f, 1.0f});
         ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4{0.871f, 0.627f, 0.235f, 1.0f});
         ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4{0.871f, 0.627f, 0.235f, 0.85f});
-        ImGui::PushStyleColor(ImGuiCol_SliderGrabActive,
-                              ImVec4{0.93f, 0.72f, 0.36f, 1.0f});
+        ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4{0.93f, 0.72f, 0.36f, 1.0f});
         ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4{0.07f, 0.08f, 0.10f, 1.0f});
         ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4{0.871f, 0.627f, 0.235f, 0.18f});
         ImGui::PushStyleColor(ImGuiCol_TabSelected, ImVec4{0.871f, 0.627f, 0.235f, 0.16f});
-        ImGui::PushStyleColor(ImGuiCol_TabSelectedOverline,
-                              ImVec4{0.871f, 0.627f, 0.235f, 1.0f});
+        ImGui::PushStyleColor(ImGuiCol_TabSelectedOverline, ImVec4{0.871f, 0.627f, 0.235f, 1.0f});
         ImGui::PushStyleColor(ImGuiCol_TabDimmed, ImVec4{0.04f, 0.05f, 0.06f, 1.0f});
-        ImGui::PushStyleColor(ImGuiCol_TabDimmedSelected,
-                              ImVec4{0.871f, 0.627f, 0.235f, 0.10f});
+        ImGui::PushStyleColor(ImGuiCol_TabDimmedSelected, ImVec4{0.871f, 0.627f, 0.235f, 0.10f});
         ImGui::PushStyleColor(ImGuiCol_TabDimmedSelectedOverline,
                               ImVec4{0.871f, 0.627f, 0.235f, 0.80f});
         ImGui::SetNextWindowPos({center_x, body_top}, ImGuiCond_Always);
@@ -135,8 +132,7 @@ void draw_settings_screen(SettingsContext& ctx) {
     };
     const auto start_table = [](const char* id) {
         if (!ImGui::BeginTable(id, 2,
-                               ImGuiTableFlags_RowBg |
-                                   ImGuiTableFlags_SizingStretchProp |
+                               ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp |
                                    ImGuiTableFlags_NoBordersInBody)) {
             return false;
         }
@@ -158,21 +154,18 @@ void draw_settings_screen(SettingsContext& ctx) {
             ImGui::SetTooltip("%s", description);
         }
     };
-    const auto bool_row = [&](const char* label, const char* description,
-                              const char* cvar) {
+    const auto bool_row = [&](const char* label, const char* description, const char* cvar) {
         row(label, description, [&] {
             const bool value = console.get_bool(cvar);
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
-                                 ImGui::GetContentRegionAvail().x - 44.0f);
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - 44.0f);
             const bool next = settings_toggle(label, value);
             if (next != value) {
                 (void)console.set_cvar(cvar, next ? "1" : "0");
             }
         });
     };
-    const auto combo_row = [&](const char* label, const char* description,
-                               const char* cvar, int value, const char* const* items,
-                               int count) {
+    const auto combo_row = [&](const char* label, const char* description, const char* cvar,
+                               int value, const char* const* items, int count) {
         row(label, description, [&, value] {
             int selected = value;
             const std::string id = std::string{"##"} + label;
@@ -182,24 +175,22 @@ void draw_settings_screen(SettingsContext& ctx) {
             }
         });
     };
-    const auto float_row = [&](const char* label, const char* description,
-                               const char* cvar, float value, float minimum,
-                               float maximum, int precision, ImGuiSliderFlags flags) {
+    const auto float_row = [&](const char* label, const char* description, const char* cvar,
+                               float value, float minimum, float maximum, int precision,
+                               ImGuiSliderFlags flags) {
         row(label, description, [&, value, precision, flags] {
             float current = value;
             const std::string id = std::string{"##"} + label;
             const std::string display_format = std::format("%.{}f", precision);
             ImGui::SetNextItemWidth(-1.0f);
-            if (ImGui::SliderFloat(id.c_str(), &current, minimum, maximum,
-                                   display_format.c_str(), flags)) {
-                (void)console.set_cvar(cvar,
-                                       std::format("{:.{}f}", current, precision));
+            if (ImGui::SliderFloat(id.c_str(), &current, minimum, maximum, display_format.c_str(),
+                                   flags)) {
+                (void)console.set_cvar(cvar, std::format("{:.{}f}", current, precision));
             }
         });
     };
-    const auto int_row = [&](const char* label, const char* description,
-                             const char* cvar, int value, int minimum, int maximum,
-                             int step) {
+    const auto int_row = [&](const char* label, const char* description, const char* cvar,
+                             int value, int minimum, int maximum, int step) {
         row(label, description, [&, value] {
             int current = value;
             const std::string id = std::string{"##"} + label;
@@ -213,29 +204,27 @@ void draw_settings_screen(SettingsContext& ctx) {
 
     std::vector<DisplayResolution> unique_resolutions;
     for (const DisplayResolution& resolution : resolutions) {
-        const bool exists =
-            std::any_of(unique_resolutions.begin(), unique_resolutions.end(),
-                        [&](const DisplayResolution& existing) {
-                            return existing.width == resolution.width &&
-                                   existing.height == resolution.height;
-                        });
+        const bool exists = std::any_of(unique_resolutions.begin(), unique_resolutions.end(),
+                                        [&](const DisplayResolution& existing) {
+                                            return existing.width == resolution.width &&
+                                                   existing.height == resolution.height;
+                                        });
         if (!exists) {
             unique_resolutions.push_back(resolution);
         }
     }
     std::vector<int> refresh_rates;
     for (const DisplayResolution& resolution : resolutions) {
-        if (resolution.width != settings_width ||
-            resolution.height != settings_height || resolution.refresh_hz <= 0) {
+        if (resolution.width != settings_width || resolution.height != settings_height ||
+            resolution.refresh_hz <= 0) {
             continue;
         }
-        if (std::find(refresh_rates.begin(), refresh_rates.end(),
-                      resolution.refresh_hz) == refresh_rates.end()) {
+        if (std::find(refresh_rates.begin(), refresh_rates.end(), resolution.refresh_hz) ==
+            refresh_rates.end()) {
             refresh_rates.push_back(resolution.refresh_hz);
         }
     }
-    std::sort(refresh_rates.begin(), refresh_rates.end(),
-              [](int a, int b) { return a > b; });
+    std::sort(refresh_rates.begin(), refresh_rates.end(), [](int a, int b) { return a > b; });
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
     ImGui::BeginChild("##settings_rail", {rail_width, settings_body_height}, false);
@@ -288,8 +277,7 @@ void draw_settings_screen(SettingsContext& ctx) {
         if (start_table("##display_table")) {
             row("Window Mode", "Choose how the game fills the display.", [&] {
                 int mode = static_cast<int>(current_display_mode);
-                static constexpr const char* modes[] = {"Windowed", "Fullscreen",
-                                                        "Borderless"};
+                static constexpr const char* modes[] = {"Windowed", "Fullscreen", "Borderless"};
                 ImGui::SetNextItemWidth(-1.0f);
                 if (ImGui::Combo("##window_mode", &mode, modes,
                                  static_cast<int>(std::size(modes)))) {
@@ -319,10 +307,9 @@ void draw_settings_screen(SettingsContext& ctx) {
                 }
             });
             row("Refresh Rate", "Preferred refresh rate for the resolution.", [&] {
-                const std::string current_label =
-                    settings_refresh_hz == 0
-                        ? "Desktop"
-                        : std::format("{} Hz", settings_refresh_hz);
+                const std::string current_label = settings_refresh_hz == 0
+                                                      ? "Desktop"
+                                                      : std::format("{} Hz", settings_refresh_hz);
                 ImGui::SetNextItemWidth(-1.0f);
                 if (ImGui::BeginCombo("##refresh_rate", current_label.c_str())) {
                     if (ImGui::Selectable("Desktop", settings_refresh_hz == 0)) {
@@ -330,35 +317,32 @@ void draw_settings_screen(SettingsContext& ctx) {
                     }
                     for (int refresh_hz : refresh_rates) {
                         const std::string label = std::format("{} Hz", refresh_hz);
-                        if (ImGui::Selectable(label.c_str(),
-                                              settings_refresh_hz == refresh_hz)) {
+                        if (ImGui::Selectable(label.c_str(), settings_refresh_hz == refresh_hz)) {
                             settings_refresh_hz = refresh_hz;
                         }
                     }
                     ImGui::EndCombo();
                 }
             });
-            row("Apply Display",
-                "Apply the selected mode, resolution and refresh rate.", [&] {
-                    if (ImGui::Button("Apply Display", {-1.0f, 32.0f})) {
-                        std::string display_error;
-                        if (!platform.set_display_mode(
-                                current_display_mode, settings_width, settings_height,
-                                settings_refresh_hz, display_error)) {
-                            log::warn("Display change failed: {}", display_error);
-                            settings_feedback = "Display change failed.";
-                        } else {
-                            settings_feedback = "Display applied.";
-                        }
+            row("Apply Display", "Apply the selected mode, resolution and refresh rate.", [&] {
+                if (ImGui::Button("Apply Display", {-1.0f, 32.0f})) {
+                    std::string display_error;
+                    if (!platform.set_display_mode(current_display_mode, settings_width,
+                                                   settings_height, settings_refresh_hz,
+                                                   display_error)) {
+                        log::warn("Display change failed: {}", display_error);
+                        settings_feedback = "Display change failed.";
+                    } else {
+                        settings_feedback = "Display applied.";
                     }
-                });
+                }
+            });
             ImGui::EndTable();
         }
 
         section("PERFORMANCE");
         if (start_table("##performance_table")) {
-            bool_row("VSync", "Synchronize presentation with the display refresh.",
-                     "vsync");
+            bool_row("VSync", "Synchronize presentation with the display refresh.", "vsync");
             const bool fps_locked = network && network->welcome_received();
             row("FPS Limit", "Maximum rendered frames per second.", [&] {
                 ImGui::BeginDisabled(fps_locked);
@@ -388,8 +372,8 @@ void draw_settings_screen(SettingsContext& ctx) {
     } else if (settings_category == 1) {
         section("PRESET");
         {
-            static constexpr const char* preset_names[] = {"Very Low", "Low", "Medium",
-                                                           "High", "Very High"};
+            static constexpr const char* preset_names[] = {"Very Low", "Low", "Medium", "High",
+                                                           "Very High"};
             static constexpr std::array<std::array<int, 13>, 5> preset_values = {{
                 {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
                 {0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 1, 1, 0},
@@ -409,27 +393,22 @@ void draw_settings_screen(SettingsContext& ctx) {
                        console.get_int("r_hdr", 1) == values[8] &&
                        console.get_int("r_fsr", 0) == values[9] &&
                        console.get_int("r_reflex", 1) == values[10] &&
-                       console.get_bool("r_boost_player_contrast") ==
-                           (values[11] != 0) &&
+                       console.get_bool("r_boost_player_contrast") == (values[11] != 0) &&
                        console.get_bool("r_shadows") == (values[12] != 0);
             };
             const auto apply_preset = [&](const std::array<int, 13>& values) {
                 (void)console.set_cvar("r_anti_aliasing", std::to_string(values[0]));
                 (void)console.set_cvar("r_shadow_quality", std::to_string(values[1]));
                 (void)console.set_cvar("r_dynamic_shadows", std::to_string(values[2]));
-                (void)console.set_cvar("r_model_texture_detail",
-                                       std::to_string(values[3]));
-                (void)console.set_cvar("r_texture_filtering",
-                                       std::to_string(values[4]));
+                (void)console.set_cvar("r_model_texture_detail", std::to_string(values[3]));
+                (void)console.set_cvar("r_texture_filtering", std::to_string(values[4]));
                 (void)console.set_cvar("r_shader_detail", std::to_string(values[5]));
                 (void)console.set_cvar("r_particle_detail", std::to_string(values[6]));
-                (void)console.set_cvar("r_ambient_occlusion",
-                                       std::to_string(values[7]));
+                (void)console.set_cvar("r_ambient_occlusion", std::to_string(values[7]));
                 (void)console.set_cvar("r_hdr", std::to_string(values[8]));
                 (void)console.set_cvar("r_fsr", std::to_string(values[9]));
                 (void)console.set_cvar("r_reflex", std::to_string(values[10]));
-                (void)console.set_cvar("r_boost_player_contrast",
-                                       std::to_string(values[11]));
+                (void)console.set_cvar("r_boost_player_contrast", std::to_string(values[11]));
                 (void)console.set_cvar("r_shadows", std::to_string(values[12]));
                 settings_feedback = "Graphics preset applied.";
             };
@@ -443,8 +422,7 @@ void draw_settings_screen(SettingsContext& ctx) {
                 const bool selected = preset_matches(preset_values[i]);
                 if (selected) {
                     ImGui::PushStyleColor(ImGuiCol_Button, kCs2SelectedNavColor);
-                    ImGui::PushStyleColor(ImGuiCol_Text,
-                                          ImVec4{0.02f, 0.09f, 0.08f, 1.0f});
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.02f, 0.09f, 0.08f, 1.0f});
                 }
                 if (ImGui::Button(preset_names[i], {button_width, 32.0f})) {
                     apply_preset(preset_values[i]);
@@ -457,60 +435,54 @@ void draw_settings_screen(SettingsContext& ctx) {
 
         section("QUALITY");
         if (start_table("##advanced_quality_table")) {
-            static constexpr const char* aa_modes[] = {"None", "CMAA2", "2x MSAA",
-                                                       "4x MSAA", "8x MSAA"};
+            static constexpr const char* aa_modes[] = {"None", "CMAA2", "2x MSAA", "4x MSAA",
+                                                       "8x MSAA"};
             combo_row("Anti-Aliasing", "Smooths geometric edges.", "r_anti_aliasing",
                       console.get_int("r_anti_aliasing", 1), aa_modes,
                       static_cast<int>(std::size(aa_modes)));
-            static constexpr const char* shadow_quality_modes[] = {"Low", "Medium",
-                                                                   "High", "Ultra"};
+            static constexpr const char* shadow_quality_modes[] = {"Low", "Medium", "High",
+                                                                   "Ultra"};
             combo_row("Global Shadow Quality", "Shadow resolution and filtering.",
                       "r_shadow_quality", console.get_int("r_shadow_quality", 3),
-                      shadow_quality_modes,
-                      static_cast<int>(std::size(shadow_quality_modes)));
-            static constexpr const char* dynamic_shadow_modes[] = {"Off", "Sun Only",
-                                                                   "All"};
-            combo_row("Dynamic Shadows", "Which objects cast moving shadows.",
-                      "r_dynamic_shadows", console.get_int("r_dynamic_shadows", 2),
-                      dynamic_shadow_modes,
+                      shadow_quality_modes, static_cast<int>(std::size(shadow_quality_modes)));
+            static constexpr const char* dynamic_shadow_modes[] = {"Off", "Sun Only", "All"};
+            combo_row("Dynamic Shadows", "Which objects cast moving shadows.", "r_dynamic_shadows",
+                      console.get_int("r_dynamic_shadows", 2), dynamic_shadow_modes,
                       static_cast<int>(std::size(dynamic_shadow_modes)));
             static constexpr const char* detail_modes[] = {"Low", "Medium", "High"};
             combo_row("Model / Texture Detail", "Model and texture quality.",
-                      "r_model_texture_detail",
-                      console.get_int("r_model_texture_detail", 2), detail_modes,
+                      "r_model_texture_detail", console.get_int("r_model_texture_detail", 2),
+                      detail_modes, static_cast<int>(std::size(detail_modes)));
+            static constexpr const char* filtering_modes[] = {"Bilinear",       "Trilinear",
+                                                              "Anisotropic 2x", "Anisotropic 4x",
+                                                              "Anisotropic 8x", "Anisotropic 16x"};
+            combo_row("Texture Filtering", "Texture sampling quality.", "r_texture_filtering",
+                      console.get_int("r_texture_filtering", 4), filtering_modes,
+                      static_cast<int>(std::size(filtering_modes)));
+            combo_row("Shader Detail", "Shader complexity and effects.", "r_shader_detail",
+                      console.get_int("r_shader_detail", 2), detail_modes,
                       static_cast<int>(std::size(detail_modes)));
-            static constexpr const char* filtering_modes[] = {
-                "Bilinear",       "Trilinear",      "Anisotropic 2x",
-                "Anisotropic 4x", "Anisotropic 8x", "Anisotropic 16x"};
-            combo_row("Texture Filtering", "Texture sampling quality.",
-                      "r_texture_filtering", console.get_int("r_texture_filtering", 4),
-                      filtering_modes, static_cast<int>(std::size(filtering_modes)));
-            combo_row("Shader Detail", "Shader complexity and effects.",
-                      "r_shader_detail", console.get_int("r_shader_detail", 2),
-                      detail_modes, static_cast<int>(std::size(detail_modes)));
-            combo_row("Particle Detail", "Particle count and quality.",
-                      "r_particle_detail", console.get_int("r_particle_detail", 2),
-                      detail_modes, static_cast<int>(std::size(detail_modes)));
+            combo_row("Particle Detail", "Particle count and quality.", "r_particle_detail",
+                      console.get_int("r_particle_detail", 2), detail_modes,
+                      static_cast<int>(std::size(detail_modes)));
             static constexpr const char* ao_modes[] = {"Off", "Low", "Medium", "High"};
-            combo_row("Ambient Occlusion", "Contact shadows in creases.",
-                      "r_ambient_occlusion", console.get_int("r_ambient_occlusion", 0),
-                      ao_modes, static_cast<int>(std::size(ao_modes)));
+            combo_row("Ambient Occlusion", "Contact shadows in creases.", "r_ambient_occlusion",
+                      console.get_int("r_ambient_occlusion", 0), ao_modes,
+                      static_cast<int>(std::size(ao_modes)));
             static constexpr const char* hdr_modes[] = {"Performance", "Quality"};
             combo_row("High Dynamic Range", "HDR rendering quality.", "r_hdr",
                       console.get_int("r_hdr", 1), hdr_modes,
                       static_cast<int>(std::size(hdr_modes)));
-            static constexpr const char* fsr_modes[] = {"Disabled", "Quality",
-                                                        "Balanced", "Performance"};
+            static constexpr const char* fsr_modes[] = {"Disabled", "Quality", "Balanced",
+                                                        "Performance"};
             combo_row("FidelityFX Super Resolution", "AMD upscaling mode.", "r_fsr",
                       console.get_int("r_fsr", 0), fsr_modes,
                       static_cast<int>(std::size(fsr_modes)));
-            static constexpr const char* reflex_modes[] = {"Off", "Enabled",
-                                                           "Enabled + Boost"};
+            static constexpr const char* reflex_modes[] = {"Off", "Enabled", "Enabled + Boost"};
             combo_row("NVIDIA Reflex Low Latency", "Reduce input latency.", "r_reflex",
                       console.get_int("r_reflex", 1), reflex_modes,
                       static_cast<int>(std::size(reflex_modes)));
-            bool_row("Boost Player Contrast",
-                     "Improve player visibility against the environment.",
+            bool_row("Boost Player Contrast", "Improve player visibility against the environment.",
                      "r_boost_player_contrast");
             bool_row("Render Shadows", "Enable dynamic shadow rendering.", "r_shadows");
             ImGui::EndTable();
@@ -528,8 +500,7 @@ void draw_settings_screen(SettingsContext& ctx) {
         }
         section("VOICE");
         if (start_table("##audio_voice_table")) {
-            bool_row("Voice Chat", "Enable incoming and outgoing voice.",
-                     "voice_modenable");
+            bool_row("Voice Chat", "Enable incoming and outgoing voice.", "voice_modenable");
             ImGui::EndTable();
         }
     } else if (settings_category == 3) {
@@ -554,15 +525,11 @@ void draw_settings_screen(SettingsContext& ctx) {
             const ImVec2 preview_center{(preview_min.x + preview_max.x) * 0.5f,
                                         (preview_min.y + preview_max.y) * 0.5f};
             ImDrawList* draw = ImGui::GetWindowDrawList();
-            draw->AddRectFilled(preview_min, preview_max, IM_COL32(14, 17, 21, 255),
-                                8.0f);
-            draw->AddRect(preview_min, preview_max, IM_COL32(255, 255, 255, 26), 8.0f,
-                          0, 1.0f);
-            draw->AddLine({preview_min.x, preview_center.y},
-                          {preview_max.x, preview_center.y},
+            draw->AddRectFilled(preview_min, preview_max, IM_COL32(14, 17, 21, 255), 8.0f);
+            draw->AddRect(preview_min, preview_max, IM_COL32(255, 255, 255, 26), 8.0f, 0, 1.0f);
+            draw->AddLine({preview_min.x, preview_center.y}, {preview_max.x, preview_center.y},
                           IM_COL32(255, 255, 255, 12), 1.0f);
-            draw->AddLine({preview_center.x, preview_min.y},
-                          {preview_center.x, preview_max.y},
+            draw->AddLine({preview_center.x, preview_min.y}, {preview_center.x, preview_max.y},
                           IM_COL32(255, 255, 255, 12), 1.0f);
             draw_crosshair_preview(draw, preview_center, 4.0f, crosshair_style,
                                    console.get_float("cl_crosshair_length", 5.0f),
@@ -575,8 +542,8 @@ void draw_settings_screen(SettingsContext& ctx) {
         }
         section("CROSSHAIR");
         if (start_table("##gameplay_crosshair_table")) {
-            static constexpr const char* styles[] = {"Cross", "Dynamic Cross", "Dot",
-                                                     "Circle", "Square"};
+            static constexpr const char* styles[] = {"Cross", "Dynamic Cross", "Dot", "Circle",
+                                                     "Square"};
             static constexpr int style_values[] = {4, 2, 6, 3, 8};
             row("Style", "Crosshair shape.", [&] {
                 int style_index = 0;
@@ -593,68 +560,49 @@ void draw_settings_screen(SettingsContext& ctx) {
                 }
             });
             float_row("Length", "Crosshair line length.", "cl_crosshair_length",
-                      console.get_float("cl_crosshair_length", 5.0f), 0.0f, 20.0f, 1,
-                      0);
+                      console.get_float("cl_crosshair_length", 5.0f), 0.0f, 20.0f, 1, 0);
             float_row("Gap", "Space between lines.", "cl_crosshair_gap",
                       console.get_float("cl_crosshair_gap", 0.0f), -10.0f, 20.0f, 1, 0);
-            float_row(
-                "Thickness", "Crosshair line thickness.", "cl_crosshair_thickness",
-                console.get_float("cl_crosshair_thickness", 0.5f), 0.0f, 8.0f, 1, 0);
+            float_row("Thickness", "Crosshair line thickness.", "cl_crosshair_thickness",
+                      console.get_float("cl_crosshair_thickness", 0.5f), 0.0f, 8.0f, 1, 0);
             bool_row("T-Style", "Hide the top crosshair line.", "cl_crosshair_t");
             bool_row("Center Dot", "Draw a centre dot.", "cl_crosshairdot");
             bool_row("Outline", "Draw a dark outline.", "cl_crosshair_drawoutline");
             row("Colour", "Crosshair colour and opacity.", [&] {
                 float color[4] = {
-                    static_cast<float>(console.get_int("cl_crosshaircolor_r", 80)) /
-                        255.0f,
-                    static_cast<float>(console.get_int("cl_crosshaircolor_g", 255)) /
-                        255.0f,
-                    static_cast<float>(console.get_int("cl_crosshaircolor_b", 120)) /
-                        255.0f,
-                    static_cast<float>(console.get_int("cl_crosshaircolor_a", 230)) /
-                        255.0f};
+                    static_cast<float>(console.get_int("cl_crosshaircolor_r", 80)) / 255.0f,
+                    static_cast<float>(console.get_int("cl_crosshaircolor_g", 255)) / 255.0f,
+                    static_cast<float>(console.get_int("cl_crosshaircolor_b", 120)) / 255.0f,
+                    static_cast<float>(console.get_int("cl_crosshaircolor_a", 230)) / 255.0f};
                 ImGui::SetNextItemWidth(-1.0f);
-                if (ImGui::ColorEdit4("##crosshair_colour", color,
-                                      ImGuiColorEditFlags_NoInputs)) {
-                    (void)console.set_cvar(
-                        "cl_crosshaircolor_r",
-                        std::to_string(static_cast<int>(color[0] * 255.0f)));
-                    (void)console.set_cvar(
-                        "cl_crosshaircolor_g",
-                        std::to_string(static_cast<int>(color[1] * 255.0f)));
-                    (void)console.set_cvar(
-                        "cl_crosshaircolor_b",
-                        std::to_string(static_cast<int>(color[2] * 255.0f)));
-                    (void)console.set_cvar(
-                        "cl_crosshaircolor_a",
-                        std::to_string(static_cast<int>(color[3] * 255.0f)));
+                if (ImGui::ColorEdit4("##crosshair_colour", color, ImGuiColorEditFlags_NoInputs)) {
+                    (void)console.set_cvar("cl_crosshaircolor_r",
+                                           std::to_string(static_cast<int>(color[0] * 255.0f)));
+                    (void)console.set_cvar("cl_crosshaircolor_g",
+                                           std::to_string(static_cast<int>(color[1] * 255.0f)));
+                    (void)console.set_cvar("cl_crosshaircolor_b",
+                                           std::to_string(static_cast<int>(color[2] * 255.0f)));
+                    (void)console.set_cvar("cl_crosshaircolor_a",
+                                           std::to_string(static_cast<int>(color[3] * 255.0f)));
                 }
             });
             row("Outline Colour", "Outline colour and opacity.", [&] {
                 float color[4] = {
-                    static_cast<float>(console.get_int("cl_crosshairoutline_r", 0)) /
-                        255.0f,
-                    static_cast<float>(console.get_int("cl_crosshairoutline_g", 0)) /
-                        255.0f,
-                    static_cast<float>(console.get_int("cl_crosshairoutline_b", 0)) /
-                        255.0f,
-                    static_cast<float>(console.get_int("cl_crosshairoutline_a", 180)) /
-                        255.0f};
+                    static_cast<float>(console.get_int("cl_crosshairoutline_r", 0)) / 255.0f,
+                    static_cast<float>(console.get_int("cl_crosshairoutline_g", 0)) / 255.0f,
+                    static_cast<float>(console.get_int("cl_crosshairoutline_b", 0)) / 255.0f,
+                    static_cast<float>(console.get_int("cl_crosshairoutline_a", 180)) / 255.0f};
                 ImGui::SetNextItemWidth(-1.0f);
                 if (ImGui::ColorEdit4("##crosshair_outline_colour", color,
                                       ImGuiColorEditFlags_NoInputs)) {
-                    (void)console.set_cvar(
-                        "cl_crosshairoutline_r",
-                        std::to_string(static_cast<int>(color[0] * 255.0f)));
-                    (void)console.set_cvar(
-                        "cl_crosshairoutline_g",
-                        std::to_string(static_cast<int>(color[1] * 255.0f)));
-                    (void)console.set_cvar(
-                        "cl_crosshairoutline_b",
-                        std::to_string(static_cast<int>(color[2] * 255.0f)));
-                    (void)console.set_cvar(
-                        "cl_crosshairoutline_a",
-                        std::to_string(static_cast<int>(color[3] * 255.0f)));
+                    (void)console.set_cvar("cl_crosshairoutline_r",
+                                           std::to_string(static_cast<int>(color[0] * 255.0f)));
+                    (void)console.set_cvar("cl_crosshairoutline_g",
+                                           std::to_string(static_cast<int>(color[1] * 255.0f)));
+                    (void)console.set_cvar("cl_crosshairoutline_b",
+                                           std::to_string(static_cast<int>(color[2] * 255.0f)));
+                    (void)console.set_cvar("cl_crosshairoutline_a",
+                                           std::to_string(static_cast<int>(color[3] * 255.0f)));
                 }
             });
             ImGui::EndTable();
@@ -662,46 +610,37 @@ void draw_settings_screen(SettingsContext& ctx) {
     } else {
         section("MOUSE");
         if (start_table("##input_mouse_table")) {
-            row("Keyboard Layout", "Displayed key names follow this layout.", [&] {
-                ImGui::TextUnformatted(platform.keyboard_layout_name().c_str());
-            });
+            row("Keyboard Layout", "Displayed key names follow this layout.",
+                [&] { ImGui::TextUnformatted(platform.keyboard_layout_name().c_str()); });
             float_row("Sensitivity", "CS2 mouse sensitivity multiplier.", "sensitivity",
                       console.get_float("sensitivity", 2.5f), 0.0001f, 8.0f, 2,
                       ImGuiSliderFlags_Logarithmic);
             float_row("Horizontal Sensitivity", "Degrees per mouse count.", "m_yaw",
                       console.get_float("m_yaw", 0.022f), 0.001f, 1.0f, 3, 0);
-            float_row("Vertical Sensitivity", "Vertical degrees per mouse count.",
-                      "m_pitch", console.get_float("m_pitch", 0.022f), 0.001f, 1.0f, 3,
-                      0);
-            bool_row("Invert Vertical Look", "Reverse vertical mouse movement.",
-                     "mouse_inverty");
-            float_row("Vertical Scale", "Scale vertical sensitivity.",
-                      "sensitivity_y_scale",
+            float_row("Vertical Sensitivity", "Vertical degrees per mouse count.", "m_pitch",
+                      console.get_float("m_pitch", 0.022f), 0.001f, 1.0f, 3, 0);
+            bool_row("Invert Vertical Look", "Reverse vertical mouse movement.", "mouse_inverty");
+            float_row("Vertical Scale", "Scale vertical sensitivity.", "sensitivity_y_scale",
                       console.get_float("sensitivity_y_scale", 1.0f), 0.1f, 2.0f, 2, 0);
             int_row("Mouse DPI", "Mouse DPI used for the distance readout.", "dpi",
                     console.get_int("dpi", mouse_dpi), 100, 32000, 100);
             row("360 Distance", "Approximate distance for a full turn.", [&] {
                 const int dpi = std::max(console.get_int("dpi", mouse_dpi), 100);
-                const float sensitivity =
-                    std::max(console.get_float("sensitivity", 2.5f), 0.0001f);
+                const float sensitivity = std::max(console.get_float("sensitivity", 2.5f), 0.0001f);
                 const float yaw = std::max(console.get_float("m_yaw", 0.022f), 0.001f);
-                const float cm360 =
-                    914.4f / (static_cast<float>(dpi) * sensitivity * yaw);
+                const float cm360 = 914.4f / (static_cast<float>(dpi) * sensitivity * yaw);
                 ImGui::Text("%.2f cm", cm360);
             });
             ImGui::EndTable();
         }
         section("KEY BINDINGS");
-        ImGui::TextDisabled("Keyboard layout: %s",
-                            platform.keyboard_layout_name().c_str());
+        ImGui::TextDisabled("Keyboard layout: %s", platform.keyboard_layout_name().c_str());
         ImGui::TextDisabled("Bindings use physical key positions.");
         ImGui::Spacing();
         if (ImGui::BeginTable("bindings", 2,
-                              ImGuiTableFlags_RowBg |
-                                  ImGuiTableFlags_SizingStretchProp |
+                              ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp |
                                   ImGuiTableFlags_BordersInnerH)) {
-            ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch,
-                                    0.55f);
+            ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch, 0.55f);
             ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthStretch, 0.45f);
             ImGui::TableHeadersRow();
             for (int i = 0; i < static_cast<int>(InputAction::count); ++i) {
@@ -715,10 +654,8 @@ void draw_settings_screen(SettingsContext& ctx) {
                     ImGui::TextUnformatted("Mouse 1");
                     continue;
                 }
-                const std::string key =
-                    platform.scancode_display_name(platform.binding(action));
-                if (ImGui::Button((key + "##bind" + std::to_string(i)).c_str(),
-                                  {-1.0f, 26.0f})) {
+                const std::string key = platform.scancode_display_name(platform.binding(action));
+                if (ImGui::Button((key + "##bind" + std::to_string(i)).c_str(), {-1.0f, 26.0f})) {
                     g_binding_action = i;
                 }
                 if (g_binding_action == i) {
@@ -813,9 +750,8 @@ void draw_settings_screen(SettingsContext& ctx) {
     ImGui::SameLine(ImGui::GetWindowWidth() - 206.0f);
     if (primary_button("Apply", {88.0f, 32.0f})) {
         std::string settings_error;
-        if (!platform.set_display_mode(current_display_mode, settings_width,
-                                       settings_height, settings_refresh_hz,
-                                       settings_error)) {
+        if (!platform.set_display_mode(current_display_mode, settings_width, settings_height,
+                                       settings_refresh_hz, settings_error)) {
             log::warn("Display change failed: {}", settings_error);
             settings_feedback = "Display change failed.";
         } else if (!console.save_config(settings_error)) {

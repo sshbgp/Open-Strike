@@ -6,22 +6,22 @@
 #include "engine/core/log.h"
 #include "engine/input/input.h"
 #include "engine/movement/movement.h"
+#include "engine/networking/control_server.h"
 #include "engine/networking/network_client.h"
 #include "engine/networking/udp_socket.h"
 #include "engine/platform/platform.h"
 #include "engine/renderer/renderer.h"
-#include "engine/weapons/scope.h"
 #include "engine/weapons/combat.h"
+#include "engine/weapons/dropped_weapons.h"
+#include "engine/weapons/scope.h"
 #include "engine/weapons/weapon.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "game/bots/bots.h"
+#include "game/client/console_window.h"
 #include "game/client/effects.h"
 #include "game/client/game_audio.h"
 #include "game/client/grenades.h"
-#include "engine/networking/control_server.h"
-#include "engine/weapons/dropped_weapons.h"
 #include "game/client/loadout.h"
-#include "game/client/console_window.h"
 #include "game/client/main_menu.h"
 #include "game/client/meshes.h"
 #include "game/client/settings_screen.h"
@@ -35,11 +35,11 @@
 #include "game/maps/viewmodel_animator.h"
 #include "game/maps/wmap_loader.h"
 #include "game/ui/front_end.h"
-#include "game/ui/training.h"
 #include "game/ui/hud.h"
+#include "game/ui/training.h"
 
-#include "engine/weapons/weapon_catalog.h"
 #include "engine/renderer/icons.h"
+#include "engine/weapons/weapon_catalog.h"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -54,10 +54,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <set>
 #include <format>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -124,7 +124,6 @@ void forward_sdl_event(const void* event) {
     return std::filesystem::current_path();
 }
 
-
 } // namespace
 
 int main(int argc, char** argv) {
@@ -161,7 +160,8 @@ int main(int argc, char** argv) {
     std::set<std::string> console_held, console_held_last; // console "+attack" etc.
     DroppedWeapons dropped_weapons;
     bool drop_requested = false;
-    std::vector<bool> bot_was_alive; // per bot, last frame // "drop" console command, handled with the G key
+    std::vector<bool>
+        bot_was_alive; // per bot, last frame // "drop" console command, handled with the G key
     bool force_buy_menu = false;
     bool start_console = false;
     bool explicit_map = false;
@@ -309,7 +309,8 @@ int main(int argc, char** argv) {
         std::string map_error;
         if (!maps::load_runtime_map(path, loaded, map_error)) {
             // Uncompiled maps only exist as .wmap source; the loader reads those directly.
-            const std::filesystem::path source = std::filesystem::path{path}.replace_extension(".wmap");
+            const std::filesystem::path source =
+                std::filesystem::path{path}.replace_extension(".wmap");
             std::string source_error;
             if (path.ends_with(".bsp") && std::filesystem::exists(source) &&
                 maps::load_runtime_map(source.string(), loaded, source_error)) {
@@ -325,8 +326,7 @@ int main(int argc, char** argv) {
         nav_dirty = true;
         log::info("Loaded map '{}' ({} brushes, {} T spawns, {} CT spawns, "
                   "{} bombsites, {} props, {} lights, {} timer zones)",
-                  runtime_map.name, runtime_map.brushes.size(),
-                  runtime_map.terrorist_spawns.size(),
+                  runtime_map.name, runtime_map.brushes.size(), runtime_map.terrorist_spawns.size(),
                   runtime_map.counter_terrorist_spawns.size(), runtime_map.bombsites.size(),
                   runtime_map.props.size(), runtime_map.lights.size(),
                   runtime_map.timer_zones.size());
@@ -364,7 +364,8 @@ int main(int argc, char** argv) {
     };
     if (!map_path.empty()) {
         // "--map default" = assets/maps/default.bsp, else .wmap (same as the console "map").
-        if (map_path.find_first_of("/\\") == std::string::npos && !std::filesystem::path(map_path).has_extension()) {
+        if (map_path.find_first_of("/\\") == std::string::npos &&
+            !std::filesystem::path(map_path).has_extension()) {
             const std::string bsp = "assets/maps/" + map_path + ".bsp";
             map_path = std::filesystem::exists(bsp) ? bsp : "assets/maps/" + map_path + ".wmap";
         }
@@ -485,8 +486,9 @@ int main(int argc, char** argv) {
             maps::GeometryMesh authored;
             std::string authored_error;
             const std::string authored_path = "assets/models/viewmodels/" + def.model + ".glb";
-            if (maps::SkinnedModel rig; maps::load_skinned_gltf(authored_path, rig, authored_error) &&
-                                        !rig.joints.empty()) {
+            if (maps::SkinnedModel rig;
+                maps::load_skinned_gltf(authored_path, rig, authored_error) &&
+                !rig.joints.empty()) {
                 viewmodel_rig_clips[id] = maps::find_viewmodel_clips(rig, def.id);
                 viewmodel_rigs[id] = std::move(rig);
                 viewmodel_authored[id] = true;
@@ -510,7 +512,7 @@ int main(int argc, char** argv) {
     double viewmodel_fire_seen = -10.0;    // last shot already sent to the viewmodel animator
     bool viewmodel_was_reloading = false;
     std::string viewmodel_pending_play; // set by the viewmodel_play console command
-    float viewmodel_sway_x = 0.0f;         // lags behind mouse look
+    float viewmodel_sway_x = 0.0f;      // lags behind mouse look
     float viewmodel_sway_y = 0.0f;
     maps::ViewmodelAnimator viewmodel_animator;
     const auto viewmodel_rig = [&]() -> const maps::SkinnedModel* {
@@ -522,17 +524,21 @@ int main(int argc, char** argv) {
     std::filesystem::file_time_type viewmodel_rig_stamp{};
     const auto update_viewmodel = [&]() {
         // Hot reload: re-exporting the held weapon's viewmodel (e.g. from Blender) swaps it in.
-        if (const double now = now_seconds(); now - viewmodel_rig_checked > 1.0 && shown_viewmodel < viewmodel_rigs.size()) {
+        if (const double now = now_seconds();
+            now - viewmodel_rig_checked > 1.0 && shown_viewmodel < viewmodel_rigs.size()) {
             viewmodel_rig_checked = now;
             const WeaponId held = shown_viewmodel;
-            const std::string path = "assets/models/viewmodels/" + weapon_catalog()[held].model + ".glb";
+            const std::string path =
+                "assets/models/viewmodels/" + weapon_catalog()[held].model + ".glb";
             std::error_code ec;
             const auto stamp = std::filesystem::last_write_time(path, ec);
-            if (!ec && viewmodel_rig_stamp != std::filesystem::file_time_type{} && stamp != viewmodel_rig_stamp) {
+            if (!ec && viewmodel_rig_stamp != std::filesystem::file_time_type{} &&
+                stamp != viewmodel_rig_stamp) {
                 maps::SkinnedModel rig;
                 std::string reload_error;
                 if (maps::load_skinned_gltf(path, rig, reload_error) && !rig.joints.empty()) {
-                    viewmodel_rig_clips[held] = maps::find_viewmodel_clips(rig, weapon_catalog()[held].id);
+                    viewmodel_rig_clips[held] =
+                        maps::find_viewmodel_clips(rig, weapon_catalog()[held].id);
                     viewmodel_rigs[held] = std::move(rig);
                     shown_viewmodel = kNoWeapon; // re-show below
                     log::info("Reloaded viewmodel {}", path);
@@ -618,19 +624,23 @@ int main(int argc, char** argv) {
             }
             character.clips[state_index] = clip >= 0 ? clip : character.idle_clip;
         }
-        constexpr std::array<const char*, 5> kHolds{"rifle", "shotgun", "sniper", "pistol", "knife"};
+        constexpr std::array<const char*, 5> kHolds{"rifle", "shotgun", "sniper", "pistol",
+                                                    "knife"};
         constexpr std::array<const char*, 4> kHoldClips{"hold_", "fire_", "reload_", "switching_"};
         for (std::size_t h = 0; h < kHolds.size(); ++h) {
             for (std::size_t c = 0; c < kHoldClips.size(); ++c) {
-                character.held[h][c] = find_clip(character.model, std::string{kHoldClips[c]} + kHolds[h]);
+                character.held[h][c] =
+                    find_clip(character.model, std::string{kHoldClips[c]} + kHolds[h]);
             }
         }
-        constexpr std::array<maps::AnimationState, 3> kGaits{
-            maps::AnimationState::walk, maps::AnimationState::run, maps::AnimationState::crouch_walk};
+        constexpr std::array<maps::AnimationState, 3> kGaits{maps::AnimationState::walk,
+                                                             maps::AnimationState::run,
+                                                             maps::AnimationState::crouch_walk};
         for (std::size_t g = 0; g < kGaits.size(); ++g) {
             const int forward = character.clips[static_cast<std::size_t>(kGaits[g])];
             const std::string base = maps::animation_state_name(kGaits[g]);
-            const std::array<std::string, 4> names{base, base + "_left", base + "_back", base + "_right"};
+            const std::array<std::string, 4> names{base, base + "_left", base + "_back",
+                                                   base + "_right"};
             for (std::size_t d = 0; d < names.size(); ++d) {
                 const int clip = find_clip(character.model, names[d]);
                 character.directional[g][d] = clip >= 0 ? clip : forward;
@@ -662,7 +672,8 @@ int main(int argc, char** argv) {
             const float along = std::abs(std::cos(a));
             const float across = std::abs(std::sin(a));
             const float direction_scale =
-                (along * (std::cos(a) >= 0.0f ? 1.0f : 0.8f) + across * 0.55f) / std::max(along + across, 1e-3f);
+                (along * (std::cos(a) >= 0.0f ? 1.0f : 0.8f) + across * 0.55f) /
+                std::max(along + across, 1e-3f);
             const float reference = animation.ducking > 0.5f              ? 59.0f
                                     : animation.horizontal_speed > 160.0f ? 162.0f
                                                                           : 80.0f;
@@ -692,10 +703,11 @@ int main(int argc, char** argv) {
         const std::array<int, 4>* held = nullptr;
         if (is_valid_weapon(weapon) && machine.state() != maps::AnimationState::death) {
             const WeaponDef& def = weapon_def(weapon);
-            const std::size_t kind = def.melee ? 4 : def.category == WeaponCategory::pistol ? 3
-                                                 : def.pellets > 1                           ? 1
-                                                 : def.zoom_fov > 0.0f                       ? 2
-                                                                                             : 0;
+            const std::size_t kind = def.melee                                ? 4
+                                     : def.category == WeaponCategory::pistol ? 3
+                                     : def.pellets > 1                        ? 1
+                                     : def.zoom_fov > 0.0f                    ? 2
+                                                                              : 0;
             held = character.held[kind][0] >= 0 ? &character.held[kind] : nullptr;
         }
         if (machine.upper_weight() > 0.0f) {
@@ -704,11 +716,13 @@ int main(int argc, char** argv) {
                                : machine.upper_state() == maps::AnimationState::reload ? (*held)[2]
                                                                                        : (*held)[3];
             if (action >= 0) {
-                const float end = character.model.clips[static_cast<std::size_t>(action)].duration - 0.02f;
+                const float end =
+                    character.model.clips[static_cast<std::size_t>(action)].duration - 0.02f;
                 upper = {action, std::clamp(machine.upper_time(), 0.0f, std::max(0.0f, end)), 1.0f,
                          &character.upper_mask};
             } else {
-                const auto [upper_clip, upper_time] = clip_time(machine.upper_state(), machine.upper_time());
+                const auto [upper_clip, upper_time] =
+                    clip_time(machine.upper_state(), machine.upper_time());
                 upper = {upper_clip, upper_time, machine.upper_weight(), &character.upper_mask};
             }
         } else if (held != nullptr) {
@@ -730,24 +744,27 @@ int main(int argc, char** argv) {
                 const float ly = -foot[2] * character.scale;
                 const float x = position.x + lx * c - ly * s;
                 const float y = position.y + lx * s + ly * c;
-                return (world.floor_height(x, y, position.z + 24.0f) - position.z) / character.scale;
+                return (world.floor_height(x, y, position.z + 24.0f) - position.z) /
+                       character.scale;
             };
         }
         // Locomotion blends the two direction clips around the movement angle (0 forward, 90 left,
         // 180 back, 270 right); all directions of a gait share one cycle length.
-        const auto sample = [&](maps::AnimationState anim_state, int base_clip, float t, auto&& sampler) {
+        const auto sample = [&](maps::AnimationState anim_state, int base_clip, float t,
+                                auto&& sampler) {
             const std::array<int, 4>* directions =
-                anim_state == maps::AnimationState::walk        ? &character.directional[0]
+                anim_state == maps::AnimationState::walk          ? &character.directional[0]
                 : anim_state == maps::AnimationState::run         ? &character.directional[1]
                 : anim_state == maps::AnimationState::crouch_walk ? &character.directional[2]
                                                                   : nullptr;
             if (directions == nullptr) {
                 // Turning in place: shuffle with the side-step walk (left = index 1, right = 3).
                 if (machine.turning() != 0 && (anim_state == maps::AnimationState::idle ||
-                                                anim_state == maps::AnimationState::crouch_idle)) {
+                                               anim_state == maps::AnimationState::crouch_idle)) {
                     const std::size_t gait = anim_state == maps::AnimationState::idle ? 0 : 2;
                     const int step = character.directional[gait][machine.turning() > 0 ? 1 : 3];
-                    return maps::blend_skin_palettes(sampler(base_clip, t), sampler(step, t * 1.5f), 0.8f);
+                    return maps::blend_skin_palettes(sampler(base_clip, t), sampler(step, t * 1.5f),
+                                                     0.8f);
                 }
                 return sampler(base_clip, t);
             }
@@ -757,7 +774,9 @@ int main(int argc, char** argv) {
             const int a = (*directions)[index];
             const int b = (*directions)[(index + 1) % 4];
             auto pose = sampler(a, t);
-            return a == b || weight < 0.01f ? pose : maps::blend_skin_palettes(pose, sampler(b, t), weight);
+            return a == b || weight < 0.01f
+                       ? pose
+                       : maps::blend_skin_palettes(pose, sampler(b, t), weight);
         };
         const auto skin = [&](int c, float t) {
             return maps::sample_skin_palette_layered(character.model, c, t, upper, body);
@@ -766,8 +785,9 @@ int main(int argc, char** argv) {
         if (machine.blend() < 0.999f) {
             const auto [previous_clip, previous_time] =
                 clip_time(machine.previous_state(), machine.previous_time());
-            palette = maps::blend_skin_palettes(sample(machine.previous_state(), previous_clip, previous_time, skin),
-                                                palette, machine.blend());
+            palette = maps::blend_skin_palettes(
+                sample(machine.previous_state(), previous_clip, previous_time, skin), palette,
+                machine.blend());
         }
         // Death: a ragdoll takes over from the last living pose and falls onto the real floor.
         if (machine.state() == maps::AnimationState::death && character.scale > 1.0f) {
@@ -778,23 +798,27 @@ int main(int argc, char** argv) {
             if (!ragdoll.active()) {
                 const auto [previous_clip, previous_time] =
                     clip_time(machine.previous_state(), machine.previous_time());
-                const auto living = sample(machine.previous_state(), previous_clip, previous_time, [&](int c2, float t2) {
-                    return maps::sample_bone_world_matrices_layered(character.model, c2, t2, upper, body);
-                });
+                const auto living = sample(machine.previous_state(), previous_clip, previous_time,
+                                           [&](int c2, float t2) {
+                                               return maps::sample_bone_world_matrices_layered(
+                                                   character.model, c2, t2, upper, body);
+                                           });
                 // Falls backwards (away from where it faced), with some sideways variety.
                 const float side = std::sin(time_offset * 12.9898f) * 1.2f;
                 const float move = std::min(animation.horizontal_speed, 250.0f) / character.scale;
                 const float move_angle = machine.move_angle() * (kPi / 180.0f);
-                ragdoll.start(character.model, living,
-                              {std::cos(move_angle) * move * 0.6f, std::sin(move_angle) * move * 0.6f, 0.0f},
-                              {-2.6f, side, 0.6f});
+                ragdoll.start(
+                    character.model, living,
+                    {std::cos(move_angle) * move * 0.6f, std::sin(move_angle) * move * 0.6f, 0.0f},
+                    {-2.6f, side, 0.6f});
             }
             ragdoll.step(dt, [&](const std::array<float, 3>& p) {
                 const float lx = p[0] * character.scale;
                 const float ly = p[1] * character.scale;
                 const float x = position.x + lx * c - ly * s;
                 const float y = position.y + lx * s + ly * c;
-                return (world.floor_height(x, y, position.z + p[2] * character.scale + 8.0f) - position.z) /
+                return (world.floor_height(x, y, position.z + p[2] * character.scale + 8.0f) -
+                        position.z) /
                        character.scale;
             });
             palette = maps::skin_palette_from_world(character.model, ragdoll.world_matrices());
@@ -816,10 +840,10 @@ int main(int argc, char** argv) {
                 return maps::sample_bone_world_matrices_layered(character.model, c, t, upper, body);
             });
             if (character.socket < static_cast<int>(socket_world.size())) {
-                glm::mat4 player_model = glm::translate(
-                    glm::mat4(1.0f), glm::vec3{position.x, position.y, position.z});
-                player_model =
-                    glm::rotate(player_model, glm::radians(machine.body_yaw()), glm::vec3{0.0f, 0.0f, 1.0f});
+                glm::mat4 player_model =
+                    glm::translate(glm::mat4(1.0f), glm::vec3{position.x, position.y, position.z});
+                player_model = glm::rotate(player_model, glm::radians(machine.body_yaw()),
+                                           glm::vec3{0.0f, 0.0f, 1.0f});
                 const glm::mat4 model_scale =
                     glm::scale(glm::mat4(1.0f), glm::vec3{character.scale});
                 const glm::mat4 socket =
@@ -828,15 +852,16 @@ int main(int argc, char** argv) {
                     glm::inverse(model_scale);
                 // Weapons are authored barrel -X, top +Z, grip at the origin. In the aim pose the
                 // mannequin's socket frame is X->+Y, Y->-Z, Z->-X (pinned by the
-                // MannequinGaitsAndWeaponSocket test), so this fixed turn points the barrel forward,
-                // the top up, and puts the grip in the hand.
+                // MannequinGaitsAndWeaponSocket test), so this fixed turn points the barrel
+                // forward, the top up, and puts the grip in the hand.
                 const glm::mat4 kWeaponInSocket{{0.0f, 0.0f, 1.0f, 0.0f},
                                                 {-1.0f, 0.0f, 0.0f, 0.0f},
                                                 {0.0f, -1.0f, 0.0f, 0.0f},
                                                 {0.0f, 0.0f, 0.0f, 1.0f}};
                 const glm::mat4 weapon_local =
-                    character.scale > 1.0f ? kWeaponInSocket
-                                           : glm::translate(glm::mat4(1.0f), glm::vec3{10.0f, 0.0f, 0.0f});
+                    character.scale > 1.0f
+                        ? kWeaponInSocket
+                        : glm::translate(glm::mat4(1.0f), glm::vec3{10.0f, 0.0f, 0.0f});
                 render_player.weapon_transform =
                     array_from_matrix(player_model * socket * weapon_local);
                 render_player.weapon_slot = static_cast<int>(weapon) + 1;
@@ -884,7 +909,7 @@ int main(int argc, char** argv) {
     double practice_first_shot = 0.0;
     double practice_ttk_sum = 0.0;
     int practice_ttk_count = 0;
-    int challenge_goal = 0;      // kills to reach; 0 = no challenge
+    int challenge_goal = 0; // kills to reach; 0 = no challenge
     int challenge_kills = 0;
     double challenge_start = 0.0; // set by the first shot
     double challenge_end = 0.0;
@@ -947,7 +972,8 @@ int main(int argc, char** argv) {
                 float nearest = 1e9f;
                 for (const bots::Bot& bot : bot_manager.bots()) {
                     if (bot.alive) {
-                        nearest = std::min(nearest, length(bot.move.position - candidate->position));
+                        nearest =
+                            std::min(nearest, length(bot.move.position - candidate->position));
                     }
                 }
                 if (nearest > best) {
@@ -994,8 +1020,8 @@ int main(int argc, char** argv) {
         practice_ttk_count = 0;
         local_kills = 0;
         local_deaths = 0;
-        bot_manager.set_difficulty(static_cast<bots::Difficulty>(
-            std::clamp(console.get_int("bot_difficulty", 1), 0, 3)));
+        bot_manager.set_difficulty(
+            static_cast<bots::Difficulty>(std::clamp(console.get_int("bot_difficulty", 1), 0, 3)));
         if (session == SessionMode::practice) {
             applied_bot_count = console.get_int("aim_bot_count", 0);
             if (!runtime_map.bot_spawns.empty()) {
@@ -1003,7 +1029,8 @@ int main(int argc, char** argv) {
                 const int wanted = console.get_int("aim_bot_count", 0);
                 applied_bot_count = wanted;
                 const std::size_t count =
-                    wanted > 0 ? std::min<std::size_t>(static_cast<std::size_t>(wanted), runtime_map.bot_spawns.size())
+                    wanted > 0 ? std::min<std::size_t>(static_cast<std::size_t>(wanted),
+                                                       runtime_map.bot_spawns.size())
                                : runtime_map.bot_spawns.size();
                 for (std::size_t i = 0; i < count; ++i) {
                     const maps::MapBotSpawn& spawn = runtime_map.bot_spawns[i];
@@ -1067,8 +1094,9 @@ int main(int argc, char** argv) {
                 // Free-for-all: everyone on team 0 (bots fight each other too).
                 const int quota = std::clamp(console.get_int("bot_quota", 7), 1, 24);
                 for (int i = 0; i < quota; ++i) {
-                    (void)bot_manager.add_combat_bot(names[static_cast<std::size_t>(i) % names.size()],
-                                                     0, random_bot_weapon(static_cast<std::size_t>(i)));
+                    (void)bot_manager.add_combat_bot(
+                        names[static_cast<std::size_t>(i) % names.size()], 0,
+                        random_bot_weapon(static_cast<std::size_t>(i)));
                 }
             }
         }
@@ -1103,7 +1131,11 @@ int main(int argc, char** argv) {
             // Movement-mode server settings (live-editable from the console afterwards).
             const bool surf_mode = mode == SessionMode::surf;
             const bool kz_mode = mode == SessionMode::kz;
-            (void)console.set_cvar("sv_airaccelerate", surf_mode ? "150" : kz_mode ? "100" : "12", true);
+            (void)console.set_cvar("sv_airaccelerate",
+                                   surf_mode ? "150"
+                                   : kz_mode ? "100"
+                                             : "12",
+                                   true);
             (void)console.set_cvar("sv_autobunnyhopping", surf_mode ? "1" : "0", true);
             (void)console.set_cvar("sv_enablebunnyhopping", surf_mode || kz_mode ? "1" : "0", true);
         }
@@ -1253,7 +1285,8 @@ int main(int argc, char** argv) {
     console.register_cvar("viewmodel_rot_y", "0", "Viewmodel Y rotation", CvarFlags::archive);
     console.register_cvar("viewmodel_rot_z", "0", "Viewmodel Z rotation", CvarFlags::archive);
     console.register_cvar("viewmodel_scale", "1.0", "Viewmodel scale", CvarFlags::archive);
-    console.register_cvar("viewmodel_anim_rate", "1", "Viewmodel animation playback speed (preview only, 0.05-2)");
+    console.register_cvar("viewmodel_anim_rate", "1",
+                          "Viewmodel animation playback speed (preview only, 0.05-2)");
     console.register_cvar("cl_prefer_lefthanded", "0", "Prefer left-handed viewmodel",
                           CvarFlags::archive);
     console.register_cvar("cl_righthand", "1", "CS:GO-style right-hand viewmodel",
@@ -1301,8 +1334,7 @@ int main(int argc, char** argv) {
     console.register_cvar("r_reflex", "1", "0 off, 1 on, 2 on + boost", CvarFlags::archive);
     console.register_cvar("r_boost_player_contrast", "1", "Boost player contrast",
                           CvarFlags::archive);
-    console.register_cvar("volume", "1.0", "Master volume",
-                          CvarFlags::archive);
+    console.register_cvar("volume", "1.0", "Master volume", CvarFlags::archive);
     console.register_cvar("snd_mute", "0", "Mute all audio", CvarFlags::archive);
     console.register_cvar("snd_musicvolume", "1.0", "Music volume", CvarFlags::archive);
     GameAudio game_audio;
@@ -1434,17 +1466,19 @@ int main(int argc, char** argv) {
                                  loadout.give(*id, true);
                                  c.print("gave " + weapon_def(*id).name);
                              });
-    console.register_command("viewmodel_play",
-                             "Preview a viewmodel animation: viewmodel_play <idle|draw|fire|reload|reload_empty|inspect>",
-                             [&](Console& c, const std::vector<std::string>& args) {
-                                 const std::string name = args.size() > 1 ? args[1] : "";
-                                 if (std::ranges::find(maps::kViewmodelClipNames, name) ==
-                                     maps::kViewmodelClipNames.end()) {
-                                     c.print("usage: viewmodel_play <idle|draw|fire|reload|reload_empty|inspect>");
-                                     return;
-                                 }
-                                 viewmodel_pending_play = name; // applied next frame, after weapon switches
-                             });
+    console.register_command(
+        "viewmodel_play",
+        "Preview a viewmodel animation: viewmodel_play "
+        "<idle|draw|fire|reload|reload_empty|inspect>",
+        [&](Console& c, const std::vector<std::string>& args) {
+            const std::string name = args.size() > 1 ? args[1] : "";
+            if (std::ranges::find(maps::kViewmodelClipNames, name) ==
+                maps::kViewmodelClipNames.end()) {
+                c.print("usage: viewmodel_play <idle|draw|fire|reload|reload_empty|inspect>");
+                return;
+            }
+            viewmodel_pending_play = name; // applied next frame, after weapon switches
+        });
     console.register_command("disconnect", "Disconnect and return to the main menu",
                              [&](Console& c, const std::vector<std::string>&) {
                                  leave_to_menu();
@@ -1492,7 +1526,8 @@ int main(int argc, char** argv) {
                                  }
                                  std::string connect_error;
                                  if (!start_network(args[1], connect_error)) {
-                                     c.print("Connection failed: " + connect_error, ConsoleColor::error);
+                                     c.print("Connection failed: " + connect_error,
+                                             ConsoleColor::error);
                                  } else {
                                      c.print("Connecting to " + args[1] + "...");
                                  }
@@ -1706,12 +1741,16 @@ int main(int argc, char** argv) {
         return "assets/maps/" + name + ".bsp";
     };
     console.register_command(
-        "start_mode", "Start a mode: start_mode <deathmatch|tdm|duel|practice|freeplay|surf|kz> [map]",
+        "start_mode",
+        "Start a mode: start_mode <deathmatch|tdm|duel|practice|freeplay|surf|kz> [map]",
         [&, map_path_for](Console& c, const std::vector<std::string>& args) {
             static const std::map<std::string, SessionMode> kModes{
-                {"deathmatch", SessionMode::deathmatch}, {"tdm", SessionMode::team_deathmatch},
-                {"duel", SessionMode::duel},             {"practice", SessionMode::practice},
-                {"freeplay", SessionMode::freeplay},     {"surf", SessionMode::surf},
+                {"deathmatch", SessionMode::deathmatch},
+                {"tdm", SessionMode::team_deathmatch},
+                {"duel", SessionMode::duel},
+                {"practice", SessionMode::practice},
+                {"freeplay", SessionMode::freeplay},
+                {"surf", SessionMode::surf},
                 {"kz", SessionMode::kz}};
             const auto it = args.size() > 1 ? kModes.find(args[1]) : kModes.end();
             if (it == kModes.end()) {
@@ -1719,7 +1758,8 @@ int main(int argc, char** argv) {
                 return;
             }
             const std::string path = args.size() > 2 ? map_path_for(args[2]) : current_map_path;
-            c.print(start_session(it->second, path) ? "Started " + args[1] : "Could not start " + args[1]);
+            c.print(start_session(it->second, path) ? "Started " + args[1]
+                                                    : "Could not start " + args[1]);
         });
     const auto session_for_map = [&](const std::string& name) {
         const std::string base = std::filesystem::path{name}.stem().string();
@@ -1732,7 +1772,8 @@ int main(int argc, char** argv) {
         if (base.starts_with("kz_") || base.starts_with("bhop_")) {
             return SessionMode::kz;
         }
-        return console.get_int("bot_quota", 7) > 0 ? SessionMode::deathmatch : SessionMode::freeplay;
+        return console.get_int("bot_quota", 7) > 0 ? SessionMode::deathmatch
+                                                   : SessionMode::freeplay;
     };
     const auto change_map = [&](Console& c, const std::vector<std::string>& args) {
         if (args.size() < 2) {
@@ -1750,20 +1791,18 @@ int main(int argc, char** argv) {
     };
     console.register_command("map", "Start a local game on a map: map <name>", change_map);
     console.register_command("changelevel", "Change the map: changelevel <name>", change_map);
-    console.register_command("maps", "List maps: maps <filter|*>",
-                             [](Console& c, const std::vector<std::string>& args) {
-                                 const std::string filter = args.size() > 1 && args[1] != "*" ? args[1] : "";
-                                 std::error_code fs_error;
-                                 for (const auto& entry :
-                                      std::filesystem::directory_iterator{"assets/maps", fs_error}) {
-                                     const std::string ext = entry.path().extension().string();
-                                     const std::string name = entry.path().stem().string();
-                                     if ((ext == ".bsp" || ext == ".wmap") &&
-                                         name.find(filter) != std::string::npos) {
-                                         c.print(name + ext);
-                                     }
-                                 }
-                             });
+    console.register_command(
+        "maps", "List maps: maps <filter|*>", [](Console& c, const std::vector<std::string>& args) {
+            const std::string filter = args.size() > 1 && args[1] != "*" ? args[1] : "";
+            std::error_code fs_error;
+            for (const auto& entry : std::filesystem::directory_iterator{"assets/maps", fs_error}) {
+                const std::string ext = entry.path().extension().string();
+                const std::string name = entry.path().stem().string();
+                if ((ext == ".bsp" || ext == ".wmap") && name.find(filter) != std::string::npos) {
+                    c.print(name + ext);
+                }
+            }
+        });
     console.register_command("retry", "Reconnect / restart the current map",
                              [&](Console& c, const std::vector<std::string>&) {
                                  if (session != SessionMode::none) {
@@ -1778,22 +1817,20 @@ int main(int argc, char** argv) {
                                      (void)start_session(session, current_map_path);
                                  }
                              });
-    console.register_command("mp_warmup_end", "End warmup",
-                             [](Console& c, const std::vector<std::string>&) {
-                                 c.print("Warmup ended.");
-                             });
-    console.register_command("mp_warmup_start", "Start warmup",
-                             [](Console& c, const std::vector<std::string>&) {
-                                 c.print("Warmup started.");
-                             });
-    console.register_command("endround", "End the current round",
-                             [&](Console& c, const std::vector<std::string>&) {
-                                 if (need_cheats(c)) {
-                                     for (std::size_t i = 0; i < bot_manager.bots().size(); ++i) {
-                                         (void)bot_manager.damage_bot(i, 1000.0f, now_seconds(), {});
-                                     }
-                                 }
-                             });
+    console.register_command(
+        "mp_warmup_end", "End warmup",
+        [](Console& c, const std::vector<std::string>&) { c.print("Warmup ended."); });
+    console.register_command(
+        "mp_warmup_start", "Start warmup",
+        [](Console& c, const std::vector<std::string>&) { c.print("Warmup started."); });
+    console.register_command(
+        "endround", "End the current round", [&](Console& c, const std::vector<std::string>&) {
+            if (need_cheats(c)) {
+                for (std::size_t i = 0; i < bot_manager.bots().size(); ++i) {
+                    (void)bot_manager.damage_bot(i, 1000.0f, now_seconds(), {});
+                }
+            }
+        });
 
     // Bots.
     const auto add_bot = [&](Console& c, uint8_t team) {
@@ -1804,9 +1841,9 @@ int main(int argc, char** argv) {
         }
         const std::size_t index = bot_manager.bots().size();
         const auto& names = bots::bot_names();
-        bots::Bot& bot = bot_manager.add_combat_bot(names[index % names.size()],
-                                                    session == SessionMode::team_deathmatch ? team : 0,
-                                                    random_bot_weapon(index));
+        bots::Bot& bot = bot_manager.add_combat_bot(
+            names[index % names.size()], session == SessionMode::team_deathmatch ? team : 0,
+            random_bot_weapon(index));
         bot_animations.emplace_back(0.15f);
         c.print("Added BOT " + bot.name);
     };
@@ -1818,33 +1855,34 @@ int main(int argc, char** argv) {
                              [&](Console& c, const std::vector<std::string>&) { add_bot(c, 1); });
     console.register_command("bot_add_ct", "Add a defender bot",
                              [&](Console& c, const std::vector<std::string>&) { add_bot(c, 2); });
-    console.register_command("bot_kick", "Kick bots: bot_kick [name|all]",
-                             [&](Console& c, const std::vector<std::string>& args) {
-                                 auto& list = bot_manager.bots();
-                                 const std::string who = args.size() > 1 ? args[1] : "all";
-                                 const std::size_t before = list.size();
-                                 if (who == "all") {
-                                     bot_manager.clear();
-                                     bot_animations.clear();
-                                 } else {
-                                     // Kicking one bot rebuilds the roster without it.
-                                     std::vector<std::pair<std::string, uint8_t>> keep;
-                                     std::vector<WeaponId> weapons;
-                                     for (const bots::Bot& bot : list) {
-                                         if (bot.mode == bots::Mode::combat && bot.name != who) {
-                                             keep.emplace_back(bot.name, bot.team);
-                                             weapons.push_back(bot.weapon_id);
-                                         }
-                                     }
-                                     bot_manager.clear();
-                                     for (std::size_t i = 0; i < keep.size(); ++i) {
-                                         (void)bot_manager.add_combat_bot(keep[i].first, keep[i].second, weapons[i]);
-                                     }
-                                     bot_animations.assign(bot_manager.bots().size(),
-                                                           maps::AnimationStateMachine(0.15f));
-                                 }
-                                 c.print(std::format("Kicked {} bot(s).", before - bot_manager.bots().size()));
-                             });
+    console.register_command(
+        "bot_kick", "Kick bots: bot_kick [name|all]",
+        [&](Console& c, const std::vector<std::string>& args) {
+            auto& list = bot_manager.bots();
+            const std::string who = args.size() > 1 ? args[1] : "all";
+            const std::size_t before = list.size();
+            if (who == "all") {
+                bot_manager.clear();
+                bot_animations.clear();
+            } else {
+                // Kicking one bot rebuilds the roster without it.
+                std::vector<std::pair<std::string, uint8_t>> keep;
+                std::vector<WeaponId> weapons;
+                for (const bots::Bot& bot : list) {
+                    if (bot.mode == bots::Mode::combat && bot.name != who) {
+                        keep.emplace_back(bot.name, bot.team);
+                        weapons.push_back(bot.weapon_id);
+                    }
+                }
+                bot_manager.clear();
+                for (std::size_t i = 0; i < keep.size(); ++i) {
+                    (void)bot_manager.add_combat_bot(keep[i].first, keep[i].second, weapons[i]);
+                }
+                bot_animations.assign(bot_manager.bots().size(),
+                                      maps::AnimationStateMachine(0.15f));
+            }
+            c.print(std::format("Kicked {} bot(s).", before - bot_manager.bots().size()));
+        });
     console.register_command("bot_kill", "Kill bots: bot_kill [name|all]",
                              [&](Console& c, const std::vector<std::string>& args) {
                                  if (!need_cheats(c)) {
@@ -1853,32 +1891,34 @@ int main(int argc, char** argv) {
                                  const std::string who = args.size() > 1 ? args[1] : "all";
                                  for (std::size_t i = 0; i < bot_manager.bots().size(); ++i) {
                                      if (who == "all" || bot_manager.bots()[i].name == who) {
-                                         (void)bot_manager.damage_bot(i, 1000.0f, now_seconds(), {});
+                                         (void)bot_manager.damage_bot(i, 1000.0f, now_seconds(),
+                                                                      {});
                                      }
                                  }
                              });
-    console.register_command("aim_reset", "Reset aim training stats",
-                             [&](Console& c, const std::vector<std::string>&) {
-                                 practice_bot_kills = practice_shots = practice_hits = practice_headshots = 0;
-                                 practice_first_shot = practice_ttk_sum = 0.0;
-                                 practice_ttk_count = 0;
-                                 c.print("Aim stats reset.");
-                             });
+    console.register_command(
+        "aim_reset", "Reset aim training stats", [&](Console& c, const std::vector<std::string>&) {
+            practice_bot_kills = practice_shots = practice_hits = practice_headshots = 0;
+            practice_first_shot = practice_ttk_sum = 0.0;
+            practice_ttk_count = 0;
+            c.print("Aim stats reset.");
+        });
     console.register_command("aim_respawn", "Respawn every practice target now",
                              [&](Console&, const std::vector<std::string>&) {
                                  bot_manager.reset_targets(now_seconds());
                              });
-    console.register_command("aim_challenge", "Timed challenge: aim_challenge <kills> (0 = stop)",
-                             [&](Console& c, const std::vector<std::string>& args) {
-                                 challenge_goal = args.size() > 1 ? std::clamp(std::atoi(args[1].c_str()), 0, 1000) : 50;
-                                 challenge_kills = 0;
-                                 challenge_start = challenge_end = 0.0;
-                                 bot_manager.reset_targets(now_seconds());
-                                 if (challenge_goal > 0) {
-                                     c.print(std::format("Challenge: kill {} targets. Timer starts on your first shot.",
-                                                         challenge_goal));
-                                 }
-                             });
+    console.register_command(
+        "aim_challenge", "Timed challenge: aim_challenge <kills> (0 = stop)",
+        [&](Console& c, const std::vector<std::string>& args) {
+            challenge_goal = args.size() > 1 ? std::clamp(std::atoi(args[1].c_str()), 0, 1000) : 50;
+            challenge_kills = 0;
+            challenge_start = challenge_end = 0.0;
+            bot_manager.reset_targets(now_seconds());
+            if (challenge_goal > 0) {
+                c.print(std::format("Challenge: kill {} targets. Timer starts on your first shot.",
+                                    challenge_goal));
+            }
+        });
     console.register_command("bot_place", "Place a bot where you are looking",
                              [&](Console& c, const std::vector<std::string>&) {
                                  if (!need_cheats(c) || bot_manager.bots().empty()) {
@@ -1886,8 +1926,9 @@ int main(int argc, char** argv) {
                                  }
                                  const float yaw_rad = yaw_degrees * (kPi / 180.0f);
                                  bots::Bot& bot = bot_manager.bots().front();
-                                 bot.move.position = state.position +
-                                                     Vec3{std::cos(yaw_rad), std::sin(yaw_rad), 0.0f} * 200.0f;
+                                 bot.move.position =
+                                     state.position +
+                                     Vec3{std::cos(yaw_rad), std::sin(yaw_rad), 0.0f} * 200.0f;
                                  bot.move.velocity = {};
                                  bot.yaw = yaw_degrees + 180.0f;
                              });
@@ -1901,16 +1942,15 @@ int main(int argc, char** argv) {
                                  noclip = !noclip;
                                  c.print(noclip ? "noclip ON" : "noclip OFF");
                              });
-    console.register_command("kill", "Suicide",
-                             [&](Console&, const std::vector<std::string>&) {
-                                 if (!network && session != SessionMode::none && local_alive) {
-                                     local_health = 0.0f;
-                                     local_alive = false;
-                                     local_respawn_at = now_seconds() + 2.0;
-                                     ++local_deaths;
-                                     kill_feed.push_back({player_name, player_name, now_seconds() + 6.0});
-                                 }
-                             });
+    console.register_command("kill", "Suicide", [&](Console&, const std::vector<std::string>&) {
+        if (!network && session != SessionMode::none && local_alive) {
+            local_health = 0.0f;
+            local_alive = false;
+            local_respawn_at = now_seconds() + 2.0;
+            ++local_deaths;
+            kill_feed.push_back({player_name, player_name, now_seconds() + 6.0});
+        }
+    });
     console.register_command("explode", "Suicide (explosive)",
                              [&](Console& c, const std::vector<std::string>& args) {
                                  (void)c.execute("kill");
@@ -1932,16 +1972,18 @@ int main(int argc, char** argv) {
                                      return;
                                  }
                                  // Source pitch is positive looking down.
-                                 pitch_degrees = std::clamp(-std::strtof(args[1].c_str(), nullptr), -89.0f, 89.0f);
+                                 pitch_degrees = std::clamp(-std::strtof(args[1].c_str(), nullptr),
+                                                            -89.0f, 89.0f);
                                  yaw_degrees = std::strtof(args[2].c_str(), nullptr);
                              });
-    console.register_command("getpos", "Print a setpos/setang line for your position",
-                             [&](Console& c, const std::vector<std::string>&) {
-                                 c.print(std::format("setpos {:.6f} {:.6f} {:.6f};setang {:.6f} {:.6f} 0.000000",
-                                                     state.position.x, state.position.y,
-                                                     state.position.z + movement.eye_height(state),
-                                                     -pitch_degrees, yaw_degrees));
-                             });
+    console.register_command(
+        "getpos", "Print a setpos/setang line for your position",
+        [&](Console& c, const std::vector<std::string>&) {
+            c.print(std::format("setpos {:.6f} {:.6f} {:.6f};setang {:.6f} {:.6f} 0.000000",
+                                state.position.x, state.position.y,
+                                state.position.z + movement.eye_height(state), -pitch_degrees,
+                                yaw_degrees));
+        });
     console.register_command("impulse", "impulse 101: refill ammo and health",
                              [&](Console& c, const std::vector<std::string>& args) {
                                  if (args.size() > 1 && args[1] == "101" && need_cheats(c)) {
@@ -1957,30 +1999,34 @@ int main(int argc, char** argv) {
             (void)loadout.select(slot);
         }
     };
-    console.register_command("slot1", "Primary weapon",
-                             [&](Console&, const std::vector<std::string>&) { select_slot(WeaponSlot::primary); });
-    console.register_command("slot2", "Secondary weapon",
-                             [&](Console&, const std::vector<std::string>&) { select_slot(WeaponSlot::secondary); });
-    console.register_command("throw", "Throw a grenade: throw <he|flash|smoke> (local play)",
-                             [&](Console& c, const std::vector<std::string>& args) {
-                                 if (network || !local_alive) {
-                                     c.print("throw: local play only");
-                                     return;
-                                 }
-                                 const std::string kind = args.size() < 2 ? "he" : args[1];
-                                 grenades.selected = kind == "smoke"   ? GrenadeType::smoke
-                                                     : kind == "flash" ? GrenadeType::flash
-                                                                       : GrenadeType::he;
-                                 grenades.equipped = true;
-                                 const float yaw = yaw_degrees * (kPi / 180.0f);
-                                 const float pitch = pitch_degrees * (kPi / 180.0f);
-                                 (void)grenades.try_throw(
-                                     now_seconds(), state.position + Vec3{0.0f, 0.0f, movement.eye_height(state)},
-                                     {std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw), std::sin(pitch)},
-                                     state.velocity, game_audio);
-                             });
-    console.register_command("slot3", "Knife",
-                             [&](Console&, const std::vector<std::string>&) { select_slot(WeaponSlot::melee); });
+    console.register_command(
+        "slot1", "Primary weapon",
+        [&](Console&, const std::vector<std::string>&) { select_slot(WeaponSlot::primary); });
+    console.register_command(
+        "slot2", "Secondary weapon",
+        [&](Console&, const std::vector<std::string>&) { select_slot(WeaponSlot::secondary); });
+    console.register_command(
+        "throw", "Throw a grenade: throw <he|flash|smoke> (local play)",
+        [&](Console& c, const std::vector<std::string>& args) {
+            if (network || !local_alive) {
+                c.print("throw: local play only");
+                return;
+            }
+            const std::string kind = args.size() < 2 ? "he" : args[1];
+            grenades.selected = kind == "smoke"   ? GrenadeType::smoke
+                                : kind == "flash" ? GrenadeType::flash
+                                                  : GrenadeType::he;
+            grenades.equipped = true;
+            const float yaw = yaw_degrees * (kPi / 180.0f);
+            const float pitch = pitch_degrees * (kPi / 180.0f);
+            (void)grenades.try_throw(
+                now_seconds(), state.position + Vec3{0.0f, 0.0f, movement.eye_height(state)},
+                {std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw), std::sin(pitch)},
+                state.velocity, game_audio);
+        });
+    console.register_command("slot3", "Knife", [&](Console&, const std::vector<std::string>&) {
+        select_slot(WeaponSlot::melee);
+    });
     console.register_command("use", "Equip a weapon by id: use <weapon>",
                              [&](Console& c, const std::vector<std::string>& args) {
                                  if (args.size() < 2) {
@@ -2001,8 +2047,9 @@ int main(int argc, char** argv) {
                                  }
                                  select_slot(weapon_def(*weapon).slot);
                              });
-    console.register_command("drop", "Drop the current weapon",
-                             [&](Console&, const std::vector<std::string>&) { drop_requested = true; });
+    console.register_command(
+        "drop", "Drop the current weapon",
+        [&](Console&, const std::vector<std::string>&) { drop_requested = true; });
     console.register_command("buymenu", "Open the buy menu",
                              [&](Console&, const std::vector<std::string>&) {
                                  buy_menu_open = !buy_menu_open;
@@ -2027,7 +2074,8 @@ int main(int argc, char** argv) {
     for (const char* name : {"record", "stop", "playdemo", "screenshot", "jpeg"}) {
         console.register_command(name, "Demos / screenshots (not available yet)",
                                  [name](Console& c, const std::vector<std::string>&) {
-                                     c.print(std::string{name} + ": not available in this build yet.");
+                                     c.print(std::string{name} +
+                                             ": not available in this build yet.");
                                  });
     }
     console.register_command("exit", "Exit the game",
@@ -2107,16 +2155,21 @@ int main(int argc, char** argv) {
         (void)console.execute(command);
     }
 
-    for (const char* name : {"attack", "attack2", "forward", "back", "moveleft", "moveright", "jump", "duck", "walk",
-                             "reload", "use", "inspect", "drop"}) {
+    for (const char* name : {"attack", "attack2", "forward", "back", "moveleft", "moveright",
+                             "jump", "duck", "walk", "reload", "use", "inspect", "drop"}) {
         const std::string button{name};
         console.register_command("+" + button, "Hold " + button + " (until -" + button + ")",
-                                 [&, button](Console&, const std::vector<std::string>&) { console_held.insert(button); });
-        console.register_command("-" + button, "Release " + button,
-                                 [&, button](Console&, const std::vector<std::string>&) { console_held.erase(button); });
+                                 [&, button](Console&, const std::vector<std::string>&) {
+                                     console_held.insert(button);
+                                 });
+        console.register_command(
+            "-" + button, "Release " + button,
+            [&, button](Console&, const std::vector<std::string>&) { console_held.erase(button); });
     }
     net::ControlServer control;
-    if (std::string control_error; control_port != 0 && !control.listen(static_cast<std::uint16_t>(control_port), control_error)) {
+    if (std::string control_error;
+        control_port != 0 &&
+        !control.listen(static_cast<std::uint16_t>(control_port), control_error)) {
         log::warn("Control server: {}", control_error);
     } else if (control_port != 0) {
         log::info("Control server on 127.0.0.1:{}", control_port);
@@ -2125,16 +2178,18 @@ int main(int argc, char** argv) {
         std::string out;
         if (network) {
             for (const net::DroppedWeaponSnapshot& d : network->latest_dropped()) {
-                out += std::format(R"({}{{"weapon":{},"pos":[{:.1f},{:.1f},{:.1f}]}})", out.empty() ? "" : ",",
-                                   net::json_quote(is_valid_weapon(d.weapon) ? weapon_def(d.weapon).id : "?"),
-                                   d.position.x, d.position.y, d.position.z);
+                out += std::format(
+                    R"({}{{"weapon":{},"pos":[{:.1f},{:.1f},{:.1f}]}})", out.empty() ? "" : ",",
+                    net::json_quote(is_valid_weapon(d.weapon) ? weapon_def(d.weapon).id : "?"),
+                    d.position.x, d.position.y, d.position.z);
             }
             return out;
         }
         for (const DroppedWeapon& d : dropped_weapons.items()) {
-            out += std::format(R"({}{{"weapon":{},"ammo":{},"pos":[{:.1f},{:.1f},{:.1f}],"resting":{}}})", out.empty() ? "" : ",",
-                               net::json_quote(weapon_def(d.weapon).id), d.ammo_in_mag, d.position[0], d.position[1],
-                               d.position[2], d.resting ? "true" : "false");
+            out += std::format(
+                R"({}{{"weapon":{},"ammo":{},"pos":[{:.1f},{:.1f},{:.1f}],"resting":{}}})",
+                out.empty() ? "" : ",", net::json_quote(weapon_def(d.weapon).id), d.ammo_in_mag,
+                d.position[0], d.position[1], d.position[2], d.resting ? "true" : "false");
         }
         return out;
     };
@@ -2144,13 +2199,17 @@ int main(int argc, char** argv) {
             const WeaponState& w = loadout.state();
             const maps::SkinnedModel* rig = viewmodel_rig();
             const int clip = viewmodel_animator.clip();
-            const std::string clip_name = rig != nullptr && clip >= 0 && static_cast<std::size_t>(clip) < rig->clips.size()
-                                              ? rig->clips[static_cast<std::size_t>(clip)].name : "";
-            return std::format(R"({{"ok":true,"map":{},"pos":[{:.2f},{:.2f},{:.2f}],"vel":[{:.2f},{:.2f},{:.2f}],"grounded":{},"yaw":{:.2f},"pitch":{:.2f},"health":{:.0f},"weapon":{},"ammo":{},"reserve":{},"viewmodel_clip":{},"viewmodel_time":{:.3f},"dropped":[{}]}})",
-                               net::json_quote(map_path), state.position.x, state.position.y, state.position.z,
-                               state.velocity.x, state.velocity.y, state.velocity.z, state.grounded ? "true" : "false",
-                               yaw_degrees, pitch_degrees, local_health, net::json_quote(weapon_def(loadout.active_id()).id),
-                               w.ammo_in_mag, w.reserve_ammo, net::json_quote(clip_name), viewmodel_animator.time(), dropped_json());
+            const std::string clip_name =
+                rig != nullptr && clip >= 0 && static_cast<std::size_t>(clip) < rig->clips.size()
+                    ? rig->clips[static_cast<std::size_t>(clip)].name
+                    : "";
+            return std::format(
+                R"({{"ok":true,"map":{},"pos":[{:.2f},{:.2f},{:.2f}],"vel":[{:.2f},{:.2f},{:.2f}],"grounded":{},"yaw":{:.2f},"pitch":{:.2f},"health":{:.0f},"weapon":{},"ammo":{},"reserve":{},"viewmodel_clip":{},"viewmodel_time":{:.3f},"dropped":[{}]}})",
+                net::json_quote(map_path), state.position.x, state.position.y, state.position.z,
+                state.velocity.x, state.velocity.y, state.velocity.z,
+                state.grounded ? "true" : "false", yaw_degrees, pitch_degrees, local_health,
+                net::json_quote(weapon_def(loadout.active_id()).id), w.ammo_in_mag, w.reserve_ammo,
+                net::json_quote(clip_name), viewmodel_animator.time(), dropped_json());
         }
         std::size_t before = console.output().size();
         const bool ok = console.execute(line);
@@ -2209,7 +2268,8 @@ int main(int argc, char** argv) {
             }
         }
         for (const std::string& name : console_held_last) {
-            if (ButtonState* b = button_by_name(frame, name); b != nullptr && !console_held.contains(name)) {
+            if (ButtonState* b = button_by_name(frame, name);
+                b != nullptr && !console_held.contains(name)) {
                 b->released = true;
             }
         }
@@ -2266,8 +2326,9 @@ int main(int argc, char** argv) {
         const float zoom_scale = scoped_sensitivity_scale(
             scoped, zoom_fov, std::clamp(console.get_float("fov", 90.0f), 60.0f, 120.0f));
         const float yaw_start = yaw_degrees;
-        const LookDelta look = look_delta_from_mouse(frame.mouse_dx * zoom_scale, frame.mouse_dy * zoom_scale,
-                                                     mouse_sensitivity, mouse_yaw, mouse_pitch);
+        const LookDelta look =
+            look_delta_from_mouse(frame.mouse_dx * zoom_scale, frame.mouse_dy * zoom_scale,
+                                  mouse_sensitivity, mouse_yaw, mouse_pitch);
         const float pitch_scale = console.get_float("sensitivity_y_scale", 1.0f);
         const float pitch_delta =
             console.get_bool("mouse_inverty") ? -look.pitch_degrees : look.pitch_degrees;
@@ -2320,7 +2381,8 @@ int main(int argc, char** argv) {
             }
 
             if (network) {
-                const net::InputCommand command = network->send_input(input, wish_yaw, pitch_degrees, now);
+                const net::InputCommand command =
+                    network->send_input(input, wish_yaw, pitch_degrees, now);
                 last_client_tick = command.client_tick;
                 state = network->predicted_state();
                 debug_step.stuck = false;
@@ -2331,7 +2393,8 @@ int main(int argc, char** argv) {
                     const float yaw_rad = wish_yaw * (kPi / 180.0f);
                     const float pitch_rad = pitch_degrees * (kPi / 180.0f);
                     const Vec3 forward{std::cos(pitch_rad) * std::cos(yaw_rad),
-                                       std::cos(pitch_rad) * std::sin(yaw_rad), std::sin(pitch_rad)};
+                                       std::cos(pitch_rad) * std::sin(yaw_rad),
+                                       std::sin(pitch_rad)};
                     const Vec3 right{std::sin(yaw_rad), -std::cos(yaw_rad), 0.0f};
                     Vec3 fly = forward * frame.move_axis_y() + right * frame.move_axis_x();
                     fly.z += (frame.jump.down ? 1.0f : 0.0f) - (frame.crouch.down ? 1.0f : 0.0f);
@@ -2358,20 +2421,26 @@ int main(int argc, char** argv) {
                         t.speed = std::clamp(console.get_float("aim_bot_speed", 1.0f), 0.25f, 2.0f);
                         t.crouch = std::clamp(console.get_int("aim_bot_crouch", 0), 0, 2);
                         t.face_player = console.get_bool("aim_bot_face", true);
-                        t.respawn_delay = std::clamp(console.get_float("aim_bot_respawn", 1.0f), 0.0f, 10.0f);
-                        t.health = std::clamp(console.get_float("aim_bot_health", 100.0f), 1.0f, 100.0f);
+                        t.respawn_delay =
+                            std::clamp(console.get_float("aim_bot_respawn", 1.0f), 0.0f, 10.0f);
+                        t.health =
+                            std::clamp(console.get_float("aim_bot_health", 100.0f), 1.0f, 100.0f);
                         const int armor = std::clamp(console.get_int("aim_bot_armor", 0), 0, 2);
                         t.armor = armor > 0 ? 100.0f : 0.0f;
                         t.helmet = armor == 2;
-                        t.spread = std::clamp(console.get_float("aim_bot_spread", 0.0f), 0.0f, 400.0f);
+                        t.spread =
+                            std::clamp(console.get_float("aim_bot_spread", 0.0f), 0.0f, 400.0f);
                         bot_manager.set_target_settings(t);
                         if (console.get_int("aim_bot_count", 0) != applied_bot_count) {
                             configure_bots();
                         }
-                        bot_context.external.push_back({-1, 0, state.position, state.ducking, local_alive});
-                    } else if (local_alive && session_has_combat() && !console.get_bool("bot_ignore_players")) {
                         bot_context.external.push_back(
-                            {-1, static_cast<uint8_t>(session == SessionMode::team_deathmatch ? 1 : 0),
+                            {-1, 0, state.position, state.ducking, local_alive});
+                    } else if (local_alive && session_has_combat() &&
+                               !console.get_bool("bot_ignore_players")) {
+                        bot_context.external.push_back(
+                            {-1,
+                             static_cast<uint8_t>(session == SessionMode::team_deathmatch ? 1 : 0),
                              state.position, state.ducking, true});
                     }
                     bot_context.smokes = grenades.smoke_centres();
@@ -2384,17 +2453,20 @@ int main(int argc, char** argv) {
                         if (shot.shooter >= 0 &&
                             shot.shooter < static_cast<int>(bot_manager.bots().size())) {
                             const WeaponId bot_weapon =
-                                bot_manager.bots()[static_cast<std::size_t>(shot.shooter)].weapon_id;
-                            game_audio.shot(is_valid_weapon(bot_weapon) ? weapon_def(bot_weapon).category
-                                                                        : WeaponCategory::rifle,
+                                bot_manager.bots()[static_cast<std::size_t>(shot.shooter)]
+                                    .weapon_id;
+                            game_audio.shot(is_valid_weapon(bot_weapon)
+                                                ? weapon_def(bot_weapon).category
+                                                : WeaponCategory::rifle,
                                             shot.origin, false);
                         }
                         if (shot.victim == -1 && local_alive) {
                             game_audio.play("hit_body", 0.45f); // we were hit
                         }
                         if (console.get_bool("r_drawtracers", true)) {
-                            tracers.push_back({shot.origin + normalized(shot.end - shot.origin) * 24.0f,
-                                               shot.end, 0.08f, 0.08f});
+                            tracers.push_back(
+                                {shot.origin + normalized(shot.end - shot.origin) * 24.0f, shot.end,
+                                 0.08f, 0.08f});
                         }
                         const std::string shooter_name =
                             shot.shooter >= 0 &&
@@ -2452,9 +2524,10 @@ int main(int argc, char** argv) {
             // Movement-mode timer (surf / kz): start, checkpoint, reset and end triggers.
             if (session == SessionMode::surf || session == SessionMode::kz) {
                 const Vec3 half = movement.hull_half_extents(state);
-                const Aabb hull{{state.position.x - half.x, state.position.y - half.y, state.position.z},
-                                {state.position.x + half.x, state.position.y + half.y,
-                                 state.position.z + half.z * 2.0f}};
+                const Aabb hull{
+                    {state.position.x - half.x, state.position.y - half.y, state.position.z},
+                    {state.position.x + half.x, state.position.y + half.y,
+                     state.position.z + half.z * 2.0f}};
                 const auto overlaps = [&](const Aabb& zone) {
                     return hull.min.x < zone.max.x && hull.max.x > zone.min.x &&
                            hull.min.y < zone.max.y && hull.max.y > zone.min.y &&
@@ -2475,14 +2548,14 @@ int main(int argc, char** argv) {
                         if (record) {
                             run.best_time = run.last_time;
                         }
-                        run.message = std::format("{} {:.3f}s{}", record ? "NEW BEST" : "FINISHED",
-                                                  run.last_time,
-                                                  session == SessionMode::kz
-                                                      ? std::format("  ({} TP)", run.teleports)
-                                                      : std::string{});
+                        run.message = std::format(
+                            "{} {:.3f}s{}", record ? "NEW BEST" : "FINISHED", run.last_time,
+                            session == SessionMode::kz ? std::format("  ({} TP)", run.teleports)
+                                                       : std::string{});
                         run.message_until = now + 5.0;
-                        console.print(std::format("[timer] {} on {}", run.message, runtime_map.name),
-                                      ConsoleColor::success);
+                        console.print(
+                            std::format("[timer] {} on {}", run.message, runtime_map.name),
+                            ConsoleColor::success);
                     } else if (zone.property == "checkpoint" && session == SessionMode::surf &&
                                run.running) {
                         run.has_checkpoint = true;
@@ -2647,8 +2720,9 @@ int main(int argc, char** argv) {
                 const float pitch_rad = pitch_degrees * (kPi / 180.0f);
                 const Vec3 forward{std::cos(pitch_rad) * std::cos(yaw_rad),
                                    std::cos(pitch_rad) * std::sin(yaw_rad), std::sin(pitch_rad)};
-                (void)grenades.try_throw(now, state.position + Vec3{0.0f, 0.0f, movement.eye_height(state)},
-                                         forward, state.velocity, game_audio);
+                (void)grenades.try_throw(
+                    now, state.position + Vec3{0.0f, 0.0f, movement.eye_height(state)}, forward,
+                    state.velocity, game_audio);
             }
         } else if (!buy_menu_open && frame.fire.down) {
             const float yaw_rad = yaw_degrees * (kPi / 180.0f);
@@ -2673,7 +2747,8 @@ int main(int argc, char** argv) {
                 if (network) {
                     // Server-authoritative hit registration with lag compensation.
                     if (last_client_tick > 0) {
-                        network->send_shot(fire.origin, fire.direction, last_client_tick, fire.scoped);
+                        network->send_shot(fire.origin, fire.direction, last_client_tick,
+                                           fire.scoped);
                     }
                     last_shot_status = "sent";
                 } else {
@@ -2689,15 +2764,15 @@ int main(int argc, char** argv) {
                         ShotEvent pellet = shot;
                         pellet.direction = pellet_dir;
                         ResolvedShot hit = resolve_shot(pellet, weapon.def(), combat_world);
-                        if (hit.hit_target &&
-                            !bots::line_of_sight(world, fire.origin, hit.point)) {
+                        if (hit.hit_target && !bots::line_of_sight(world, fire.origin, hit.point)) {
                             hit.hit_target = false; // wall in the way
                         }
                         if (hit.hit_target) {
                             any_hit = true;
                             hit_marker_until = now + 0.25;
                             hit_marker_kill = false;
-                            game_audio.play(hit.group == HitGroup::head ? "hit_head" : "hit_body", 0.7f);
+                            game_audio.play(hit.group == HitGroup::head ? "hit_head" : "hit_body",
+                                            0.7f);
                             last_shot_status =
                                 std::format("{} {:.0f}", hit_group_name(hit.group), hit.damage);
                             const bool damages = session != SessionMode::practice ||
@@ -2706,9 +2781,10 @@ int main(int argc, char** argv) {
                             if (hit.target_id >= 1000 && damages) {
                                 const std::size_t bot_index =
                                     static_cast<std::size_t>(hit.target_id - 1000);
-                                const double spawned_at = bot_index < bot_manager.bots().size()
-                                                              ? bot_manager.bots()[bot_index].spawned_at
-                                                              : 0.0;
+                                const double spawned_at =
+                                    bot_index < bot_manager.bots().size()
+                                        ? bot_manager.bots()[bot_index].spawned_at
+                                        : 0.0;
                                 if (bot_index < bot_manager.bots().size() &&
                                     bot_manager.damage_bot(bot_index, hit.damage, now,
                                                            state.position)) {
@@ -2725,8 +2801,9 @@ int main(int argc, char** argv) {
                                         if (best <= 0.0 || time < best) {
                                             best = time;
                                         }
-                                        console.print(std::format("Challenge {} kills: {:.2f}s (best {:.2f}s)",
-                                                                  challenge_goal, time, best));
+                                        console.print(std::format(
+                                            "Challenge {} kills: {:.2f}s (best {:.2f}s)",
+                                            challenge_goal, time, best));
                                     }
                                     ++local_kills;
                                     hit_marker_kill = true;
@@ -2735,9 +2812,9 @@ int main(int argc, char** argv) {
                                         ++practice_headshots;
                                     }
                                     if (session_has_combat()) {
-                                        kill_feed.push_back(
-                                            {player_name, bot_manager.bots()[bot_index].name,
-                                             now + 6.0});
+                                        kill_feed.push_back({player_name,
+                                                             bot_manager.bots()[bot_index].name,
+                                                             now + 6.0});
                                     }
                                     // Dead bots stop absorbing the remaining pellets.
                                     for (CombatTarget& t : combat_world.targets) {
@@ -2756,8 +2833,8 @@ int main(int argc, char** argv) {
                     }
                     pending_noises.push_back(fire.origin);
                     if (console.get_bool("sv_infinite_ammo")) {
-                        weapon_state.ammo_in_mag = std::max(weapon_state.ammo_in_mag,
-                                                            weapon.def().magazine);
+                        weapon_state.ammo_in_mag =
+                            std::max(weapon_state.ammo_in_mag, weapon.def().magazine);
                     }
                 }
             }
@@ -2823,7 +2900,8 @@ int main(int argc, char** argv) {
             const float yaw_rad = lobby_yaw * (kPi / 180.0f);
             const Vec3 forward{std::cos(yaw_rad), std::sin(yaw_rad), 0.0f};
             const Vec3 right{forward.y, -forward.x, 0.0f};
-            camera.position = lobby_anchor + forward * 150.0f + right * (-26.0f + std::sin(t * 0.21f) * 8.0f) +
+            camera.position = lobby_anchor + forward * 150.0f +
+                              right * (-26.0f + std::sin(t * 0.21f) * 8.0f) +
                               Vec3{0.0f, 0.0f, 50.0f + std::sin(t * 0.17f) * 3.0f};
             camera.yaw_degrees = lobby_yaw + 180.0f - 9.0f + std::sin(t * 0.13f) * 1.5f;
             camera.pitch_degrees = -4.0f;
@@ -2864,9 +2942,11 @@ int main(int argc, char** argv) {
         {
             // Frosted glass: blur the live scene under full-screen menus.
             const bool in_game_overlay = !main_menu_open && (pause_open || settings_open);
-            const float blur_target = in_game_overlay ? 1.0f : (main_menu_open ? (settings_open ? 0.85f : 0.55f) : 0.0f);
+            const float blur_target =
+                in_game_overlay ? 1.0f : (main_menu_open ? (settings_open ? 0.85f : 0.55f) : 0.0f);
             static float blur_amount = 0.0f;
-            blur_amount += (blur_target - blur_amount) * std::min(1.0f, static_cast<float>(frame_time) * 10.0f);
+            blur_amount += (blur_target - blur_amount) *
+                           std::min(1.0f, static_cast<float>(frame_time) * 10.0f);
             renderer.set_backdrop_blur(blur_amount, 0.25f * blur_amount);
         }
         renderer.set_sun(sun);
@@ -2980,8 +3060,10 @@ int main(int argc, char** argv) {
             // Animated rigs author their own draw/fire/reload motion; the procedural fallback
             // below is only for static viewmodels.
             const bool rigged = viewmodel_rig() != nullptr;
-            const float draw_t = rigged ? 1.0f :
-                std::clamp(static_cast<float>(now - viewmodel_draw_started) / 0.45f, 0.0f, 1.0f);
+            const float draw_t =
+                rigged ? 1.0f
+                       : std::clamp(static_cast<float>(now - viewmodel_draw_started) / 0.45f, 0.0f,
+                                    1.0f);
             const float draw_ease = 1.0f - (1.0f - draw_t) * (1.0f - draw_t) * (1.0f - draw_t);
             viewmodel_render.position.y -= (1.0f - draw_ease) * 10.0f;
             viewmodel_render.rotation_degrees.x -= (1.0f - draw_ease) * 35.0f;
@@ -3018,8 +3100,9 @@ int main(int argc, char** argv) {
             if (held_state.reloading && !viewmodel_was_reloading) {
                 // Stretch the clip to the gameplay reload time (the server's timing is the truth).
                 const float seconds = static_cast<float>(held_state.reload_end_time - now);
-                viewmodel_animator.play(held_state.ammo_in_mag == 0 ? maps::ViewmodelAction::reload_empty
-                                                                    : maps::ViewmodelAction::reload,
+                viewmodel_animator.play(held_state.ammo_in_mag == 0
+                                            ? maps::ViewmodelAction::reload_empty
+                                            : maps::ViewmodelAction::reload,
                                         clips, *rig, seconds);
             } else if (viewmodel_last_fire != viewmodel_fire_seen) {
                 viewmodel_animator.play(maps::ViewmodelAction::fire, clips, *rig);
@@ -3034,8 +3117,10 @@ int main(int argc, char** argv) {
                        viewmodel_animator.action() == maps::ViewmodelAction::idle) {
                 viewmodel_animator.play(maps::ViewmodelAction::inspect, clips, *rig);
             }
-            const float anim_rate = std::clamp(console.get_float("viewmodel_anim_rate", 1.0f), 0.05f, 2.0f);
-            viewmodel_animator.update(static_cast<float>(std::min(frame_time, 0.1)) * anim_rate, clips, *rig);
+            const float anim_rate =
+                std::clamp(console.get_float("viewmodel_anim_rate", 1.0f), 0.05f, 2.0f);
+            viewmodel_animator.update(static_cast<float>(std::min(frame_time, 0.1)) * anim_rate,
+                                      clips, *rig);
             renderer.set_viewmodel_joints(viewmodel_palette(*rig, viewmodel_animator));
         }
         viewmodel_was_reloading = loadout.state().reloading;
@@ -3064,7 +3149,8 @@ int main(int argc, char** argv) {
         const Vec3 camera_forward{std::cos(camera_pitch) * std::cos(camera_yaw),
                                   std::cos(camera_pitch) * std::sin(camera_yaw),
                                   std::sin(camera_pitch)};
-        for (const Detonation& blast : grenades.update(static_cast<float>(frame_time), world, game_audio)) {
+        for (const Detonation& blast :
+             grenades.update(static_cast<float>(frame_time), world, game_audio)) {
             const Vec3 centre = blast.position + Vec3{0.0f, 0.0f, 8.0f};
             pending_noises.push_back(blast.position); // bots turn towards the bang
             if (blast.type == GrenadeType::he) {
@@ -3086,7 +3172,8 @@ int main(int argc, char** argv) {
                     const float absorbed = std::min(local_armor, damage * 0.5f);
                     local_armor -= absorbed;
                     damage -= absorbed;
-                    local_health = std::max(local_health - damage, console.get_bool("buddha") ? 1.0f : 0.0f);
+                    local_health =
+                        std::max(local_health - damage, console.get_bool("buddha") ? 1.0f : 0.0f);
                     damage_flash_until = now + 0.35;
                     if (local_health <= 0.0f) {
                         local_alive = false;
@@ -3163,8 +3250,8 @@ int main(int argc, char** argv) {
                 const uint8_t held = player.active_weapon;
                 RenderSkinnedPlayer render_player = pose_character(
                     character_slot, animation.machine, animation_context,
-                    static_cast<float>(frame_time), interpolated.position,
-                    interpolated.yaw_degrees, is_valid_weapon(held) ? held : kNoWeapon,
+                    static_cast<float>(frame_time), interpolated.position, interpolated.yaw_degrees,
+                    is_valid_weapon(held) ? held : kNoWeapon,
                     static_cast<float>(player.player_id) * 0.37f);
                 remote_players.push_back(std::move(render_player));
 
@@ -3186,7 +3273,8 @@ int main(int argc, char** argv) {
         }
         if (!network && practice_mode && !main_menu_open) {
             if (bot_animations.size() != bot_manager.bots().size()) {
-                bot_animations.assign(bot_manager.bots().size(), maps::AnimationStateMachine(0.15f));
+                bot_animations.assign(bot_manager.bots().size(),
+                                      maps::AnimationStateMachine(0.15f));
             }
             const bool draw_bot_hitboxes = console.get_bool("r_drawhitboxes", false);
             for (std::size_t i = 0; i < bot_manager.bots().size(); ++i) {
@@ -3197,9 +3285,9 @@ int main(int argc, char** argv) {
                 }
                 const float speed = length_2d(bot.move.velocity);
                 if (bot.alive) {
-                    game_audio.movement(GameAudio::kBotIdBase + static_cast<std::uint32_t>(i), bot.move.position,
-                                        bot.move.velocity, bot.move.grounded, bot.move.ducking > 0.5f,
-                                        static_cast<float>(frame_time));
+                    game_audio.movement(GameAudio::kBotIdBase + static_cast<std::uint32_t>(i),
+                                        bot.move.position, bot.move.velocity, bot.move.grounded,
+                                        bot.move.ducking > 0.5f, static_cast<float>(frame_time));
                 }
                 maps::AnimationContext context;
                 context.horizontal_speed = speed;
@@ -3216,12 +3304,12 @@ int main(int argc, char** argv) {
                 // TDM: teammates wear the attacker kit, enemies the defender kit.
                 const std::size_t slot =
                     session == SessionMode::team_deathmatch && bot.team == 1 ? 0 : 1;
-                remote_players.push_back(pose_character(slot, bot_animations[i], context,
-                                                        static_cast<float>(frame_time),
-                                                        bot.move.position, bot.yaw, bot.weapon_id,
-                                                        bot.phase));
+                remote_players.push_back(
+                    pose_character(slot, bot_animations[i], context, static_cast<float>(frame_time),
+                                   bot.move.position, bot.yaw, bot.weapon_id, bot.phase));
                 if (draw_bot_hitboxes && bot.alive) {
-                    const HitboxSet hitboxes = make_player_hitboxes(bot.move.position, bot.move.ducking);
+                    const HitboxSet hitboxes =
+                        make_player_hitboxes(bot.move.position, bot.move.ducking);
                     for (std::size_t group = 0; group < hitboxes.boxes.size(); ++group) {
                         append_effect_wire_box(effect_mesh, hitboxes.boxes[group],
                                                {1.0f, 0.4f, 0.2f}, camera_forward, camera_right);
@@ -3231,9 +3319,11 @@ int main(int argc, char** argv) {
         }
         if (main_menu_open && has_map) {
             // Lobby panorama: the two faction agents standing in the map, facing the camera.
-            static std::array<maps::AnimationStateMachine, 2> lobby_anims{maps::AnimationStateMachine(0.15f), maps::AnimationStateMachine(0.15f)};
+            static std::array<maps::AnimationStateMachine, 2> lobby_anims{
+                maps::AnimationStateMachine(0.15f), maps::AnimationStateMachine(0.15f)};
             const float base_yaw = lobby_yaw;
-            const Vec3 forward{std::cos(base_yaw * (kPi / 180.0f)), std::sin(base_yaw * (kPi / 180.0f)), 0.0f};
+            const Vec3 forward{std::cos(base_yaw * (kPi / 180.0f)),
+                               std::sin(base_yaw * (kPi / 180.0f)), 0.0f};
             const Vec3 right{forward.y, -forward.x, 0.0f};
             for (std::size_t slot = 0; slot < 2; ++slot) {
                 const Vec3 position = lobby_anchor + right * (slot == 0 ? -34.0f : 34.0f) +
@@ -3241,16 +3331,18 @@ int main(int argc, char** argv) {
                 maps::AnimationContext context;
                 const WeaponId agent_weapon = slot == 0 ? find_weapon("rifle").value_or(kNoWeapon)
                                                         : find_weapon("rifle").value_or(kNoWeapon);
-                remote_players.push_back(pose_character(slot, lobby_anims[slot], context,
-                                                        static_cast<float>(frame_time), position,
-                                                        base_yaw + 180.0f + (slot == 0 ? 12.0f : -12.0f),
-                                                        agent_weapon, static_cast<float>(slot) * 0.8f));
+                remote_players.push_back(
+                    pose_character(slot, lobby_anims[slot], context, static_cast<float>(frame_time),
+                                   position, base_yaw + 180.0f + (slot == 0 ? 12.0f : -12.0f),
+                                   agent_weapon, static_cast<float>(slot) * 0.8f));
             }
         }
         // Dropped weapons: G (or "drop") throws the held gun; walking over one with a free slot
         // picks it up. Online the server does both and sends the list; offline we simulate here.
-        const bool want_drop = (frame.drop.pressed || std::exchange(drop_requested, false)) && local_alive;
-        const auto draw_dropped = [&](WeaponId item_weapon, float x, float y, float z, float item_yaw) {
+        const bool want_drop =
+            (frame.drop.pressed || std::exchange(drop_requested, false)) && local_alive;
+        const auto draw_dropped = [&](WeaponId item_weapon, float x, float y, float z,
+                                      float item_yaw) {
             if (!is_valid_weapon(item_weapon)) {
                 return;
             }
@@ -3274,9 +3366,10 @@ int main(int argc, char** argv) {
             if (want_drop) {
                 WeaponState dropped_state;
                 if (const WeaponId id = loadout.drop_active(dropped_state); id != kNoWeapon) {
-                    dropped_weapons.drop(id, dropped_state.ammo_in_mag, dropped_state.reserve_ammo,
-                                         {state.position.x, state.position.y, state.position.z + 56.0f}, yaw_degrees,
-                                         {state.velocity.x, state.velocity.y, state.velocity.z});
+                    dropped_weapons.drop(
+                        id, dropped_state.ammo_in_mag, dropped_state.reserve_ammo,
+                        {state.position.x, state.position.y, state.position.z + 56.0f}, yaw_degrees,
+                        {state.velocity.x, state.velocity.y, state.velocity.z});
                 }
             }
             // Bots that just died drop their gun (not knives), with a full magazine.
@@ -3288,7 +3381,8 @@ int main(int argc, char** argv) {
                     weapon_def(bot.weapon_id).slot != WeaponSlot::melee) {
                     const WeaponDef& def = weapon_def(bot.weapon_id);
                     const Vec3& p = bot.move.position;
-                    dropped_weapons.drop(bot.weapon_id, def.magazine, def.reserve, {p.x, p.y, p.z + 40.0f}, bot.yaw,
+                    dropped_weapons.drop(bot.weapon_id, def.magazine, def.reserve,
+                                         {p.x, p.y, p.z + 40.0f}, bot.yaw,
                                          {bot.move.velocity.x, bot.move.velocity.y, 0.0f});
                 }
                 bot_was_alive[b] = bot.alive;
@@ -3363,7 +3457,8 @@ int main(int argc, char** argv) {
                               return a.name < b.name;
                           });
                 for (const KillFeedDisplay& entry : kill_feed) {
-                    hud.kill_feed.push_back({entry.killer, entry.victim, entry.killer == player_name,
+                    hud.kill_feed.push_back({entry.killer, entry.victim,
+                                             entry.killer == player_name,
                                              static_cast<float>(entry.expires - now)});
                 }
             } else {
@@ -3382,17 +3477,22 @@ int main(int argc, char** argv) {
                 hud.practice_ttk = practice_ttk_count > 0
                                        ? static_cast<float>(practice_ttk_sum / practice_ttk_count)
                                        : 0.0f;
-                const double minutes = practice_first_shot > 0.0 ? (now - practice_first_shot) / 60.0 : 0.0;
-                hud.practice_kpm = minutes > 0.05 ? static_cast<float>(practice_bot_kills / minutes) : 0.0f;
+                const double minutes =
+                    practice_first_shot > 0.0 ? (now - practice_first_shot) / 60.0 : 0.0;
+                hud.practice_kpm =
+                    minutes > 0.05 ? static_cast<float>(practice_bot_kills / minutes) : 0.0f;
                 hud.challenge_goal = challenge_goal;
                 hud.challenge_kills = challenge_kills;
-                hud.challenge_time = challenge_start > 0.0
-                                         ? static_cast<float>((challenge_end > 0.0 ? challenge_end : now) - challenge_start)
-                                         : 0.0f;
+                hud.challenge_time =
+                    challenge_start > 0.0
+                        ? static_cast<float>((challenge_end > 0.0 ? challenge_end : now) -
+                                             challenge_start)
+                        : 0.0f;
                 hud.challenge_done = challenge_end > 0.0;
                 {
                     const auto best = challenge_best.find(challenge_goal);
-                    hud.challenge_best = best != challenge_best.end() ? static_cast<float>(best->second) : 0.0f;
+                    hud.challenge_best =
+                        best != challenge_best.end() ? static_cast<float>(best->second) : 0.0f;
                 }
                 for (const bots::Bot& bot : bot_manager.bots()) {
                     const bool teammate = session == SessionMode::team_deathmatch && bot.team == 1;
@@ -3400,7 +3500,8 @@ int main(int argc, char** argv) {
                                                static_cast<uint8_t>(teammate ? 1 : 0), bot.alive});
                 }
                 for (const KillFeedDisplay& entry : kill_feed) {
-                    hud.kill_feed.push_back({entry.killer, entry.victim, entry.killer == player_name,
+                    hud.kill_feed.push_back({entry.killer, entry.victim,
+                                             entry.killer == player_name,
                                              static_cast<float>(entry.expires - now)});
                 }
                 if (session_has_combat()) {
@@ -3518,9 +3619,10 @@ int main(int argc, char** argv) {
             }
 
             if (main_menu_open) {
-                MainMenuContext menu_context{console, now, has_map, running, settings_open, menu_tab,
-                                             menu_card, menu_map, menu_address, menu_status, player_name,
-                                             start_session, start_network};
+                MainMenuContext menu_context{console,       now,         has_map,     running,
+                                             settings_open, menu_tab,    menu_card,   menu_map,
+                                             menu_address,  menu_status, player_name, start_session,
+                                             start_network};
                 draw_main_menu(menu_context);
             }
 
@@ -3560,7 +3662,7 @@ int main(int argc, char** argv) {
                 namespace fe = ui::fe;
                 ImDrawList* draw = ImGui::GetForegroundDrawList();
                 const ImVec2 display = ImGui::GetIO().DisplaySize;
-                const double elapsed = run.running ? now - run.started
+                const double elapsed = run.running    ? now - run.started
                                        : run.finished ? run.last_time
                                                       : 0.0;
                 const int minutes = static_cast<int>(elapsed / 60.0);
@@ -3570,12 +3672,17 @@ int main(int argc, char** argv) {
                 const ImVec2 min{display.x * 0.5f - w * 0.5f, display.y - 190.0f};
                 fe::glass(draw, min, {min.x + w, min.y + 74.0f}, 12.0f, fe::kGlassStrong);
                 fe::text_centered(draw, 1, 34.0f, {display.x * 0.5f, min.y + 30.0f},
-                                  run.running ? fe::kText : (run.finished ? fe::kAccent : fe::kMuted),
+                                  run.running ? fe::kText
+                                              : (run.finished ? fe::kAccent : fe::kMuted),
                                   clock.c_str());
-                const std::string sub = std::format(
-                    "{}  {:.0f} u/s{}", run.running ? "RUNNING" : run.in_start ? "IN START ZONE" : "READY",
-                    length_2d(state.velocity),
-                    run.best_time > 0.0 ? std::format("   PB {:.3f}", run.best_time) : std::string{});
+                const std::string sub =
+                    std::format("{}  {:.0f} u/s{}",
+                                run.running    ? "RUNNING"
+                                : run.in_start ? "IN START ZONE"
+                                               : "READY",
+                                length_2d(state.velocity),
+                                run.best_time > 0.0 ? std::format("   PB {:.3f}", run.best_time)
+                                                    : std::string{});
                 fe::text_centered(draw, 0, 13.0f, {display.x * 0.5f, min.y + 58.0f}, fe::kMuted,
                                   sub.c_str());
                 if (now < run.message_until) {
@@ -3585,18 +3692,36 @@ int main(int argc, char** argv) {
             }
 
             if (settings_open) {
-                SettingsContext settings_context{console, platform, network, settings_open, main_menu_open,
-                                                 settings_category, settings_feedback, settings_width,
-                                                 settings_height, settings_refresh_hz, current_display_mode,
-                                                 resolutions, mouse_dpi, g_binding_action, &save_bindings_now};
+                SettingsContext settings_context{console,
+                                                 platform,
+                                                 network,
+                                                 settings_open,
+                                                 main_menu_open,
+                                                 settings_category,
+                                                 settings_feedback,
+                                                 settings_width,
+                                                 settings_height,
+                                                 settings_refresh_hz,
+                                                 current_display_mode,
+                                                 resolutions,
+                                                 mouse_dpi,
+                                                 g_binding_action,
+                                                 &save_bindings_now};
                 draw_settings_screen(settings_context);
             }
 
             if (console_open) {
-                ConsoleWindowContext console_context{console, platform, console_open, console_focus,
-                                                     console_scroll_to_bottom, console_window_placed,
-                                                     console_input, console_history, console_history_index,
-                                                     console_last_input, console_suggestion_index};
+                ConsoleWindowContext console_context{console,
+                                                     platform,
+                                                     console_open,
+                                                     console_focus,
+                                                     console_scroll_to_bottom,
+                                                     console_window_placed,
+                                                     console_input,
+                                                     console_history,
+                                                     console_history_index,
+                                                     console_last_input,
+                                                     console_suggestion_index};
                 draw_console_window(console_context);
             }
 

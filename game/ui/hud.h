@@ -98,8 +98,8 @@ struct HudState {
 
     // Feedback timers, 1 -> 0 as they fade.
     float damage_flash = 0.0f;
-    float flash = 0.0f;             // flashbang white-out, 0..1
-    const char* grenade = nullptr;  // equipped grenade name (replaces the ammo readout)
+    float flash = 0.0f;            // flashbang white-out, 0..1
+    const char* grenade = nullptr; // equipped grenade name (replaces the ammo readout)
     float hit_marker = 0.0f;
     bool hit_marker_kill = false;
 
@@ -108,9 +108,9 @@ struct HudState {
     int practice_shots = 0;
     int practice_hits = 0;
     int practice_headshots = 0;
-    float practice_ttk = 0.0f;  // average seconds from target spawn to kill
-    float practice_kpm = 0.0f;  // kills per minute since the first shot
-    int challenge_goal = 0;     // 0 = no timed challenge running
+    float practice_ttk = 0.0f; // average seconds from target spawn to kill
+    float practice_kpm = 0.0f; // kills per minute since the first shot
+    int challenge_goal = 0;    // 0 = no timed challenge running
     int challenge_kills = 0;
     float challenge_time = 0.0f;
     float challenge_best = 0.0f;

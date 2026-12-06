@@ -74,7 +74,7 @@ AnimationStateMachine::AnimationStateMachine(float blend_seconds)
 void AnimationStateMachine::update(const AnimationContext& context, float dt) {
     const float step = std::max(dt, 0.0f);
     // Upper-body action layer (weapon actions never lock the legs).
-    const AnimationState action = context.dead      ? AnimationState::idle
+    const AnimationState action = context.dead        ? AnimationState::idle
                                   : context.firing    ? AnimationState::fire
                                   : context.reloading ? AnimationState::reload
                                   : context.switching ? AnimationState::switching

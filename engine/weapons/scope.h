@@ -8,10 +8,10 @@
 namespace ose {
 
 struct ScopeInput {
-    float zoom_fov = 0.0f;    // held weapon's zoom FOV; 0 = no scope
-    bool toggle = false;      // zoom button pressed this frame
-    bool fired = false;       // a shot was fired this frame (bolt-action: drop out of the scope)
-    bool blocked = false;     // dead, reloading, weapon switched, menu open
+    float zoom_fov = 0.0f; // held weapon's zoom FOV; 0 = no scope
+    bool toggle = false;   // zoom button pressed this frame
+    bool fired = false;    // a shot was fired this frame (bolt-action: drop out of the scope)
+    bool blocked = false;  // dead, reloading, weapon switched, menu open
 };
 
 [[nodiscard]] constexpr bool next_scoped(bool scoped, const ScopeInput& in) {

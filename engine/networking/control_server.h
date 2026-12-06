@@ -16,7 +16,9 @@ class ControlServer {
     ~ControlServer();
     [[nodiscard]] bool listen(std::uint16_t port, std::string& error);
     void poll(const Handler& handler); // non-blocking
-    [[nodiscard]] bool listening() const { return listener_ != ~std::uintptr_t{0}; }
+    [[nodiscard]] bool listening() const {
+        return listener_ != ~std::uintptr_t{0};
+    }
 
   private:
     struct Client {
@@ -29,7 +31,8 @@ class ControlServer {
 
 // Client side: sends one line to 127.0.0.1:`port` and reads one reply line (short timeout).
 // Used by Wrench to drive a running game.
-[[nodiscard]] bool control_request(std::uint16_t port, const std::string& line, std::string& reply, std::string& error);
+[[nodiscard]] bool control_request(std::uint16_t port, const std::string& line, std::string& reply,
+                                   std::string& error);
 
 // JSON string literal for `text` (quotes and escapes included).
 [[nodiscard]] std::string json_quote(const std::string& text);

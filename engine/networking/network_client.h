@@ -22,11 +22,12 @@ class NetworkClient {
     [[nodiscard]] bool open(std::string& error);
     void close();
 
-    [[nodiscard]] InputCommand send_input(const MovementInput& input, float yaw_degrees, float pitch_degrees,
-                                          double now);
+    [[nodiscard]] InputCommand send_input(const MovementInput& input, float yaw_degrees,
+                                          float pitch_degrees, double now);
     // Sends a shot request; client_tick should be the tick of the command the shot
     // belongs to. Returns the shot sequence (0 if no welcome yet).
-    uint32_t send_shot(const Vec3& origin, const Vec3& direction, uint32_t client_tick, bool scoped = false);
+    uint32_t send_shot(const Vec3& origin, const Vec3& direction, uint32_t client_tick,
+                       bool scoped = false);
     uint32_t send_buy(uint8_t item);
     uint32_t send_plant(const Vec3& position);
     uint32_t send_defuse();

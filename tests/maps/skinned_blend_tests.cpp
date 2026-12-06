@@ -47,7 +47,8 @@ TEST(SkinnedBlend, CrossfadesTranslation) {
 namespace {
 ose::maps::SkinnedModel viewmodel_with_clips() {
     ose::maps::SkinnedModel model;
-    for (const auto& [name, duration] : {std::pair{"idle", 2.0f}, {"draw", 0.5f}, {"fire", 0.1f}, {"reload", 2.0f}}) {
+    for (const auto& [name, duration] :
+         {std::pair{"idle", 2.0f}, {"draw", 0.5f}, {"fire", 0.1f}, {"reload", 2.0f}}) {
         ose::maps::AnimationClip clip;
         clip.name = name;
         clip.duration = duration;

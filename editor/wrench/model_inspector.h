@@ -2,8 +2,8 @@
 
 #include "editor/wrench/model_preview.h"
 #include "editor/wrench/viewmodel_hold.h"
-#include "game/maps/asset_validation.h"
 #include "engine/renderer/renderer.h"
+#include "game/maps/asset_validation.h"
 
 #include <array>
 #include <filesystem>
@@ -18,12 +18,19 @@ class ModelInspector {
     void open(const std::string& path, Renderer& renderer, std::string& status);
     // Draws the window and updates the preview; call once per frame.
     void draw(Renderer& renderer, float dt);
-    [[nodiscard]] bool is_open() const { return open_; }
+    [[nodiscard]] bool is_open() const {
+        return open_;
+    }
     // Automation (control port): JSON state, and clip/time control.
     [[nodiscard]] std::string describe() const;
     [[nodiscard]] bool select_clip(const std::string& name); // pauses at time 0
-    void set_time(float seconds) { time_ = seconds; playing_ = false; }
-    void set_playing(bool playing) { playing_ = playing; }
+    void set_time(float seconds) {
+        time_ = seconds;
+        playing_ = false;
+    }
+    void set_playing(bool playing) {
+        playing_ = playing;
+    }
 
   private:
     void close(Renderer& renderer);

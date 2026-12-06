@@ -610,38 +610,37 @@ void Console::register_default_commands() {
                          });
     }
     if (!has_command("toggle")) {
-        register_command("toggle",
-                         "Toggle a cvar: toggle <cvar> (0/1) or toggle <cvar> <v1> <v2> ... (cycle)",
-                         [](Console& c, const std::vector<std::string>& args) {
-                             if (args.size() < 2) {
-                                 c.print("usage: toggle <cvar> [values...]", ConsoleColor::warning);
-                                 return;
-                             }
-                             std::string value;
-                             if (args.size() == 2) {
-                                 value = c.get_bool(args[1]) ? "0" : "1";
-                             } else {
-                                 const std::string current = c.get_cvar(args[1]);
-                                 value = args[2];
-                                 for (std::size_t i = 2; i < args.size(); ++i) {
-                                     if (args[i] == current) {
-                                         value = args[i + 1 < args.size() ? i + 1 : 2];
-                                         break;
-                                     }
-                                 }
-                             }
-                             if (c.set_cvar(args[1], value)) {
-                                 c.print(args[1] + " = " + value, ConsoleColor::success);
-                             }
-                         });
+        register_command(
+            "toggle", "Toggle a cvar: toggle <cvar> (0/1) or toggle <cvar> <v1> <v2> ... (cycle)",
+            [](Console& c, const std::vector<std::string>& args) {
+                if (args.size() < 2) {
+                    c.print("usage: toggle <cvar> [values...]", ConsoleColor::warning);
+                    return;
+                }
+                std::string value;
+                if (args.size() == 2) {
+                    value = c.get_bool(args[1]) ? "0" : "1";
+                } else {
+                    const std::string current = c.get_cvar(args[1]);
+                    value = args[2];
+                    for (std::size_t i = 2; i < args.size(); ++i) {
+                        if (args[i] == current) {
+                            value = args[i + 1 < args.size() ? i + 1 : 2];
+                            break;
+                        }
+                    }
+                }
+                if (c.set_cvar(args[1], value)) {
+                    c.print(args[1] + " = " + value, ConsoleColor::success);
+                }
+            });
     }
     if (!has_command("incrementvar")) {
         register_command(
             "incrementvar", "incrementvar <cvar> <min> <max> <step>: step a cvar, wrapping",
             [](Console& c, const std::vector<std::string>& args) {
                 if (args.size() < 5) {
-                    c.print("usage: incrementvar <cvar> <min> <max> <step>",
-                            ConsoleColor::warning);
+                    c.print("usage: incrementvar <cvar> <min> <max> <step>", ConsoleColor::warning);
                     return;
                 }
                 const float low = std::strtof(args[2].c_str(), nullptr);

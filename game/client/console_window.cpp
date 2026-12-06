@@ -26,11 +26,11 @@
 #include "game/maps/skinned_gltf.h"
 #include "game/maps/wmap_loader.h"
 #include "game/ui/front_end.h"
-#include "game/ui/training.h"
 #include "game/ui/hud.h"
+#include "game/ui/training.h"
 
-#include "engine/weapons/weapon_catalog.h"
 #include "engine/renderer/icons.h"
+#include "engine/weapons/weapon_catalog.h"
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
@@ -64,16 +64,15 @@ void draw_console_window(ConsoleWindowContext& ctx) {
            console_last_input, console_suggestion_index] = ctx;
     if (!console_window_placed) {
         ImGui::SetNextWindowSize({820.0f, 560.0f});
-        ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x * 0.08f,
-                                 ImGui::GetIO().DisplaySize.y * 0.08f});
+        ImGui::SetNextWindowPos(
+            {ImGui::GetIO().DisplaySize.x * 0.08f, ImGui::GetIO().DisplaySize.y * 0.08f});
         console_window_placed = true;
     }
     const auto make_suggestions = [&]() {
         const std::string input_text{console_input};
         const std::size_t token_start = input_text.find_last_of(' ');
-        const std::string prefix = token_start == std::string::npos
-                                       ? input_text
-                                       : input_text.substr(token_start + 1);
+        const std::string prefix =
+            token_start == std::string::npos ? input_text : input_text.substr(token_start + 1);
         std::vector<std::string> result =
             prefix.empty() ? std::vector<std::string>{} : console.complete(prefix);
         if (result.size() > 8) {
@@ -85,8 +84,7 @@ void draw_console_window(ConsoleWindowContext& ctx) {
     const float suggestions_height =
         suggestions.empty()
             ? 0.0f
-            : std::min<float>(8.0f, static_cast<float>(suggestions.size())) * 20.0f +
-                  6.0f;
+            : std::min<float>(8.0f, static_cast<float>(suggestions.size())) * 20.0f + 6.0f;
     push_console_style();
     ImGui::Begin("CONSOLE", &console_open, ImGuiWindowFlags_NoCollapse);
     ImGui::BeginChild("##console_output", {0.0f, -(48.0f + suggestions_height)}, true,
@@ -149,51 +147,43 @@ void draw_console_window(ConsoleWindowContext& ctx) {
         }
         if (ImGui::IsWindowFocused()) {
             if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
-                console_suggestion_index = console_suggestion_index < 0
-                                               ? 0
-                                               : (console_suggestion_index + 1) % count;
+                console_suggestion_index =
+                    console_suggestion_index < 0 ? 0 : (console_suggestion_index + 1) % count;
             }
             if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
-                console_suggestion_index = console_suggestion_index <= 0
-                                               ? count - 1
-                                               : console_suggestion_index - 1;
+                console_suggestion_index =
+                    console_suggestion_index <= 0 ? count - 1 : console_suggestion_index - 1;
             }
         }
     }
 
-    if (!suggestions.empty() && ImGui::IsWindowFocused() &&
-        ImGui::IsKeyPressed(ImGuiKey_Tab)) {
+    if (!suggestions.empty() && ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Tab)) {
         const int chosen = console_suggestion_index >= 0 ? console_suggestion_index : 0;
         apply_suggestion(suggestions[static_cast<std::size_t>(chosen)]);
     }
     if (!suggestions.empty()) {
         const float height =
-            std::min<float>(8.0f, static_cast<float>(suggestions.size())) * 20.0f +
-            6.0f;
+            std::min<float>(8.0f, static_cast<float>(suggestions.size())) * 20.0f + 6.0f;
         const float width = std::min(600.0f, ImGui::GetContentRegionAvail().x);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.239f, 0.267f, 0.282f, 1.0f});
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{1.0f, 1.0f, 1.0f, 0.60f});
         ImGui::PushStyleColor(ImGuiCol_Header, ImVec4{0.345f, 0.369f, 0.384f, 1.0f});
-        ImGui::PushStyleColor(ImGuiCol_HeaderHovered,
-                              ImVec4{0.345f, 0.369f, 0.384f, 1.0f});
-        ImGui::PushStyleColor(ImGuiCol_HeaderActive,
-                              ImVec4{0.345f, 0.369f, 0.384f, 1.0f});
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4{0.345f, 0.369f, 0.384f, 1.0f});
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4{0.345f, 0.369f, 0.384f, 1.0f});
         ImGui::BeginChild("##console_suggestions", {width, height}, true,
                           ImGuiWindowFlags_NoScrollbar);
         for (std::size_t i = 0; i < suggestions.size(); ++i) {
             const std::string label = console.suggestion_label(suggestions[i]);
-            if (ImGui::Selectable(label.c_str(),
-                                  console_suggestion_index == static_cast<int>(i))) {
+            if (ImGui::Selectable(label.c_str(), console_suggestion_index == static_cast<int>(i))) {
                 apply_suggestion(suggestions[i]);
             }
         }
         ImGui::EndChild();
         ImGui::PopStyleColor(5);
     }
-    if (suggestions.empty() && ImGui::IsKeyPressed(ImGuiKey_UpArrow) &&
-        !console_history.empty()) {
-        console_history_index = std::min(console_history_index + 1,
-                                         static_cast<int>(console_history.size()) - 1);
+    if (suggestions.empty() && ImGui::IsKeyPressed(ImGuiKey_UpArrow) && !console_history.empty()) {
+        console_history_index =
+            std::min(console_history_index + 1, static_cast<int>(console_history.size()) - 1);
         const std::string& previous = console_history[static_cast<std::size_t>(
             console_history.size() - 1 - console_history_index)];
         std::snprintf(console_input, sizeof(console_input), "%s", previous.c_str());

@@ -208,19 +208,32 @@ Vec3 wish_dir_from_input(const InputFrame& frame, float yaw_degrees) {
 }
 
 ButtonState* button_by_name(InputFrame& frame, std::string_view name) {
-    if (name == "attack") return &frame.fire;
-    if (name == "attack2") return &frame.zoom;
-    if (name == "forward") return &frame.forward;
-    if (name == "back") return &frame.back;
-    if (name == "moveleft") return &frame.left;
-    if (name == "moveright") return &frame.right;
-    if (name == "jump") return &frame.jump;
-    if (name == "duck") return &frame.crouch;
-    if (name == "walk") return &frame.walk;
-    if (name == "reload") return &frame.reload;
-    if (name == "use") return &frame.use;
-    if (name == "inspect") return &frame.inspect;
-    if (name == "drop") return &frame.drop;
+    if (name == "attack")
+        return &frame.fire;
+    if (name == "attack2")
+        return &frame.zoom;
+    if (name == "forward")
+        return &frame.forward;
+    if (name == "back")
+        return &frame.back;
+    if (name == "moveleft")
+        return &frame.left;
+    if (name == "moveright")
+        return &frame.right;
+    if (name == "jump")
+        return &frame.jump;
+    if (name == "duck")
+        return &frame.crouch;
+    if (name == "walk")
+        return &frame.walk;
+    if (name == "reload")
+        return &frame.reload;
+    if (name == "use")
+        return &frame.use;
+    if (name == "inspect")
+        return &frame.inspect;
+    if (name == "drop")
+        return &frame.drop;
     return nullptr;
 }
 

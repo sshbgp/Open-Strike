@@ -37,14 +37,21 @@ struct Mode {
 
 constexpr std::array<const char*, 4> kSections{"Play", "Practice", "Movement", "Online"};
 const std::array<std::vector<Mode>, 4> kModes{{
-    {{"Deathmatch", "Everyone for themselves against bots. Instant respawn.", SessionMode::deathmatch, true, true, false},
-     {"Team deathmatch", "Attackers against defenders, you and four bots per side.", SessionMode::team_deathmatch, true, true, false},
+    {{"Deathmatch", "Everyone for themselves against bots. Instant respawn.",
+      SessionMode::deathmatch, true, true, false},
+     {"Team deathmatch", "Attackers against defenders, you and four bots per side.",
+      SessionMode::team_deathmatch, true, true, false},
      {"Duel", "One bot, one map, one gunfight at a time.", SessionMode::duel, true, true, false}},
-    {{"Aim range", "Static, strafing and far targets with accuracy stats.", SessionMode::practice, true, false, false},
-     {"Free roam", "An empty map to learn angles and test weapons.", SessionMode::freeplay, true, false, false}},
-    {{"Surf", "Slide the ramps, air-strafe for speed, beat the clock.", SessionMode::surf, false, false, false},
-     {"Climb", "Jump course with checkpoints. Touch the floor and you restart.", SessionMode::kz, false, false, false}},
-    {{"Direct connect", "Join a dedicated server by address.", SessionMode::none, false, false, true}},
+    {{"Aim range", "Static, strafing and far targets with accuracy stats.", SessionMode::practice,
+      true, false, false},
+     {"Free roam", "An empty map to learn angles and test weapons.", SessionMode::freeplay, true,
+      false, false}},
+    {{"Surf", "Slide the ramps, air-strafe for speed, beat the clock.", SessionMode::surf, false,
+      false, false},
+     {"Climb", "Jump course with checkpoints. Touch the floor and you restart.", SessionMode::kz,
+      false, false, false}},
+    {{"Direct connect", "Join a dedicated server by address.", SessionMode::none, false, false,
+      true}},
 }};
 
 // Every playable map in assets/maps (compiled .bsp preferred over its .wmap source), the
@@ -83,7 +90,6 @@ const std::vector<std::string>& available_maps() {
     return maps;
 }
 
-
 // A text row that reacts to the mouse; returns true when clicked.
 bool text_row(const char* id, ImVec2 pos, ImVec2 size) {
     ImGui::SetCursorScreenPos(pos);
@@ -91,7 +97,8 @@ bool text_row(const char* id, ImVec2 pos, ImVec2 size) {
 }
 
 // Small pill choices drawn as plain words; returns the picked index.
-int word_choice(const char* id, std::span<const char* const> words, int selected, ImVec2 pos, ImDrawList* draw) {
+int word_choice(const char* id, std::span<const char* const> words, int selected, ImVec2 pos,
+                ImDrawList* draw) {
     float x = pos.x;
     for (std::size_t i = 0; i < words.size(); ++i) {
         const float w = fe::text_width(0, 16.0f, words[i]) + 24.0f;
@@ -104,7 +111,8 @@ int word_choice(const char* id, std::span<const char* const> words, int selected
         ImGui::PopID();
         ImGui::PopID();
         const bool on = static_cast<int>(i) == selected;
-        draw->AddRect({x, pos.y}, {x + w, pos.y + 34.0f}, on ? fe::kAccent : (hovered ? kSoft : kLine), 17.0f, 0, 1.0f);
+        draw->AddRect({x, pos.y}, {x + w, pos.y + 34.0f},
+                      on ? fe::kAccent : (hovered ? kSoft : kLine), 17.0f, 0, 1.0f);
         fe::text(draw, on ? 1 : 0, 16.0f, {x + 12.0f, pos.y + 7.0f}, on ? kInk : kSoft, words[i]);
         x += w + 8.0f;
     }
@@ -114,8 +122,8 @@ int word_choice(const char* id, std::span<const char* const> words, int selected
 } // namespace
 
 void draw_main_menu(MainMenuContext& ctx) {
-    auto& [console, now, has_map, running, settings_open, menu_tab, menu_card, menu_map, menu_address,
-           menu_status, player_name, start_session, start_network] = ctx;
+    auto& [console, now, has_map, running, settings_open, menu_tab, menu_card, menu_map,
+           menu_address, menu_status, player_name, start_session, start_network] = ctx;
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float u = std::clamp(display.y / 1080.0f, 0.7f, 2.0f); // layout scale
 
@@ -132,8 +140,9 @@ void draw_main_menu(MainMenuContext& ctx) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::Begin("##main_menu", nullptr,
-                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                     ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoBringToFrontOnFocus);
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground |
+                     ImGuiWindowFlags_NoBringToFrontOnFocus);
     ImDrawList* draw = ImGui::GetWindowDrawList();
     menu_tab = std::clamp(menu_tab, 0, static_cast<int>(kSections.size()) - 1);
 
@@ -154,7 +163,8 @@ void draw_main_menu(MainMenuContext& ctx) {
             const float w = fe::text_width(0, 16.0f * u, label);
             x -= w;
             const bool clicked = text_row(id, {x, 40.0f * u}, {w, 28.0f * u});
-            fe::text(draw, 0, 16.0f * u, {x, 44.0f * u}, ImGui::IsItemHovered() ? kInk : kSoft, label);
+            fe::text(draw, 0, 16.0f * u, {x, 44.0f * u}, ImGui::IsItemHovered() ? kInk : kSoft,
+                     label);
             x -= 36.0f * u;
             return clicked;
         };
@@ -175,7 +185,8 @@ void draw_main_menu(MainMenuContext& ctx) {
         const float size = 64.0f * u;
         const ImVec2 pos{margin, list_top + static_cast<float>(i) * 84.0f * u};
         ImGui::PushID(static_cast<int>(i));
-        if (text_row("##section", pos, {fe::text_width(1, size, kSections[i]) + 24.0f * u, size + 8.0f * u})) {
+        if (text_row("##section", pos,
+                     {fe::text_width(1, size, kSections[i]) + 24.0f * u, size + 8.0f * u})) {
             menu_tab = static_cast<int>(i);
             menu_status.clear();
         }
@@ -184,8 +195,8 @@ void draw_main_menu(MainMenuContext& ctx) {
         const bool on = static_cast<int>(i) == menu_tab;
         fe::text(draw, 1, size, pos, on ? kInk : (hovered ? kSoft : kFaint), kSections[i]);
         if (on) {
-            draw->AddRectFilled({margin - 28.0f * u, pos.y + size * 0.42f}, {margin - 14.0f * u, pos.y + size * 0.42f + 3.0f * u},
-                                fe::kAccent);
+            draw->AddRectFilled({margin - 28.0f * u, pos.y + size * 0.42f},
+                                {margin - 14.0f * u, pos.y + size * 0.42f + 3.0f * u}, fe::kAccent);
         }
     }
 
@@ -207,7 +218,8 @@ void draw_main_menu(MainMenuContext& ctx) {
         }
         const bool hovered = ImGui::IsItemHovered();
         ImGui::PopID();
-        fe::text(draw, 1, 28.0f * u, {col_x, y + 14.0f * u}, open || hovered ? kInk : kSoft, m.title);
+        fe::text(draw, 1, 28.0f * u, {col_x, y + 14.0f * u}, open || hovered ? kInk : kSoft,
+                 m.title);
         fe::text(draw, 0, 15.0f * u, {col_x, y + 48.0f * u}, open ? kSoft : kFaint, m.line);
         if (open) {
             draw->AddCircleFilled({col_x + col_w - 6.0f * u, y + 30.0f * u}, 4.0f * u, fe::kAccent);
@@ -229,10 +241,12 @@ void draw_main_menu(MainMenuContext& ctx) {
             }
             fe::text(draw, 1, 13.0f * u, {col_x, y}, kSoft, "MAP");
             if (!labels.empty()) {
-                menu_map = word_choice("##map", labels, std::clamp(menu_map, 0, static_cast<int>(labels.size()) - 1),
+                menu_map = word_choice("##map", labels,
+                                       std::clamp(menu_map, 0, static_cast<int>(labels.size()) - 1),
                                        {col_x, y + 20.0f * u}, draw);
             } else {
-                fe::text(draw, 0, 16.0f * u, {col_x, y + 26.0f * u}, kSoft, "No maps in assets/maps");
+                fe::text(draw, 0, 16.0f * u, {col_x, y + 26.0f * u}, kSoft,
+                         "No maps in assets/maps");
             }
             y += 70.0f * u;
         }
@@ -240,7 +254,9 @@ void draw_main_menu(MainMenuContext& ctx) {
             static constexpr std::array<const char*, 4> kLevels{"Easy", "Normal", "Hard", "Expert"};
             fe::text(draw, 1, 13.0f * u, {col_x, y}, kSoft, "BOTS");
             const int level = std::clamp(console.get_int("bot_difficulty", 1), 0, 3);
-            if (const int picked = word_choice("##level", kLevels, level, {col_x, y + 20.0f * u}, draw); picked != level) {
+            if (const int picked =
+                    word_choice("##level", kLevels, level, {col_x, y + 20.0f * u}, draw);
+                picked != level) {
                 (void)console.set_cvar("bot_difficulty", std::to_string(picked));
             }
             y += 70.0f * u;
@@ -260,10 +276,13 @@ void draw_main_menu(MainMenuContext& ctx) {
         const char* action = m.online ? "Connect" : "Start";
         const ImVec2 bmin{col_x, y + 4.0f * u};
         const ImVec2 bsize{180.0f * u, 52.0f * u};
-        const bool go = text_row("##go", bmin, bsize) || (ImGui::IsKeyPressed(ImGuiKey_Enter) && !ImGui::GetIO().WantTextInput);
+        const bool go = text_row("##go", bmin, bsize) ||
+                        (ImGui::IsKeyPressed(ImGuiKey_Enter) && !ImGui::GetIO().WantTextInput);
         const bool hot = ImGui::IsItemHovered();
-        draw->AddRectFilled(bmin, {bmin.x + bsize.x, bmin.y + bsize.y}, hot ? fe::kAmber : fe::kAccent, 26.0f * u);
-        fe::text_centered(draw, 1, 18.0f * u, {bmin.x + bsize.x * 0.5f, bmin.y + bsize.y * 0.5f}, IM_COL32(12, 12, 14, 255), action);
+        draw->AddRectFilled(bmin, {bmin.x + bsize.x, bmin.y + bsize.y},
+                            hot ? fe::kAmber : fe::kAccent, 26.0f * u);
+        fe::text_centered(draw, 1, 18.0f * u, {bmin.x + bsize.x * 0.5f, bmin.y + bsize.y * 0.5f},
+                          IM_COL32(12, 12, 14, 255), action);
         if (go) {
             if (m.online) {
                 if (std::string error; !start_network(menu_address, error)) {
@@ -272,7 +291,8 @@ void draw_main_menu(MainMenuContext& ctx) {
             } else {
                 const auto& maps = available_maps();
                 const std::string path = m.picks_map && !maps.empty()
-                                             ? maps[static_cast<std::size_t>(std::clamp(menu_map, 0, static_cast<int>(maps.size()) - 1))]
+                                             ? maps[static_cast<std::size_t>(std::clamp(
+                                                   menu_map, 0, static_cast<int>(maps.size()) - 1))]
                                              : std::string{};
                 if (!start_session(m.mode, path)) {
                     menu_status = "Could not load the map.";
@@ -280,13 +300,15 @@ void draw_main_menu(MainMenuContext& ctx) {
             }
         }
         if (!menu_status.empty()) {
-            fe::text(draw, 0, 15.0f * u, {bmin.x + bsize.x + 20.0f * u, bmin.y + 16.0f * u}, fe::kDanger, menu_status.c_str());
+            fe::text(draw, 0, 15.0f * u, {bmin.x + bsize.x + 20.0f * u, bmin.y + 16.0f * u},
+                     fe::kDanger, menu_status.c_str());
         }
         y += 80.0f * u;
     }
     draw->AddLine({col_x, y}, {col_x + col_w, y}, kLine);
 
-    fe::text(draw, 0, 15.0f * u, {margin, display.y - 52.0f * u}, kSoft, "Enter  start        ~  console        Esc  back");
+    fe::text(draw, 0, 15.0f * u, {margin, display.y - 52.0f * u}, kSoft,
+             "Enter  start        ~  console        Esc  back");
     ImGui::End();
     ImGui::PopStyleVar(2);
 }

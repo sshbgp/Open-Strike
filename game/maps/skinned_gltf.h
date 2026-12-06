@@ -74,7 +74,7 @@ sample_bone_world_matrices(const SkinnedModel& model, int clip, float time);
 struct ClipLayer {
     int clip = -1;
     float time = 0.0f;
-    float weight = 0.0f;                    // 0 = base only, 1 = layer fully replaces masked joints
+    float weight = 0.0f; // 0 = base only, 1 = layer fully replaces masked joints
     const std::vector<bool>* mask = nullptr; // one entry per joint
 };
 
@@ -98,8 +98,8 @@ struct BodyPose {
 sample_skin_palette_layered(const SkinnedModel& model, int clip, float time, const ClipLayer& layer,
                             const BodyPose& body = {});
 [[nodiscard]] std::vector<std::array<float, 16>>
-sample_bone_world_matrices_layered(const SkinnedModel& model, int clip, float time, const ClipLayer& layer,
-                                   const BodyPose& body = {});
+sample_bone_world_matrices_layered(const SkinnedModel& model, int clip, float time,
+                                   const ClipLayer& layer, const BodyPose& body = {});
 
 // Stable named-bone lookup. Returns -1 when the name is absent.
 [[nodiscard]] int find_joint(const SkinnedModel& model, std::string_view name);

@@ -18,12 +18,11 @@
 namespace ose {
 
 inline constexpr std::array<std::string_view, 29> kBuiltinMaterialNames{
-    "default",  "concrete",   "brick",        "metal",          "wood",
-    "floor",    "trim",       "glass",        "dev_grey",       "dev_orange",
-    "gravel",   "dirt",       "grass",        "corrugated",     "plywood",
-    "rubber",   "painted_metal", "range_concrete", "sandbag",   "diamond_plate",
-    "rust",     "ground",    "rock",         "asphalt",        "stone_block",
-    "cast_concrete", "foliage",  "conifer",        "grass_blades"};
+    "default",     "concrete",      "brick",    "metal",      "wood",          "floor",
+    "trim",        "glass",         "dev_grey", "dev_orange", "gravel",        "dirt",
+    "grass",       "corrugated",    "plywood",  "rubber",     "painted_metal", "range_concrete",
+    "sandbag",     "diamond_plate", "rust",     "ground",     "rock",          "asphalt",
+    "stone_block", "cast_concrete", "foliage",  "conifer",    "grass_blades"};
 inline constexpr unsigned kPhotoMaterialFirst = 10;
 // Upper bound on layers (GPU memory: ~1.4 MB each at 512 px with mips).
 inline constexpr std::size_t kMaxMaterialLayers = 256;

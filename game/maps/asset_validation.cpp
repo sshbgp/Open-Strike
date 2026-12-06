@@ -132,7 +132,8 @@ void validate_character(const std::filesystem::path& path, const SkinnedModel& m
                    "character has no weapon_socket joint (parent it to the right hand)");
     }
     const auto has_clip = [&](std::string_view name) {
-        return std::ranges::any_of(model.clips, [&](const AnimationClip& c) { return lower_copy(c.name) == name; });
+        return std::ranges::any_of(
+            model.clips, [&](const AnimationClip& c) { return lower_copy(c.name) == name; });
     };
     for (const char* required : {"idle", "run"}) {
         if (!has_clip(required)) {
@@ -140,8 +141,8 @@ void validate_character(const std::filesystem::path& path, const SkinnedModel& m
                        std::string{"missing required character clip: "} + required);
         }
     }
-    for (const char* optional : {"walk", "crouch_idle", "crouch_walk", "jump", "fall", "land", "death",
-                                 "fire", "reload"}) {
+    for (const char* optional : {"walk", "crouch_idle", "crouch_walk", "jump", "fall", "land",
+                                 "death", "fire", "reload"}) {
         if (!has_clip(optional)) {
             report.add(AssetSeverity::warning, path.generic_string(),
                        std::string{"missing character clip (falls back to idle): "} + optional);
@@ -153,14 +154,14 @@ void validate_character(const std::filesystem::path& path, const SkinnedModel& m
 void validate_budget(const std::filesystem::path& path, std::size_t index_count,
                      AssetValidationReport& report) {
     const auto folder = path.parent_path().filename().string();
-    const std::size_t budget = folder == "characters" ? 40000u
+    const std::size_t budget = folder == "characters"   ? 40000u
                                : folder == "viewmodels" ? 30000u
                                : folder == "weapons"    ? 15000u
                                                         : 100000u;
     if (index_count / 3 > budget) {
         report.add(AssetSeverity::warning, path.generic_string(),
-                   std::to_string(index_count / 3) + " triangles exceeds the " + folder + " budget of " +
-                       std::to_string(budget));
+                   std::to_string(index_count / 3) + " triangles exceeds the " + folder +
+                       " budget of " + std::to_string(budget));
     }
 }
 
@@ -233,13 +234,15 @@ void validate_model(const std::filesystem::path& path, AssetValidationReport& re
             std::size_t stuck = 0;
             for (const SkinVertex& v : model.vertices) {
                 for (std::size_t k = 0; k < 4; ++k) {
-                    stuck += v.weights[k] > 0.0f && static_cast<int>(v.joints[k]) == neutral ? 1 : 0;
+                    stuck +=
+                        v.weights[k] > 0.0f && static_cast<int>(v.joints[k]) == neutral ? 1 : 0;
                 }
             }
             if (stuck > 0) {
                 report.add(AssetSeverity::error, path.generic_string(),
-                           std::to_string(stuck) + " vertices have no bone weights (exported on neutral_bone); "
-                           "weight them before export");
+                           std::to_string(stuck) +
+                               " vertices have no bone weights (exported on neutral_bone); "
+                               "weight them before export");
             }
         }
         if (path.parent_path().filename() == "characters") {
@@ -257,8 +260,10 @@ void validate_model(const std::filesystem::path& path, AssetValidationReport& re
                 const std::string_view name = kViewmodelClipNames[i];
                 const bool optional = name == "reload_empty" || (melee && name == "reload");
                 if (clips.index[i] < 0 && !optional) {
-                    report.add(i == 0 ? AssetSeverity::error : AssetSeverity::warning, path.generic_string(),
-                               std::string{"animated viewmodel has no '"} + kViewmodelClipNames[i] + "' clip");
+                    report.add(i == 0 ? AssetSeverity::error : AssetSeverity::warning,
+                               path.generic_string(),
+                               std::string{"animated viewmodel has no '"} + kViewmodelClipNames[i] +
+                                   "' clip");
                 }
             }
         }

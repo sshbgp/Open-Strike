@@ -19,8 +19,9 @@ void label(const char* text) {
 
 // Chip row bound to an integer cvar holding one of `values`.
 template <std::size_t N>
-void choice(Console& console, const char* id, const char* cvar, const std::array<const char*, N>& labels,
-            const std::array<int, N>& values, int fallback) {
+void choice(Console& console, const char* id, const char* cvar,
+            const std::array<const char*, N>& labels, const std::array<int, N>& values,
+            int fallback) {
     const int current = console.get_int(cvar, fallback);
     int selected = 0;
     for (std::size_t i = 0; i < N; ++i) {
@@ -30,7 +31,8 @@ void choice(Console& console, const char* id, const char* cvar, const std::array
     }
     const int picked = fe::chips(id, labels, selected);
     if (picked != selected) {
-        (void)console.set_cvar(cvar, std::to_string(values[static_cast<std::size_t>(picked)]), true);
+        (void)console.set_cvar(cvar, std::to_string(values[static_cast<std::size_t>(picked)]),
+                               true);
     }
 }
 
@@ -43,12 +45,15 @@ void draw_training_panel(Console& console) {
     ImGui::SetNextWindowSize({width, display.y - 180.0f});
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4{0.05f, 0.06f, 0.08f, 0.92f});
     ImGui::Begin("##training", nullptr,
-                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-    fe::text(ImGui::GetWindowDrawList(), 1, 20.0f, ImGui::GetCursorScreenPos(), fe::kText, "TRAINING");
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                     ImGuiWindowFlags_NoSavedSettings);
+    fe::text(ImGui::GetWindowDrawList(), 1, 20.0f, ImGui::GetCursorScreenPos(), fe::kText,
+             "TRAINING");
     ImGui::Dummy({0.0f, 26.0f});
 
     label("TARGET MOVEMENT");
-    choice<4>(console, "motion", "aim_bot_motion", {"MAP", "STILL", "STRAFE", "RUN"}, {0, 1, 2, 3}, 0);
+    choice<4>(console, "motion", "aim_bot_motion", {"MAP", "STILL", "STRAFE", "RUN"}, {0, 1, 2, 3},
+              0);
     label("SPEED");
     {
         float speed = console.get_float("aim_bot_speed", 1.0f);
@@ -70,7 +75,8 @@ void draw_training_panel(Console& console) {
     choice<2>(console, "hsonly", "aim_headshot_only", {"OFF", "ON"}, {0, 1}, 0);
 
     label("RESPAWN DELAY");
-    choice<4>(console, "respawn", "aim_bot_respawn", {"INSTANT", "1 S", "2 S", "4 S"}, {0, 1, 2, 4}, 1);
+    choice<4>(console, "respawn", "aim_bot_respawn", {"INSTANT", "1 S", "2 S", "4 S"}, {0, 1, 2, 4},
+              1);
     label("RANDOM POSITIONS");
     choice<3>(console, "spread", "aim_bot_spread", {"OFF", "SMALL", "LARGE"}, {0, 64, 160}, 0);
     label("TARGET COUNT");

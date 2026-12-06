@@ -302,9 +302,12 @@ TEST(Collision, FloorHeightFindsStepsAndSlopes) {
     ose::CollisionWorld world;
     world.add_box({{0.0f, 0.0f, 0.0f}, {32.0f, 32.0f, 16.0f}});
     world.add_slope({{100.0f, 0.0f, 0.0f}, {200.0f, 32.0f, 0.0f}}, 50.0f);
-    world.add_convex({{-50.0f, -50.0f, 0.0f}, {-30.0f, -30.0f, 8.0f}},
-                     {{{0, 0, 1}, 8.0f}, {{0, 0, -1}, 0.0f}, {{1, 0, 0}, -30.0f}, {{-1, 0, 0}, 50.0f},
-                      {{0, 1, 0}, -30.0f}, {{0, -1, 0}, 50.0f}});
+    world.add_convex({{-50.0f, -50.0f, 0.0f}, {-30.0f, -30.0f, 8.0f}}, {{{0, 0, 1}, 8.0f},
+                                                                        {{0, 0, -1}, 0.0f},
+                                                                        {{1, 0, 0}, -30.0f},
+                                                                        {{-1, 0, 0}, 50.0f},
+                                                                        {{0, 1, 0}, -30.0f},
+                                                                        {{0, -1, 0}, 50.0f}});
     EXPECT_FLOAT_EQ(world.floor_height(10.0f, 10.0f, 40.0f), 16.0f); // on the step
     EXPECT_FLOAT_EQ(world.floor_height(10.0f, 10.0f, 10.0f), 0.0f);  // probe starts below its top
     EXPECT_FLOAT_EQ(world.floor_height(50.0f, 10.0f, 40.0f), 0.0f);  // beside it

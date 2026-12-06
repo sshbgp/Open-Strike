@@ -36,8 +36,8 @@ void NetworkClient::close() {
     socket_.close();
 }
 
-InputCommand NetworkClient::send_input(const MovementInput& input, float yaw_degrees, float pitch_degrees,
-                                       double now) {
+InputCommand NetworkClient::send_input(const MovementInput& input, float yaw_degrees,
+                                       float pitch_degrees, double now) {
     // Retry the handshake until the server assigns a player id.
     if (!welcome_received_ && now - last_hello_time_ >= 0.25) {
         ClientHello hello;
@@ -189,7 +189,8 @@ void NetworkClient::receive(double now) {
 
         if (*type == PacketType::server_challenge && !welcome_received_) {
             ServerChallenge challenge;
-            if (deserialize_server_challenge(datagram.data, challenge) && datagram.from == server_) {
+            if (deserialize_server_challenge(datagram.data, challenge) &&
+                datagram.from == server_) {
                 cookie_ = challenge.cookie;
                 last_hello_time_ = -1.0e9; // answer on the next send_input
             }

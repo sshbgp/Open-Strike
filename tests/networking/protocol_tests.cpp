@@ -125,7 +125,8 @@ TEST(Protocol, HelloWelcomeAndShotRoundTrip) {
     EXPECT_EQ(decoded_hello.cookie, hello.cookie);
     ServerChallenge challenge{42};
     ServerChallenge decoded_challenge;
-    ASSERT_TRUE(deserialize_server_challenge(serialize_server_challenge(challenge), decoded_challenge));
+    ASSERT_TRUE(
+        deserialize_server_challenge(serialize_server_challenge(challenge), decoded_challenge));
     EXPECT_EQ(decoded_challenge.cookie, 42u);
     EXPECT_EQ(decoded_hello.client_nonce, hello.client_nonce);
     EXPECT_EQ(decoded_hello.name, hello.name);

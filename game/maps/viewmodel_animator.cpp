@@ -13,7 +13,8 @@ ViewmodelClips find_viewmodel_clips(const SkinnedModel& model, std::string_view 
         const std::string_view name = kViewmodelClipNames[action];
         const std::string prefixed = std::string{weapon_id} + "_" + std::string{name};
         for (std::size_t i = 0; i < model.clips.size(); ++i) {
-            if (model.clips[i].name == name || (!weapon_id.empty() && model.clips[i].name == prefixed)) {
+            if (model.clips[i].name == name ||
+                (!weapon_id.empty() && model.clips[i].name == prefixed)) {
                 clips.index[action] = static_cast<int>(i);
                 break;
             }
@@ -69,7 +70,8 @@ void ViewmodelAnimator::update(float dt, const ViewmodelClips& clips, const Skin
         if (duration > 0.0f) {
             time_ = std::fmod(time_, duration);
         }
-    } else if (time_ >= duration && (action_ == ViewmodelAction::lower || action_ == ViewmodelAction::holster)) {
+    } else if (time_ >= duration &&
+               (action_ == ViewmodelAction::lower || action_ == ViewmodelAction::holster)) {
         time_ = duration; // stays down until raised / the next weapon is drawn
     } else if (time_ >= duration) {
         const int idle = clips[ViewmodelAction::idle];

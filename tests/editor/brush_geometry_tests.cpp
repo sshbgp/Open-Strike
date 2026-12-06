@@ -104,7 +104,8 @@ TEST(BrushGeometry, FaceTexturesSurviveReshapeAndSaveLoad) {
     brush.faces.resize(brush.planes.size());
     const auto top = std::find_if(brush.planes.begin(), brush.planes.end(),
                                   [](const Plane& p) { return p.normal.z > 0.9f; });
-    brush.faces[static_cast<std::size_t>(top - brush.planes.begin())] = {"grass", 0.25f, 0, 2, 2, 90};
+    brush.faces[static_cast<std::size_t>(top - brush.planes.begin())] = {"grass", 0.25f, 0,
+                                                                         2,       2,     90};
 
     // Rebuilding the shape reorders planes; the top face must keep its texture.
     ASSERT_TRUE(set_world_planes(brush, hull_planes(convex_vertices(world_planes(brush)))));
@@ -135,7 +136,7 @@ TEST(BrushGeometry, FaceUvIsWorldAlignedAndHonoursOffsetScale) {
     const ose::maps::FaceTexture plain{};
     const auto a = ose::maps::face_uv({64, 0, 128}, {0, 0, 1}, plain);
     const auto b = ose::maps::face_uv({128, 0, 999}, {0, 0, 1}, plain); // height ignored on floors
-    EXPECT_FLOAT_EQ(b.first - a.first, 1.0f); // one tile per 64 units
+    EXPECT_FLOAT_EQ(b.first - a.first, 1.0f);                           // one tile per 64 units
     const ose::maps::FaceTexture scaled{"", 0.5f, 0, 2, 1, 0};
     const auto c = ose::maps::face_uv({128, 0, 0}, {0, 0, 1}, scaled);
     EXPECT_FLOAT_EQ(c.first, 128.0f / 128.0f + 0.5f);

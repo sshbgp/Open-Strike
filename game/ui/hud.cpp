@@ -220,7 +220,7 @@ struct HudAnim {
     int money_delta = 0;
     float money_flash = 0.0f; // 1 -> 0 after money changes
     int last_ammo = 0;
-    float ammo_pop = 0.0f;    // 1 -> 0 after firing
+    float ammo_pop = 0.0f; // 1 -> 0 after firing
     int last_slot = -1;
     float slots_visible = 0.0f; // weapon list shows after a switch, then fades
     float slots_hold = 0.0f;
@@ -229,7 +229,8 @@ struct HudAnim {
 HudAnim g_anim;
 
 [[nodiscard]] ImU32 alpha_mul(ImU32 color, float alpha) {
-    const float a = static_cast<float>((color >> IM_COL32_A_SHIFT) & 0xFF) * std::clamp(alpha, 0.0f, 1.0f);
+    const float a =
+        static_cast<float>((color >> IM_COL32_A_SHIFT) & 0xFF) * std::clamp(alpha, 0.0f, 1.0f);
     return (color & ~IM_COL32_A_MASK) | (static_cast<ImU32>(a) << IM_COL32_A_SHIFT);
 }
 
@@ -255,7 +256,8 @@ void update_anim(const HudState& state) {
     a.health += (static_cast<float>(state.health) - a.health) * std::min(1.0f, dt * 14.0f);
     a.health_hit = std::max(0.0f, a.health_hit - dt * 1.6f);
     if (a.health_hit < 0.55f) { // chip holds briefly, then drains toward real health
-        a.health_trail += (static_cast<float>(state.health) - a.health_trail) * std::min(1.0f, dt * 5.0f);
+        a.health_trail +=
+            (static_cast<float>(state.health) - a.health_trail) * std::min(1.0f, dt * 5.0f);
     }
     a.armor += (static_cast<float>(state.armor) - a.armor) * std::min(1.0f, dt * 14.0f);
 
@@ -291,12 +293,13 @@ void draw_top_center(ImDrawList* draw, const HudState& state, const Rect& r, flo
     const float y = r.y;
     const ImVec2 clock_min{cx - clock_w * 0.5f, y};
     const ImVec2 clock_max{cx + clock_w * 0.5f, y + h};
-    draw->AddRectFilled({clock_min.x - team_w, y}, {clock_min.x, y + h}, IM_COL32(92, 161, 255, 46), 4.0f * scale,
-                        ImDrawFlags_RoundCornersLeft);
-    draw->AddRectFilled({clock_max.x, y}, {clock_max.x + team_w, y + h}, IM_COL32(247, 183, 62, 46), 4.0f * scale,
-                        ImDrawFlags_RoundCornersRight);
+    draw->AddRectFilled({clock_min.x - team_w, y}, {clock_min.x, y + h}, IM_COL32(92, 161, 255, 46),
+                        4.0f * scale, ImDrawFlags_RoundCornersLeft);
+    draw->AddRectFilled({clock_max.x, y}, {clock_max.x + team_w, y + h}, IM_COL32(247, 183, 62, 46),
+                        4.0f * scale, ImDrawFlags_RoundCornersRight);
     draw->AddRectFilled(clock_min, clock_max, IM_COL32(8, 10, 13, 200));
-    draw->AddRectFilled({clock_min.x - team_w, y + h - 2.0f * scale}, {clock_min.x, y + h}, kTeamCT);
+    draw->AddRectFilled({clock_min.x - team_w, y + h - 2.0f * scale}, {clock_min.x, y + h},
+                        kTeamCT);
     draw->AddRectFilled({clock_max.x, y + h - 2.0f * scale}, {clock_max.x + team_w, y + h}, kTeamT);
 
     char score[8];
@@ -308,9 +311,10 @@ void draw_top_center(ImDrawList* draw, const HudState& state, const Rect& r, flo
     char clock[16];
     format_clock(clock, sizeof(clock), state.phase_time_left);
     const bool urgent = state.round_phase == 2 && state.phase_time_left <= 10.0f;
-    const float pulse = urgent ? 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 8.0f) : 0.0f;
-    text_center(draw, cx, y + 5.0f * scale, 26.0f * scale, urgent ? alpha_mul(kHealthLow, 0.7f + 0.3f * pulse) : kText,
-                clock);
+    const float pulse =
+        urgent ? 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 8.0f) : 0.0f;
+    text_center(draw, cx, y + 5.0f * scale, 26.0f * scale,
+                urgent ? alpha_mul(kHealthLow, 0.7f + 0.3f * pulse) : kText, clock);
     char round_label[32];
     if (state.round_phase == 2) {
         std::snprintf(round_label, sizeof(round_label), "ROUND %d", state.round_number);
@@ -335,11 +339,13 @@ void draw_top_center(ImDrawList* draw, const HudState& state, const Rect& r, flo
         const float beat = 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) *
                                                   (state.bomb_timer < 10.0f ? 14.0f : 6.0f));
         char bomb[32];
-        std::snprintf(bomb, sizeof(bomb), "BOMB  %d", std::max(0, static_cast<int>(std::ceil(state.bomb_timer))));
+        std::snprintf(bomb, sizeof(bomb), "BOMB  %d",
+                      std::max(0, static_cast<int>(std::ceil(state.bomb_timer))));
         const float w = text_width(13.0f * scale, bomb) + 22.0f * scale;
         const ImVec2 min{cx - w * 0.5f, pip_y + pip + 8.0f * scale};
         const ImVec2 max{cx + w * 0.5f, min.y + 22.0f * scale};
-        draw->AddRectFilled(min, max, IM_COL32(110, 14, 14, static_cast<int>(170 + 70 * beat)), 4.0f * scale);
+        draw->AddRectFilled(min, max, IM_COL32(110, 14, 14, static_cast<int>(170 + 70 * beat)),
+                            4.0f * scale);
         text_center(draw, cx, min.y + 4.0f * scale, 13.0f * scale, kText, bomb);
     }
 }
@@ -349,7 +355,8 @@ void draw_kill_feed(ImDrawList* draw, const HudState& state, const Rect& area, f
     const float size = 14.0f * scale;
     float y = area.y;
     for (int i = 0; i < count; ++i) {
-        const KillFeedEntry& entry = state.kill_feed[state.kill_feed.size() - 1 - static_cast<std::size_t>(i)];
+        const KillFeedEntry& entry =
+            state.kill_feed[state.kill_feed.size() - 1 - static_cast<std::size_t>(i)];
         const float age = 6.0f - entry.time_left;
         const float in = std::clamp(age / 0.18f, 0.0f, 1.0f);
         const float out = std::clamp(entry.time_left / 0.5f, 0.0f, 1.0f);
@@ -362,16 +369,19 @@ void draw_kill_feed(ImDrawList* draw, const HudState& state, const Rect& area, f
         const float total = killer_w + icon_w + victim_w + pad * 2.0f + 12.0f * scale;
         const float x = area.right() - total + slide;
         const float row_h = 24.0f * scale;
-        draw->AddRectFilled({x, y}, {x + total, y + row_h}, alpha_mul(IM_COL32(8, 10, 13, 170), alpha), 3.0f * scale);
+        draw->AddRectFilled({x, y}, {x + total, y + row_h},
+                            alpha_mul(IM_COL32(8, 10, 13, 170), alpha), 3.0f * scale);
         if (entry.local_involved) { // your kills get a red outline, as players expect
-            draw->AddRect({x, y}, {x + total, y + row_h}, alpha_mul(IM_COL32(230, 60, 50, 230), alpha), 3.0f * scale,
-                          0, 1.5f * scale);
+            draw->AddRect({x, y}, {x + total, y + row_h},
+                          alpha_mul(IM_COL32(230, 60, 50, 230), alpha), 3.0f * scale, 0,
+                          1.5f * scale);
         }
         const float ty = y + (row_h - size) * 0.5f;
         shadow_text(draw, {x + pad, ty}, size, alpha_mul(kTeamT, alpha), entry.killer.c_str());
-        shadow_text(draw, {x + pad + killer_w + 6.0f * scale, ty}, size, alpha_mul(kText, alpha), ICON_SKULL);
-        shadow_text(draw, {x + pad + killer_w + icon_w + 6.0f * scale, ty}, size, alpha_mul(kTeamCT, alpha),
-                    entry.victim.c_str());
+        shadow_text(draw, {x + pad + killer_w + 6.0f * scale, ty}, size, alpha_mul(kText, alpha),
+                    ICON_SKULL);
+        shadow_text(draw, {x + pad + killer_w + icon_w + 6.0f * scale, ty}, size,
+                    alpha_mul(kTeamCT, alpha), entry.victim.c_str());
         y += (row_h + 4.0f * scale) * alpha;
     }
 }
@@ -388,41 +398,52 @@ void draw_health_armor(ImDrawList* draw, const HudState& state, const Rect& heal
                        const Rect& armor, float scale) {
     const HudAnim& a = g_anim;
     // Soft gradient instead of a box: keeps the screen clean, numbers stay readable.
-    draw->AddRectFilledMultiColor({0.0f, health.y - 20.0f * scale}, {armor.right() + 120.0f * scale, health.bottom() + 40.0f * scale},
+    draw->AddRectFilledMultiColor({0.0f, health.y - 20.0f * scale},
+                                  {armor.right() + 120.0f * scale, health.bottom() + 40.0f * scale},
                                   IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0),
                                   IM_COL32(0, 0, 0, 170));
     const bool low = state.health <= 25;
-    const float pulse = low ? 0.65f + 0.35f * std::sin(static_cast<float>(ImGui::GetTime()) * 6.0f) : 1.0f;
+    const float pulse =
+        low ? 0.65f + 0.35f * std::sin(static_cast<float>(ImGui::GetTime()) * 6.0f) : 1.0f;
     const ImU32 health_color = low ? alpha_mul(kHealthLow, pulse) : kHealth;
     const float num = 40.0f * scale;
     const float base_y = health.bottom() - 24.0f * scale - num;
     // Damage flash: the number briefly tints red.
     const ImU32 number_color = a.health_hit > 0.0f && !low
-                                   ? IM_COL32(255, static_cast<int>(255 - 150 * a.health_hit), static_cast<int>(255 - 160 * a.health_hit), 255)
+                                   ? IM_COL32(255, static_cast<int>(255 - 150 * a.health_hit),
+                                              static_cast<int>(255 - 160 * a.health_hit), 255)
                                    : health_color;
     shadow_text(draw, {health.x, base_y + num * 0.22f}, 22.0f * scale, health_color, ICON_HEART);
     textf_font(draw, 1, {health.x + 30.0f * scale, base_y}, num, number_color, "%d",
                static_cast<int>(std::lround(std::clamp(a.health, 0.0f, 999.0f))));
     const float bar_w = health.w + 20.0f * scale;
     const ImVec2 bar_pos{health.x, health.bottom() - 16.0f * scale};
-    draw->AddRectFilled(bar_pos, {bar_pos.x + bar_w, bar_pos.y + 4.0f * scale}, IM_COL32(255, 255, 255, 30));
-    draw->AddRectFilled(bar_pos, {bar_pos.x + bar_w * std::clamp(a.health_trail / 100.0f, 0.0f, 1.0f), bar_pos.y + 4.0f * scale},
+    draw->AddRectFilled(bar_pos, {bar_pos.x + bar_w, bar_pos.y + 4.0f * scale},
+                        IM_COL32(255, 255, 255, 30));
+    draw->AddRectFilled(bar_pos,
+                        {bar_pos.x + bar_w * std::clamp(a.health_trail / 100.0f, 0.0f, 1.0f),
+                         bar_pos.y + 4.0f * scale},
                         IM_COL32(255, 120, 100, 200));
-    draw->AddRectFilled(bar_pos, {bar_pos.x + bar_w * std::clamp(a.health / 100.0f, 0.0f, 1.0f), bar_pos.y + 4.0f * scale},
-                        health_color);
+    draw->AddRectFilled(
+        bar_pos,
+        {bar_pos.x + bar_w * std::clamp(a.health / 100.0f, 0.0f, 1.0f), bar_pos.y + 4.0f * scale},
+        health_color);
 
     const ImU32 armor_color = state.armor > 0 ? kArmor : IM_COL32(122, 130, 140, 150);
     shadow_text(draw, {armor.x, base_y + num * 0.22f}, 22.0f * scale, armor_color, ICON_DEFENDER);
     textf_font(draw, 1, {armor.x + 30.0f * scale, base_y}, num, armor_color, "%d",
                static_cast<int>(std::lround(std::clamp(a.armor, 0.0f, 999.0f))));
-    bar(draw, {armor.x, health.bottom() - 16.0f * scale}, armor.w, 4.0f * scale, a.armor / 100.0f, armor_color, scale);
+    bar(draw, {armor.x, health.bottom() - 16.0f * scale}, armor.w, 4.0f * scale, a.armor / 100.0f,
+        armor_color, scale);
 
     if (!state.practice) {
         const float my = base_y - 34.0f * scale;
         textf_font(draw, 1, {health.x, my}, 24.0f * scale, kMoney, "$%d", state.money);
         if (a.money_flash > 0.0f && a.money_delta != 0) {
             const float rise = (1.0f - a.money_flash) * 18.0f * scale;
-            textf_font(draw, 1, {health.x + text_width(24.0f * scale, "$00000") + 10.0f * scale, my - rise}, 18.0f * scale,
+            textf_font(draw, 1,
+                       {health.x + text_width(24.0f * scale, "$00000") + 10.0f * scale, my - rise},
+                       18.0f * scale,
                        alpha_mul(a.money_delta > 0 ? kMoney : kHealthLow, a.money_flash),
                        a.money_delta > 0 ? "+$%d" : "-$%d", std::abs(a.money_delta));
         }
@@ -434,13 +455,15 @@ void draw_ammo(ImDrawList* draw, const HudState& state, const Rect& r, float sca
     const uint8_t active = state.loadout[std::min<std::size_t>(state.active_slot, 2)];
     const bool valid = is_valid_weapon(active);
     const WeaponDef* def = valid ? &weapon_def(active) : nullptr;
-    draw->AddRectFilledMultiColor({r.x - 120.0f * scale, r.y - 20.0f * scale}, {r.right() + 80.0f * scale, r.bottom() + 40.0f * scale},
-                                  IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 170),
-                                  IM_COL32(0, 0, 0, 0));
+    draw->AddRectFilledMultiColor({r.x - 120.0f * scale, r.y - 20.0f * scale},
+                                  {r.right() + 80.0f * scale, r.bottom() + 40.0f * scale},
+                                  IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0),
+                                  IM_COL32(0, 0, 0, 170), IM_COL32(0, 0, 0, 0));
     const float right = r.right();
     if (state.grenade != nullptr) {
         const float num_bottom = r.bottom() - 24.0f * scale;
-        text_right_font(draw, 1, right, num_bottom - 34.0f * scale, 30.0f * scale, kText, state.grenade);
+        text_right_font(draw, 1, right, num_bottom - 34.0f * scale, 30.0f * scale, kText,
+                        state.grenade);
         text_right(draw, right, num_bottom + 2.0f * scale, 14.0f * scale, kMuted,
                    "LMB throw  \xC2\xB7  4 next grenade");
         return;
@@ -459,18 +482,21 @@ void draw_ammo(ImDrawList* draw, const HudState& state, const Rect& r, float sca
                         low ? kHealthLow : kText, ammo);
         text_right(draw, right, num_bottom - 26.0f * scale, 20.0f * scale, kMuted, reserve);
         if (def != nullptr) {
-            text_right_font(draw, 1, right, num_bottom - 44.0f * scale - 18.0f * scale, 14.0f * scale, kMuted,
-                            def->name.c_str());
+            text_right_font(draw, 1, right, num_bottom - 44.0f * scale - 18.0f * scale,
+                            14.0f * scale, kMuted, def->name.c_str());
         }
         if (def != nullptr && def->magazine > 0) {
             // One tick per round (capped) reads faster than a bar.
             const int mag = std::min(def->magazine, 40);
-            const float tick_w = std::max(2.0f, (r.w * 0.8f) / static_cast<float>(mag) - 2.0f * scale);
+            const float tick_w =
+                std::max(2.0f, (r.w * 0.8f) / static_cast<float>(mag) - 2.0f * scale);
             for (int i = 0; i < mag; ++i) {
                 const float x = right - static_cast<float>(i + 1) * (tick_w + 2.0f * scale);
                 const bool full = i < state.ammo * mag / std::max(1, def->magazine);
-                draw->AddRectFilled({x, r.bottom() - 8.0f * scale}, {x + tick_w, r.bottom() - 4.0f * scale},
-                                    full ? (low ? kHealthLow : IM_COL32(255, 255, 255, 190)) : IM_COL32(255, 255, 255, 30));
+                draw->AddRectFilled({x, r.bottom() - 8.0f * scale},
+                                    {x + tick_w, r.bottom() - 4.0f * scale},
+                                    full ? (low ? kHealthLow : IM_COL32(255, 255, 255, 190))
+                                         : IM_COL32(255, 255, 255, 30));
             }
         }
     }
@@ -480,7 +506,8 @@ void draw_ammo(ImDrawList* draw, const HudState& state, const Rect& r, float sca
         const float rad = 9.0f * scale;
         draw->PathArcTo(c, rad, a.reload_spin, a.reload_spin + 4.2f, 24);
         draw->PathStroke(kTeamT, 0, 2.5f * scale);
-        textf_font(draw, 1, {c.x + rad + 8.0f * scale, c.y - 7.0f * scale}, 13.0f * scale, kTeamT, "RELOADING");
+        textf_font(draw, 1, {c.x + rad + 8.0f * scale, c.y - 7.0f * scale}, 13.0f * scale, kTeamT,
+                   "RELOADING");
     }
 
     // Weapon list: slides in on a weapon switch, fades out after ~2 s (always shown in buy menu).
@@ -498,17 +525,22 @@ void draw_ammo(ImDrawList* draw, const HudState& state, const Rect& r, float sca
         const float h = 26.0f * scale;
         y -= h + 4.0f * scale;
         const Rect row{r.x + r.w * 0.25f + slide, y, r.w * 0.75f, h};
-        draw->AddRectFilled(tl(row), br(row),
-                            alpha_mul(selected ? IM_COL32(255, 255, 255, 34) : IM_COL32(9, 11, 15, 120), a.slots_visible),
-                            3.0f * scale);
+        draw->AddRectFilled(
+            tl(row), br(row),
+            alpha_mul(selected ? IM_COL32(255, 255, 255, 34) : IM_COL32(9, 11, 15, 120),
+                      a.slots_visible),
+            3.0f * scale);
         if (selected) {
-            draw->AddRectFilled({row.right() - 3.0f * scale, row.y}, br(row), alpha_mul(kTeamT, a.slots_visible));
+            draw->AddRectFilled({row.right() - 3.0f * scale, row.y}, br(row),
+                                alpha_mul(kTeamT, a.slots_visible));
         }
         char key[4];
         std::snprintf(key, sizeof(key), "%d", slot + 1);
-        textf(draw, {row.x + 8.0f * scale, row.y + 6.0f * scale}, 12.0f * scale, alpha_mul(kMuted, a.slots_visible), "%s", key);
+        textf(draw, {row.x + 8.0f * scale, row.y + 6.0f * scale}, 12.0f * scale,
+              alpha_mul(kMuted, a.slots_visible), "%s", key);
         text_right(draw, row.right() - 12.0f * scale, row.y + 5.0f * scale, 14.0f * scale,
-                   alpha_mul(selected ? kText : kMuted, a.slots_visible), weapon_def(id).name.c_str());
+                   alpha_mul(selected ? kText : kMuted, a.slots_visible),
+                   weapon_def(id).name.c_str());
     }
 }
 
@@ -543,7 +575,8 @@ void draw_feedback(ImDrawList* draw, const HudState& state, float width, float h
 
 void draw_practice_stats(ImDrawList* draw, const HudState& state, const Rect& anchor, float scale) {
     const bool challenge = state.challenge_goal > 0;
-    const Rect r{anchor.x, anchor.bottom() + 8.0f * scale, anchor.w, (challenge ? 122.0f : 90.0f) * scale};
+    const Rect r{anchor.x, anchor.bottom() + 8.0f * scale, anchor.w,
+                 (challenge ? 122.0f : 90.0f) * scale};
     panel(draw, r, scale, IM_COL32(9, 11, 15, 168));
     const float acc = state.practice_shots > 0 ? 100.0f * static_cast<float>(state.practice_hits) /
                                                      static_cast<float>(state.practice_shots)
@@ -911,7 +944,8 @@ HudActions draw_hud(const HudState& state) {
     if (state.flash > 0.0f) {
         // Drawn in the foreground list so the white-out also covers the HUD.
         const int alpha = static_cast<int>(std::pow(std::min(state.flash, 1.0f), 0.6f) * 255.0f);
-        ImGui::GetForegroundDrawList()->AddRectFilled({0.0f, 0.0f}, display, IM_COL32(255, 255, 255, alpha));
+        ImGui::GetForegroundDrawList()->AddRectFilled({0.0f, 0.0f}, display,
+                                                      IM_COL32(255, 255, 255, alpha));
     }
     draw_feedback(draw, state, width, height, scale);
     const Rect radar = safe_rect(radar_rect(hud_width, hud_height));

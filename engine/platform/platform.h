@@ -47,7 +47,6 @@ class Platform {
     // exit (window close). A true return with frame.quit set means Escape was hit.
     [[nodiscard]] bool poll(InputFrame& frame);
 
-
     void get_window_size(int& width, int& height) const;
     [[nodiscard]] bool set_display_mode(DisplayMode mode, int width, int height, int refresh_hz,
                                         std::string& error);

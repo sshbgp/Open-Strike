@@ -54,7 +54,7 @@ TEST(DroppedWeapons, CapsCountAndExpires) {
 TEST(LocalLoadout, DropKeepsAmmoAndKnifeStays) {
     ose::client::LocalLoadout loadout;
     loadout.reset_defaults(1);
-    const auto ak = *ose::find_weapon("ak47");
+    const auto ak = *ose::find_weapon("rifle"); // built in: tests may run outside the asset folder
     loadout.give(ak, true);
     ose::WeaponState dropped;
     EXPECT_EQ(loadout.drop_active(dropped), ak);

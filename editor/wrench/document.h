@@ -3,9 +3,9 @@
 #include "engine/weapons/weapon_file.h"
 
 #include "engine/collision/collision.h"
-#include "game/maps/wmap_loader.h"
 #include "engine/core/math.h"
 #include "engine/weapons/weapon_def.h"
+#include "game/maps/wmap_loader.h"
 
 #include <string>
 #include <vector>

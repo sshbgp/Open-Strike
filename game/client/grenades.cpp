@@ -14,7 +14,8 @@ constexpr float kStep = 1.0f / 128.0f;
 
 // Fixed pseudo-random offsets so each smoke puff stays in place (no flicker).
 float hash01(int i, int salt) {
-    std::uint32_t x = static_cast<std::uint32_t>(i) * 747796405u + static_cast<std::uint32_t>(salt) * 2891336453u;
+    std::uint32_t x =
+        static_cast<std::uint32_t>(i) * 747796405u + static_cast<std::uint32_t>(salt) * 2891336453u;
     x ^= x >> 16u;
     x *= 2246822519u;
     x ^= x >> 13u;
@@ -32,8 +33,8 @@ void GrenadeSystem::press_slot() {
                                         static_cast<int>(GrenadeType::count));
 }
 
-bool GrenadeSystem::try_throw(double now, const Vec3& eye, const Vec3& forward, const Vec3& velocity,
-                              GameAudio& audio) {
+bool GrenadeSystem::try_throw(double now, const Vec3& eye, const Vec3& forward,
+                              const Vec3& velocity, GameAudio& audio) {
     if (!equipped || now < next_throw_) {
         return false;
     }
@@ -43,7 +44,8 @@ bool GrenadeSystem::try_throw(double now, const Vec3& eye, const Vec3& forward, 
     return true;
 }
 
-std::vector<Detonation> GrenadeSystem::update(float dt, const CollisionWorld& world, GameAudio& audio) {
+std::vector<Detonation> GrenadeSystem::update(float dt, const CollisionWorld& world,
+                                              GameAudio& audio) {
     std::vector<Detonation> detonations;
     for (Grenade& grenade : flying_) {
         // Fixed sub-steps keep bounces identical at any frame rate.
@@ -138,13 +140,15 @@ void GrenadeSystem::append_render(RenderMesh& mesh, const Vec3& right, const Vec
             const float z = hash01(i, salt + 2) * 1.6f - 0.7f; // flatter on top, sits on the floor
             const float r = std::sqrt(hash01(i, salt + 3)) * radius * 0.85f;
             const float swirl = cloud.age * 0.08f * (hash01(i, salt + 4) - 0.5f);
-            const Vec3 offset{std::cos(theta + swirl) * r, std::sin(theta + swirl) * r, z * radius * 0.55f};
+            const Vec3 offset{std::cos(theta + swirl) * r, std::sin(theta + swirl) * r,
+                              z * radius * 0.55f};
             // Lower puffs slightly darker: reads as volume. Values are before lighting.
-            const float shade = (0.30f + hash01(i, salt + 5) * 0.06f) * (0.85f + 0.15f * (z + 0.7f) / 1.6f);
+            const float shade =
+                (0.30f + hash01(i, salt + 5) * 0.06f) * (0.85f + 0.15f * (z + 0.7f) / 1.6f);
             const float size = (38.0f + hash01(i, salt + 6) * 26.0f) * (0.4f + 0.6f * bloom) * fade;
             if (size > 1.0f) {
-                append_effect_puff(mesh, cloud.position + offset, right, up, Vec3{shade, shade, shade * 1.03f},
-                                   size);
+                append_effect_puff(mesh, cloud.position + offset, right, up,
+                                   Vec3{shade, shade, shade * 1.03f}, size);
             }
         }
     }

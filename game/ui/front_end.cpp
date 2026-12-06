@@ -4,9 +4,9 @@
 
 #include <algorithm>
 #include <array>
-#include <cstring>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace ose::ui::fe {
 namespace {
@@ -107,8 +107,9 @@ NavResult side_nav(std::span<const NavItem> items, int selected, bool settings_a
 
     // Solid panel with a soft edge into the scene.
     draw->AddRectFilled({0.0f, 0.0f}, {width, display.y}, IM_COL32(9, 11, 14, 242));
-    draw->AddRectFilledMultiColor({width, 0.0f}, {width + 48.0f, display.y}, IM_COL32(9, 11, 14, 140),
-                                  IM_COL32(9, 11, 14, 0), IM_COL32(9, 11, 14, 0), IM_COL32(9, 11, 14, 140));
+    draw->AddRectFilledMultiColor({width, 0.0f}, {width + 48.0f, display.y},
+                                  IM_COL32(9, 11, 14, 140), IM_COL32(9, 11, 14, 0),
+                                  IM_COL32(9, 11, 14, 0), IM_COL32(9, 11, 14, 140));
     draw->AddLine({width, 0.0f}, {width, display.y}, kHairline);
 
     // Wordmark.
@@ -126,18 +127,21 @@ NavResult side_nav(std::span<const NavItem> items, int selected, bool settings_a
         const ImVec2 min{12.0f, y + 4.0f};
         const ImVec2 max{width - 12.0f, y + kRow - 4.0f};
         if (hover > 0.01f || on > 0.01f) {
-            draw->AddRectFilled(min, max,
-                                mix(with_alpha(IM_COL32(255, 255, 255, 12), hover), with_alpha(kAccent, 0.14f), on),
-                                6.0f);
+            draw->AddRectFilled(
+                min, max,
+                mix(with_alpha(IM_COL32(255, 255, 255, 12), hover), with_alpha(kAccent, 0.14f), on),
+                6.0f);
         }
         if (on > 0.01f) {
             const float h = (kRow - 20.0f) * ease_out(on);
-            draw->AddRectFilled({12.0f, y + kRow * 0.5f - h * 0.5f}, {15.0f, y + kRow * 0.5f + h * 0.5f}, kAccent, 2.0f);
+            draw->AddRectFilled({12.0f, y + kRow * 0.5f - h * 0.5f},
+                                {15.0f, y + kRow * 0.5f + h * 0.5f}, kAccent, 2.0f);
         }
         // Hover nudges the label right; active rows are white with an amber icon.
         const float nudge = 4.0f * ease_out(hover);
         const ImU32 label = active ? kText : mix(kMuted, hot, hover);
-        text(draw, 0, 20.0f, {kPad + nudge, y + (kRow - 20.0f) * 0.5f}, active ? kAccent : label, item.icon);
+        text(draw, 0, 20.0f, {kPad + nudge, y + (kRow - 20.0f) * 0.5f}, active ? kAccent : label,
+             item.icon);
         text(draw, 1, 17.0f, {kPad + 34.0f + nudge, y + (kRow - 17.0f) * 0.5f}, label, item.label);
         return clicked;
     };
@@ -155,7 +159,8 @@ NavResult side_nav(std::span<const NavItem> items, int selected, bool settings_a
     // Bottom group: settings, quit, profile.
     float bottom = display.y - 28.0f - kRow * 2.0f - 44.0f;
     draw->AddLine({kPad, bottom - 12.0f}, {width - kPad, bottom - 12.0f}, kHairline);
-    result.settings = row("##side_settings", NavItem{ICON_SETTINGS, "SETTINGS"}, bottom, settings_active, kText);
+    result.settings =
+        row("##side_settings", NavItem{ICON_SETTINGS, "SETTINGS"}, bottom, settings_active, kText);
     result.quit = row("##side_quit", NavItem{ICON_POWER, "QUIT"}, bottom + kRow, false, kDanger);
     if (profile_name != nullptr) {
         const float py = display.y - 52.0f;
@@ -185,22 +190,27 @@ bool mode_card(const char* id, const ModeCard& card, ImVec2 size, bool selected,
         draw->AddRectFilled({min.x + 4.0f, min.y + 10.0f}, {max.x + 4.0f, max.y + 10.0f},
                             IM_COL32(0, 0, 0, static_cast<int>(70 * hover)), 6.0f);
     }
-    draw->AddRectFilled(min, max,
-                        with_alpha(mix(IM_COL32(12, 14, 17, 225), IM_COL32(24, 27, 31, 235), hover), alpha),
-                        3.0f);
+    draw->AddRectFilled(
+        min, max,
+        with_alpha(mix(IM_COL32(12, 14, 17, 225), IM_COL32(24, 27, 31, 235), hover), alpha), 3.0f);
     // Mode colour washes up from the bottom as the card is hovered or picked.
     const float wash = std::max(hover * 0.6f, pick);
-    draw->AddRectFilledMultiColor({min.x, min.y + size.y * 0.45f}, max, IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0),
-                                  with_alpha(card.accent, 0.16f * wash * alpha), with_alpha(card.accent, 0.16f * wash * alpha));
-    draw->AddRect(min, max, mix(kHairline, IM_COL32(255, 255, 255, 60), std::max(hover, pick)), 3.0f);
+    draw->AddRectFilledMultiColor({min.x, min.y + size.y * 0.45f}, max, IM_COL32(0, 0, 0, 0),
+                                  IM_COL32(0, 0, 0, 0),
+                                  with_alpha(card.accent, 0.16f * wash * alpha),
+                                  with_alpha(card.accent, 0.16f * wash * alpha));
+    draw->AddRect(min, max, mix(kHairline, IM_COL32(255, 255, 255, 60), std::max(hover, pick)),
+                  3.0f);
     if (pick > 0.01f) {
         const float w = size.x * ease_out(pick);
-        draw->AddRectFilled(min, {min.x + w, min.y + 3.0f}, kAccent, 3.0f, ImDrawFlags_RoundCornersTop);
+        draw->AddRectFilled(min, {min.x + w, min.y + 3.0f}, kAccent, 3.0f,
+                            ImDrawFlags_RoundCornersTop);
     }
     if (card.glyph != nullptr) {
         const float icon_size = 56.0f + 6.0f * hover;
         text_centered(draw, 0, icon_size, {(min.x + max.x) * 0.5f, min.y + size.y * 0.40f},
-                      with_alpha(card.accent, (0.55f + 0.45f * std::max(hover, pick)) * alpha), card.glyph);
+                      with_alpha(card.accent, (0.55f + 0.45f * std::max(hover, pick)) * alpha),
+                      card.glyph);
     }
     text(draw, 0, 12.0f, {min.x + 18.0f, min.y + 20.0f}, with_alpha(kMuted, alpha), card.tag);
     text(draw, 1, 24.0f, {min.x + 18.0f, max.y - 64.0f}, with_alpha(kText, alpha), card.title);
@@ -237,9 +247,11 @@ bool button(const char* label, ImVec2 size, ButtonStyle style, int anim_slot) {
         const ImU32 fill = mix(kAccent, IM_COL32(255, 255, 255, 255), hover * 0.12f);
         draw->AddRectFilled(min, max, held ? mix(fill, IM_COL32(0, 0, 0, 255), 0.15f) : fill, 3.0f);
         text_centered(draw, 1, std::min(18.0f, size.y * 0.38f),
-                      {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f}, IM_COL32(8, 12, 12, 255), visible);
+                      {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f}, IM_COL32(8, 12, 12, 255),
+                      visible);
     } else {
-        draw->AddRectFilled(min, max, mix(IM_COL32(255, 255, 255, 8), IM_COL32(255, 255, 255, 20), hover), 3.0f);
+        draw->AddRectFilled(
+            min, max, mix(IM_COL32(255, 255, 255, 8), IM_COL32(255, 255, 255, 20), hover), 3.0f);
         draw->AddRect(min, max, mix(kHairline, with_alpha(edge, 0.6f), hover), 3.0f);
         text_centered(draw, 1, std::min(17.0f, size.y * 0.36f),
                       {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f},
@@ -268,10 +280,11 @@ int chips(const char* id, std::span<const char* const> labels, int selected) {
         ImGui::PopID();
         const bool active = static_cast<int>(i) == selected;
         const ImVec2 max{min.x + w, min.y + 32.0f};
-        draw->AddRectFilled(min, max,
-                            active ? IM_COL32(64, 226, 196, 52)
-                                   : mix(IM_COL32(255, 255, 255, 10), IM_COL32(255, 255, 255, 24), hover),
-                            3.0f);
+        draw->AddRectFilled(
+            min, max,
+            active ? IM_COL32(64, 226, 196, 52)
+                   : mix(IM_COL32(255, 255, 255, 10), IM_COL32(255, 255, 255, 24), hover),
+            3.0f);
         draw->AddRect(min, max, active ? kAccent : kHairline, 3.0f, 0, 1.0f);
         text_centered(draw, 1, 14.0f, {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f},
                       active ? kAccent : mix(kMuted, kText, hover), labels[i]);

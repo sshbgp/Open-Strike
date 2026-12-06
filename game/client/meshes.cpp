@@ -56,8 +56,8 @@ namespace ose::client {
     mesh.vertices.reserve(geometry.vertices.size());
     for (const ose::maps::GeometryVertex& vertex : geometry.vertices) {
         // Keep the authored origin (the grip) so the weapon sits in the hand socket.
-        mesh.vertices.push_back(
-            {vertex.position * scale, vertex.normal, vertex.color, vertex.u, vertex.v, vertex.material});
+        mesh.vertices.push_back({vertex.position * scale, vertex.normal, vertex.color, vertex.u,
+                                 vertex.v, vertex.material});
     }
     mesh.indices = geometry.indices;
     return mesh;
@@ -189,11 +189,13 @@ ose::RenderSkinnedModel to_authored_viewmodel_skinned_model(const ose::maps::Ski
 
 std::vector<std::array<float, 16>> viewmodel_palette(const ose::maps::SkinnedModel& model,
                                                      const ose::maps::ViewmodelAnimator& animator) {
-    std::vector<std::array<float, 16>> palette = ose::maps::sample_skin_palette(model, animator.clip(), animator.time());
+    std::vector<std::array<float, 16>> palette =
+        ose::maps::sample_skin_palette(model, animator.clip(), animator.time());
     if (animator.blend() < 1.0f && animator.previous_clip() >= 0) {
         palette = ose::maps::blend_skin_palettes(
-            ose::maps::sample_skin_palette(model, animator.previous_clip(), animator.previous_time()), palette,
-            animator.blend());
+            ose::maps::sample_skin_palette(model, animator.previous_clip(),
+                                           animator.previous_time()),
+            palette, animator.blend());
     }
     ose::maps::to_first_person_view(palette); // same mapping as to_authored_viewmodel_render_mesh
     return palette;

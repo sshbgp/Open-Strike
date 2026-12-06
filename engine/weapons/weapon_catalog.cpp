@@ -165,9 +165,8 @@ constexpr Spec kSpecs[] = {
         for (const auto& file : files) {
             WeaponDef def;
             std::string error;
-            const bool duplicate = std::ranges::any_of(defs, [&](const WeaponDef& d) {
-                return d.id == file.stem().string();
-            });
+            const bool duplicate = std::ranges::any_of(
+                defs, [&](const WeaponDef& d) { return d.id == file.stem().string(); });
             if (defs.size() < kNoWeapon && !duplicate && load_weapon(file.string(), def, error)) {
                 def.id = file.stem().string(); // the file name is the id
                 defs.push_back(std::move(def));

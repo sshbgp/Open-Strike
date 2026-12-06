@@ -22,12 +22,13 @@ struct ModelPreview {
     std::vector<std::string> materials; // texture layers used, e.g. "rifle_metal"
 };
 
-[[nodiscard]] bool load_model_preview(const std::string& path, ModelPreview& preview, std::string& error);
+[[nodiscard]] bool load_model_preview(const std::string& path, ModelPreview& preview,
+                                      std::string& error);
 
 // Skin palette for `clip` at `time` (clip < 0 = bind pose), mapped into viewmodel space: model
 // centred `distance` metres in front of the camera, scaled to unit radius, orbited by yaw/pitch.
-[[nodiscard]] std::vector<std::array<float, 16>> model_preview_palette(const ModelPreview& preview, int clip,
-                                                                      float time, float yaw_degrees,
-                                                                      float pitch_degrees, float distance = 3.0f);
+[[nodiscard]] std::vector<std::array<float, 16>>
+model_preview_palette(const ModelPreview& preview, int clip, float time, float yaw_degrees,
+                      float pitch_degrees, float distance = 3.0f);
 
 } // namespace ose::editor

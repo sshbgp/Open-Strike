@@ -1,5 +1,5 @@
-#include <cmath>
 #include "engine/networking/protocol.h"
+#include <cmath>
 
 #include <algorithm>
 
@@ -247,7 +247,8 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
         writer.u16(player.ping_ms);
         writer.u32(player.last_killer_id);
     }
-    const auto dropped = static_cast<uint8_t>(std::min<std::size_t>(snapshot.dropped.size(), kMaxDroppedPerSnapshot));
+    const auto dropped = static_cast<uint8_t>(
+        std::min<std::size_t>(snapshot.dropped.size(), kMaxDroppedPerSnapshot));
     writer.u8(dropped);
     for (uint8_t i = 0; i < dropped; ++i) {
         const DroppedWeaponSnapshot& d = snapshot.dropped[i];
@@ -306,10 +307,10 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
             !reader.vec3(player.position) || !reader.vec3(player.velocity) ||
             !reader.f32(player.health) || !reader.f32(player.armor) ||
             !reader.f32(player.ducking) || !reader.u8(player.team) ||
-            !reader.boolean(player.alive) || !reader.u32(money) || !reader.u8(player.active_weapon) ||
-            !reader.u8(player.primary_weapon) || !reader.u8(player.secondary_weapon) ||
-            !reader.u16(player.ammo) || !reader.u16(player.reserve) ||
-            !reader.boolean(player.reloading) || !reader.u8(flags) ||
+            !reader.boolean(player.alive) || !reader.u32(money) ||
+            !reader.u8(player.active_weapon) || !reader.u8(player.primary_weapon) ||
+            !reader.u8(player.secondary_weapon) || !reader.u16(player.ammo) ||
+            !reader.u16(player.reserve) || !reader.boolean(player.reloading) || !reader.u8(flags) ||
             !reader.u32(player.last_processed_command) || !reader.f32(player.yaw_degrees) ||
             !reader.u8(pitch) || !reader.u16(player.kills) || !reader.u16(player.deaths) ||
             !reader.u16(player.ping_ms) || !reader.u32(player.last_killer_id)) {
@@ -326,7 +327,8 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
     }
     parsed.dropped.resize(dropped);
     for (DroppedWeaponSnapshot& d : parsed.dropped) {
-        if (!reader.u16(d.serial) || !reader.u8(d.weapon) || !reader.vec3(d.position) || !reader.f32(d.yaw_degrees)) {
+        if (!reader.u16(d.serial) || !reader.u8(d.weapon) || !reader.vec3(d.position) ||
+            !reader.f32(d.yaw_degrees)) {
             return false;
         }
     }
@@ -380,7 +382,8 @@ bool deserialize_server_challenge(std::span<const uint8_t> data, ServerChallenge
     uint8_t version = 0;
     uint8_t type = 0;
     ServerChallenge parsed;
-    if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) || !reader.u64(parsed.cookie)) {
+    if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) ||
+        !reader.u64(parsed.cookie)) {
         return false;
     }
     if (magic != kProtocolMagic || version != kProtocolVersion ||
@@ -558,8 +561,8 @@ bool deserialize_drop_request(std::span<const uint8_t> data, DropRequest& reques
     uint8_t version = 0;
     uint8_t type = 0;
     DropRequest parsed;
-    if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) || !reader.u32(parsed.sequence) ||
-        magic != kProtocolMagic || version != kProtocolVersion ||
+    if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) ||
+        !reader.u32(parsed.sequence) || magic != kProtocolMagic || version != kProtocolVersion ||
         type != static_cast<uint8_t>(PacketType::drop_request)) {
         return false;
     }

@@ -256,8 +256,8 @@ bool Platform::poll(InputFrame& frame) {
             if (event.button.button != SDL_BUTTON_LEFT && event.button.button != SDL_BUTTON_RIGHT) {
                 break;
             }
-            const auto a = static_cast<std::size_t>(event.button.button == SDL_BUTTON_LEFT ? InputAction::fire
-                                                                                          : InputAction::zoom);
+            const auto a = static_cast<std::size_t>(
+                event.button.button == SDL_BUTTON_LEFT ? InputAction::fire : InputAction::zoom);
             const bool is_down = event.button.down;
             if (is_down && !impl_->down[a]) {
                 impl_->pressed[a] = true;

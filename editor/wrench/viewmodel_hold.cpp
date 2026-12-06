@@ -89,14 +89,15 @@ bool save_hold(const std::string& path, const ViewmodelHold& hold, std::string& 
     }
 }
 
-bool start_viewmodel_rebuild(const std::string& weapon_id, std::uintptr_t& process, std::string& error) {
+bool start_viewmodel_rebuild(const std::string& weapon_id, std::uintptr_t& process,
+                             std::string& error) {
 #ifdef _WIN32
     std::filesystem::path blender;
     std::error_code ec;
     for (const char* root : {"ProgramFiles", "ProgramW6432"}) {
         if (const char* base = std::getenv(root)) {
-            for (const auto& entry :
-                 std::filesystem::directory_iterator(std::filesystem::path(base) / "Blender Foundation", ec)) {
+            for (const auto& entry : std::filesystem::directory_iterator(
+                     std::filesystem::path(base) / "Blender Foundation", ec)) {
                 const auto exe = entry.path() / "blender.exe";
                 if (std::filesystem::exists(exe, ec) && (blender.empty() || exe > blender)) {
                     blender = exe;
@@ -108,16 +109,18 @@ bool start_viewmodel_rebuild(const std::string& weapon_id, std::uintptr_t& proce
         error = "Blender is not installed (Program Files\\Blender Foundation)";
         return false;
     }
-    const std::string script = std::filesystem::absolute(
-        weapon_id == "ak47" ? "tools/blender/build_ak47.py" : "tools/blender/build_defaults.py").string();
+    const std::string script =
+        std::filesystem::absolute(weapon_id == "ak47" ? "tools/blender/build_ak47.py"
+                                                      : "tools/blender/build_defaults.py")
+            .string();
     std::wstring command = L"\"" + blender.wstring() + L"\" -b --python \"" +
                            std::filesystem::path(script).wstring() + L"\" -- viewmodel " +
                            std::filesystem::path(weapon_id).wstring();
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION info{};
-    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
-                        &startup, &info)) {
+    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                        nullptr, &startup, &info)) {
         error = "could not start Blender";
         return false;
     }

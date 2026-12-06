@@ -6,29 +6,29 @@
 
 #include "editor/wrench/assets.h"
 #include "editor/wrench/brush_geometry.h"
-#include "engine/renderer/icons.h"
-#include "editor/wrench/theme.h"
-#include "editor/wrench/toolbar.h"
-#include "editor/wrench/map_tools.h"
-#include "editor/wrench/playtest.h"
-#include "editor/wrench/scene.h"
-#include "editor/wrench/ui_widgets.h"
-#include <imgui_internal.h>
-#include "engine/renderer/material_layers.h"
 #include "editor/wrench/compiler.h"
 #include "editor/wrench/document.h"
 #include "editor/wrench/hub.h"
 #include "editor/wrench/interop.h"
+#include "editor/wrench/map_tools.h"
+#include "editor/wrench/playtest.h"
 #include "editor/wrench/recent.h"
+#include "editor/wrench/scene.h"
+#include "editor/wrench/theme.h"
+#include "editor/wrench/toolbar.h"
+#include "editor/wrench/ui_widgets.h"
 #include "engine/core/log.h"
 #include "engine/input/input.h"
 #include "engine/movement/movement.h"
 #include "engine/platform/platform.h"
+#include "engine/renderer/icons.h"
+#include "engine/renderer/material_layers.h"
 #include "engine/renderer/renderer.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "game/maps/bsp.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/wmap_loader.h"
+#include <imgui_internal.h>
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -39,9 +39,6 @@
 #include <windows.h>
 #endif
 #include <SDL3/SDL.h>
-#include <imgui.h>
-#include <imgui_impl_sdl3.h>
-#include <imgui_internal.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -53,6 +50,9 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <imgui.h>
+#include <imgui_impl_sdl3.h>
+#include <imgui_internal.h>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -84,8 +84,7 @@ void draw_weapon_maker(WeaponMakerContext& ctx) {
         ImGui::DragFloat("Max spread", &weapon.max_spread, 0.01f, 0.0f, 30.0f);
         ImGui::DragFloat("Moving inaccuracy", &weapon.moving_inaccuracy, 0.01f, 0.0f, 30.0f);
         ImGui::DragFloat("Jumping inaccuracy", &weapon.jumping_inaccuracy, 0.01f, 0.0f, 40.0f);
-        ImGui::DragFloat("Recoil recovery", &weapon.recoil_recovery_per_second, 0.1f, 0.0f,
-                         60.0f);
+        ImGui::DragFloat("Recoil recovery", &weapon.recoil_recovery_per_second, 0.1f, 0.0f, 60.0f);
         ImGui::DragFloat("Penetration power", &weapon.penetration_power, 0.01f, 0.0f, 2.0f);
         ImGui::InputInt("Pellets", &weapon.pellets);
         ImGui::SeparatorText("Presentation");
@@ -101,8 +100,7 @@ void draw_weapon_maker(WeaponMakerContext& ctx) {
         }
         char skin_texture_buffer[256];
         copy_text(skin_texture_buffer, sizeof(skin_texture_buffer), weapon.skin_texture);
-        if (ImGui::InputText("Skin Texture", skin_texture_buffer,
-                             sizeof(skin_texture_buffer))) {
+        if (ImGui::InputText("Skin Texture", skin_texture_buffer, sizeof(skin_texture_buffer))) {
             weapon.skin_texture = skin_texture_buffer;
         }
         ImGui::Separator();
@@ -117,8 +115,7 @@ void draw_weapon_maker(WeaponMakerContext& ctx) {
         int remove_index = -1;
         for (int i = 0; i < static_cast<int>(weapon.recoil_pattern.size()); ++i) {
             ImGui::PushID(i);
-            ImGui::DragFloat("Yaw",
-                             &weapon.recoil_pattern[static_cast<std::size_t>(i)].yaw_degrees,
+            ImGui::DragFloat("Yaw", &weapon.recoil_pattern[static_cast<std::size_t>(i)].yaw_degrees,
                              0.01f, -20.0f, 20.0f);
             ImGui::SameLine();
             ImGui::DragFloat("Pitch",
@@ -149,8 +146,7 @@ void draw_weapon_maker(WeaponMakerContext& ctx) {
             plot->AddRectFilled(plot_origin,
                                 {plot_origin.x + plot_size.x, plot_origin.y + plot_size.y},
                                 editor::theme::bg0);
-            plot->AddRect(plot_origin,
-                          {plot_origin.x + plot_size.x, plot_origin.y + plot_size.y},
+            plot->AddRect(plot_origin, {plot_origin.x + plot_size.x, plot_origin.y + plot_size.y},
                           editor::theme::border_strong);
             const ImVec2 center{plot_origin.x + plot_size.x * 0.5f,
                                 plot_origin.y + plot_size.y * 0.5f};

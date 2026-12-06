@@ -20,7 +20,6 @@ constexpr double kMaxRewindSeconds = 0.2;
 constexpr float kMaxPlantDistance = 128.0f;
 constexpr float kMaxDefuseDistance = 64.0f;
 
-
 [[nodiscard]] ClientSession* find_session_by_id(std::vector<ClientSession>& sessions,
                                                 uint32_t player_id) {
     for (ClientSession& session : sessions) {
@@ -109,8 +108,8 @@ uint64_t GameServer::challenge_cookie(const net::Endpoint& endpoint, int64_t win
 
 bool GameServer::valid_cookie(const net::Endpoint& endpoint, uint64_t cookie, double now) const {
     const auto window = static_cast<int64_t>(std::floor(now / 10.0));
-    return cookie != 0 &&
-           (cookie == challenge_cookie(endpoint, window) || cookie == challenge_cookie(endpoint, window - 1));
+    return cookie != 0 && (cookie == challenge_cookie(endpoint, window) ||
+                           cookie == challenge_cookie(endpoint, window - 1));
 }
 
 ClientSession* GameServer::find_session(const net::Endpoint& endpoint) {
@@ -455,11 +454,13 @@ void GameServer::drop_weapon(ClientSession& session, WeaponSlot slot) {
     const WeaponState& s = session.weapon_states[index];
     const Vec3& p = session.state.position;
     const Vec3& v = session.state.velocity;
-    dropped_.drop(id, s.ammo_in_mag, s.reserve_ammo, {p.x, p.y, p.z + 56.0f}, session.last_yaw_degrees, {v.x, v.y, v.z});
+    dropped_.drop(id, s.ammo_in_mag, s.reserve_ammo, {p.x, p.y, p.z + 56.0f},
+                  session.last_yaw_degrees, {v.x, v.y, v.z});
     session.loadout[index] = kNoWeapon;
     session.weapon_states[index].reloading = false;
     if (session.active_slot == slot) {
-        for (const WeaponSlot next : {WeaponSlot::primary, WeaponSlot::secondary, WeaponSlot::melee}) {
+        for (const WeaponSlot next :
+             {WeaponSlot::primary, WeaponSlot::secondary, WeaponSlot::melee}) {
             if (session.weapon_in(next) != kNoWeapon) {
                 session.active_slot = next;
                 break;
@@ -712,13 +713,13 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
         target->alive = resolved_target.alive;
         if (!target->alive) {
             // The body drops its gun: the held one, else the best it carries.
-            drop_weapon(*target, target->active_slot != WeaponSlot::melee      ? target->active_slot
-                                 : target->weapon_in(WeaponSlot::primary) != kNoWeapon ? WeaponSlot::primary
-                                                                                       : WeaponSlot::secondary);
+            drop_weapon(*target, target->active_slot != WeaponSlot::melee ? target->active_slot
+                                 : target->weapon_in(WeaponSlot::primary) != kNoWeapon
+                                     ? WeaponSlot::primary
+                                     : WeaponSlot::secondary);
             target->died_last_round = true;
             target->last_killer_id = shooter.player_id;
-            match_.on_player_killed(shooter.player_id, target->player_id,
-                                    weapon.def().kill_reward);
+            match_.on_player_killed(shooter.player_id, target->player_id, weapon.def().kill_reward);
         }
     }
 }
@@ -816,7 +817,8 @@ void GameServer::tick(double now) {
             if (command.sequence > session.last_processed_command) {
                 session.last_processed_command = command.sequence;
                 input = command.movement;
-                input.max_speed = weapon_def(session.active_weapon_id()).move_speed; // never the client's
+                input.max_speed =
+                    weapon_def(session.active_weapon_id()).move_speed; // never the client's
                 session.last_input = input;
                 session.has_last_input = true;
                 session.last_yaw_degrees = command.yaw_degrees;
@@ -890,8 +892,10 @@ net::WorldSnapshot GameServer::build_snapshot() const {
         static_cast<int16_t>(match_.score(game::Team::counter_terrorists));
     snapshot.phase_time_left = static_cast<float>(match_.phase_time_left());
     for (const DroppedWeapon& d : dropped_.items()) {
-        snapshot.dropped.push_back({d.serial, static_cast<uint8_t>(d.weapon),
-                                    {d.position[0], d.position[1], d.position[2]}, d.yaw_degrees});
+        snapshot.dropped.push_back({d.serial,
+                                    static_cast<uint8_t>(d.weapon),
+                                    {d.position[0], d.position[1], d.position[2]},
+                                    d.yaw_degrees});
     }
 
     const game::BombState& bomb = match_.bomb();

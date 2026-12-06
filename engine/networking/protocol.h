@@ -344,7 +344,8 @@ class ByteReader {
 [[nodiscard]] std::vector<uint8_t> serialize_client_hello(const ClientHello& hello);
 [[nodiscard]] bool deserialize_client_hello(std::span<const uint8_t> data, ClientHello& hello);
 [[nodiscard]] std::vector<uint8_t> serialize_server_challenge(const ServerChallenge& challenge);
-[[nodiscard]] bool deserialize_server_challenge(std::span<const uint8_t> data, ServerChallenge& challenge);
+[[nodiscard]] bool deserialize_server_challenge(std::span<const uint8_t> data,
+                                                ServerChallenge& challenge);
 
 [[nodiscard]] std::vector<uint8_t> serialize_server_welcome(const ServerWelcome& welcome);
 [[nodiscard]] bool deserialize_server_welcome(std::span<const uint8_t> data,

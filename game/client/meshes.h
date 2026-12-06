@@ -9,8 +9,8 @@
 #include "game/maps/skinned_gltf.h"
 #include "game/maps/viewmodel_animator.h"
 
-#include <imgui.h>
 #include <glm/glm.hpp>
+#include <imgui.h>
 
 #include <array>
 #include <string>
@@ -29,8 +29,7 @@ to_viewmodel_weapon_render_mesh(const ose::maps::GeometryMesh& geometry, float t
 to_authored_viewmodel_render_mesh(const ose::maps::GeometryMesh& geometry);
 [[nodiscard]] glm::mat4 matrix_from_array(const std::array<float, 16>& values);
 [[nodiscard]] std::array<float, 16> array_from_matrix(const glm::mat4& matrix);
-[[nodiscard]] ose::RenderSkinnedModel
-to_render_skinned_model(const ose::maps::SkinnedModel& model);
+[[nodiscard]] ose::RenderSkinnedModel to_render_skinned_model(const ose::maps::SkinnedModel& model);
 [[nodiscard]] ose::RenderMesh to_render_mesh(const ose::maps::GeometryMesh& geometry);
 // Animated viewmodel rig: vertices stay in bind space (winding flipped for the mirrored view
 // basis); viewmodel_palette maps the animated pose into viewmodel space, like the static
@@ -38,7 +37,8 @@ to_render_skinned_model(const ose::maps::SkinnedModel& model);
 [[nodiscard]] ose::RenderSkinnedModel
 to_authored_viewmodel_skinned_model(const ose::maps::SkinnedModel& model);
 [[nodiscard]] std::vector<std::array<float, 16>>
-viewmodel_palette(const ose::maps::SkinnedModel& model, const ose::maps::ViewmodelAnimator& animator);
+viewmodel_palette(const ose::maps::SkinnedModel& model,
+                  const ose::maps::ViewmodelAnimator& animator);
 [[nodiscard]] ose::CombatTarget make_local_target();
 
 } // namespace ose::client

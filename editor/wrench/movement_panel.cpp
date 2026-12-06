@@ -16,9 +16,11 @@ constexpr std::uint16_t kGamePort = 27900;
 } // namespace
 
 std::string MovementPanel::commands() const {
-    return std::format("sv_cheats 1;sv_gravity {:.1f};sv_accelerate {:.2f};sv_friction {:.2f};sv_airaccelerate {:.1f};"
+    return std::format("sv_cheats 1;sv_gravity {:.1f};sv_accelerate {:.2f};sv_friction "
+                       "{:.2f};sv_airaccelerate {:.1f};"
                        "sv_autobunnyhopping {};sv_enablebunnyhopping {}",
-                       gravity_, accelerate_, friction_, air_accelerate_, auto_bhop_ ? 1 : 0, enable_bhop_ ? 1 : 0);
+                       gravity_, accelerate_, friction_, air_accelerate_, auto_bhop_ ? 1 : 0,
+                       enable_bhop_ ? 1 : 0);
 }
 
 void MovementPanel::draw(bool& open, float dt) {
@@ -38,7 +40,8 @@ void MovementPanel::draw(bool& open, float dt) {
         connected_ = net::control_request(kGamePort, "state", reply, error);
         if (connected_) {
             float vx = 0.0f, vy = 0.0f;
-            if (const auto at = reply.find("\"vel\":["); at != std::string::npos &&
+            if (const auto at = reply.find("\"vel\":[");
+                at != std::string::npos &&
                 std::sscanf(reply.c_str() + at + 7, "%f,%f", &vx, &vy) == 2) {
                 speed_ = std::hypot(vx, vy);
                 top_speed_ = std::max(top_speed_, speed_);
@@ -78,7 +81,8 @@ void MovementPanel::draw(bool& open, float dt) {
     }
     if (changed && connected_) { // live: the game applies the cvars on its next frame
         std::string reply, error;
-        status_ = net::control_request(kGamePort, commands(), reply, error) ? "Applied live" : error;
+        status_ =
+            net::control_request(kGamePort, commands(), reply, error) ? "Applied live" : error;
     }
     ImGui::Separator();
     char map[64];
@@ -92,7 +96,8 @@ void MovementPanel::draw(bool& open, float dt) {
             (void)net::control_request(kGamePort, "quit", reply, error);
         }
         const char* candidates[] = {"build/windows-gcc-release/game/client/openstrike.exe",
-                                    "build/windows-gcc-debug/game/client/openstrike.exe", "game/client/openstrike.exe"};
+                                    "build/windows-gcc-debug/game/client/openstrike.exe",
+                                    "game/client/openstrike.exe"};
         std::string exe;
         for (const char* c : candidates) {
             if (std::filesystem::exists(c)) {
@@ -102,10 +107,11 @@ void MovementPanel::draw(bool& open, float dt) {
         }
         // shortcut: --exec values are also saved to the player's config by the game; the
         // defaults buttons restore them.
-        status_ = exe.empty() ? "game not built"
-                  : start_process(exe, {"--control", "--map", map_, "--exec", commands()}, false, error)
-                      ? "Launched: move with WASD, changes apply live"
-                      : error;
+        status_ =
+            exe.empty() ? "game not built"
+            : start_process(exe, {"--control", "--map", map_, "--exec", commands()}, false, error)
+                ? "Launched: move with WASD, changes apply live"
+                : error;
         top_speed_ = 0.0f;
     }
     if (!status_.empty()) {

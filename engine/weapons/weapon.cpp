@@ -88,7 +88,8 @@ void Weapon::tick(WeaponState& state, double now_seconds) {
 }
 
 bool Weapon::start_reload(WeaponState& state, double now_seconds) {
-    if (def_.melee || state.reloading || state.ammo_in_mag >= def_.magazine || state.reserve_ammo <= 0) {
+    if (def_.melee || state.reloading || state.ammo_in_mag >= def_.magazine ||
+        state.reserve_ammo <= 0) {
         return false;
     }
     state.reloading = true;
@@ -119,7 +120,8 @@ bool Weapon::try_fire(WeaponState& state, double now_seconds, const FireContext&
     }
     spread = std::min(spread, def_.max_spread + def_.jumping_inaccuracy);
     if (def_.zoom_fov > 0.0f && !context.scoped) {
-        spread += kUnscopedInaccuracyDegrees; // no-scope shots: snipers are only precise in the scope
+        spread +=
+            kUnscopedInaccuracyDegrees; // no-scope shots: snipers are only precise in the scope
     }
 
     RecoilSample recoil{};

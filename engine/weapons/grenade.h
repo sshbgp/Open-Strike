@@ -29,9 +29,9 @@ enum class GrenadeType : std::uint8_t { he, flash, smoke, count };
 
 inline constexpr float kGrenadeGravity = 800.0f;
 inline constexpr float kGrenadeThrowSpeed = 750.0f;
-inline constexpr float kGrenadeFuse = 1.6f;          // HE and flash, seconds after throw
-inline constexpr float kSmokeDuration = 18.0f;       // seconds the cloud lasts
-inline constexpr float kSmokeRadius = 144.0f;        // fully blocks sight inside this radius
+inline constexpr float kGrenadeFuse = 1.6f;    // HE and flash, seconds after throw
+inline constexpr float kSmokeDuration = 18.0f; // seconds the cloud lasts
+inline constexpr float kSmokeRadius = 144.0f;  // fully blocks sight inside this radius
 inline constexpr float kHeRadius = 350.0f;
 inline constexpr float kHeMaxDamage = 98.0f;
 inline constexpr float kFlashRange = 1500.0f;

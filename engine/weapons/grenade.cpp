@@ -1,6 +1,5 @@
 #include "engine/weapons/grenade.h"
 
-
 #include <algorithm>
 #include <cmath>
 
@@ -92,7 +91,8 @@ float flash_strength(const Vec3& eye, const Vec3& view_forward, const Vec3& flas
     if (distance >= kFlashRange) {
         return 0.0f;
     }
-    const float facing = distance > 1.0f ? dot(normalized(view_forward), to_flash / distance) : 1.0f;
+    const float facing =
+        distance > 1.0f ? dot(normalized(view_forward), to_flash / distance) : 1.0f;
     // Looking straight at it: full; side-on: ~40 %; facing away: a short dazzle only.
     const float angle_factor = facing > 0.0f ? 0.4f + 0.6f * facing : 0.15f;
     const float distance_factor = 1.0f - (distance / kFlashRange) * (distance / kFlashRange);
