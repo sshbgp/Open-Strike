@@ -49,8 +49,6 @@ REFERENCE = {
     "mp_startmoney": ("800", None, None, "gamemode_competitive"),
     "mp_c4timer": ("40", None, None, "gamemode_competitive"),
     "mp_maxmoney": ("16000", None, None, "gamemode_competitive"),
-    "mp_overtime_maxrounds": ("6", None, None, "csdb.gg mp_overtime_maxrounds"),
-    "mp_overtime_startmoney": ("10000", None, None, "csdb.gg mp_overtime_startmoney"),
 }
 
 # Names CS2 does not have, allowed only as hidden aliases of the CS2 name.
@@ -121,6 +119,13 @@ def main():
         for _, rest, where in found.get(old, []):
             if "CvarFlags::hidden" not in rest:
                 problems.append(f"{where} {old}: not a CS2 name; keep it hidden, use {new}")
+    # A cvar nothing reads (no other mention, no change callback) is fake: it lies to players.
+    sources = "\n".join(p.read_text(encoding="utf-8")
+                        for d in ("game", "server", "engine") for p in (ROOT / d).rglob("*.cpp"))
+    for name, entries in found.items():
+        has_callback = any("[" in rest and "](" in rest for _, rest, _ in entries)
+        if sources.count(f'"{name}"') <= len(entries) and not has_callback:
+            problems.append(f"{entries[0][2]} {name}: registered but never read (fake setting)")
     for problem in problems:
         print("CS2 MISMATCH", problem)
     print(f"cs2_cvar_audit: {len(REFERENCE)} reference cvars, {len(problems)} mismatches")

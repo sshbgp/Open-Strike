@@ -1303,8 +1303,6 @@ int main(int argc, char** argv) {
     console.register_cvar("mouse_inverty", "0", "Invert vertical mouse look", CvarFlags::archive);
     console.register_cvar("sensitivity_y_scale", "1.0", "Vertical sensitivity multiplier",
                           CvarFlags::archive);
-    console.register_cvar("m_rawinput", "1", "Raw relative mouse input (always on)");
-    console.register_cvar("m_customaccel", "0", "Mouse acceleration (always off)");
 
     // CS2 locks the world FOV at 90 for players; changing it is a cheat (fov_cs_debug there).
     console.register_cvar("fov", "90",
@@ -1414,11 +1412,11 @@ int main(int argc, char** argv) {
     game_audio.init();
     double next_bomb_beep = 0.0;
     console.register_cvar("voice_modenable", "1", "Voice chat enabled", CvarFlags::archive);
-    console.register_cvar("net_graph", "0", "Network graph (stored setting)", CvarFlags::archive);
+    console.register_cvar("net_graph", "0", "Network graph: ping, loss, choke, tick (0 off, 1 on)",
+                          CvarFlags::archive);
     // CS2 names are the real settings. The underscored names are old Open-Strike spellings kept
     // hidden so existing configs still load; they are moved to the CS2 names after loading.
     console.register_cvar("cl_crosshairsize", "5", "Crosshair line length", CvarFlags::archive);
-    console.register_cvar("cl_crosshaircolor", "1", "Crosshair colour preset", CvarFlags::archive);
     console.register_cvar("cl_crosshairgap", "0", "Crosshair gap", CvarFlags::archive);
     console.register_cvar("cl_crosshairthickness", "0.5", "Crosshair thickness",
                           CvarFlags::archive);
@@ -1468,38 +1466,22 @@ int main(int argc, char** argv) {
     console.register_cvar("safezoney", "1.0", "HUD vertical safe zone", CvarFlags::archive, {},
                           CvarRange{true, 0.5f, true, 1.0f});
     console.register_cvar("cl_radar_scale", "1.0", "Radar scale", CvarFlags::archive);
-    console.register_cvar("cl_radar_always_centered", "1", "Centre radar on player",
-                          CvarFlags::archive);
-    console.register_cvar("cl_autowepswitch", "0", "Auto-switch to picked-up weapons",
-                          CvarFlags::archive);
-    console.register_cvar("cl_use_opens_buy_menu", "1", "E opens the buy menu", CvarFlags::archive);
-    console.register_cvar("cl_teamid_overhead_always", "0", "Always show team IDs",
-                          CvarFlags::archive);
 
     const auto add_cvar = [&](std::string name, std::string value, std::string help,
                               CvarFlags flags = CvarFlags::archive) {
         console.register_cvar(std::move(name), std::move(value), std::move(help), flags);
     };
     add_cvar("sv_gravity", "800", "World gravity", CvarFlags::cheat);
-    add_cvar("sv_maxspeed", "320", "Maximum run speed", CvarFlags::cheat);
     add_cvar("sv_accelerate", "5.5", "Ground acceleration", CvarFlags::cheat);
     add_cvar("sv_friction", "5.2", "Ground friction", CvarFlags::cheat);
+    add_cvar("sv_maxspeed", "320", "Maximum player speed (caps every weapon's speed)",
+             CvarFlags::cheat);
     add_cvar("sv_infinite_ammo", "0", "Infinite ammunition", CvarFlags::cheat);
-    add_cvar("sv_showimpacts", "0", "Show bullet impacts", CvarFlags::cheat);
-    add_cvar("sv_showlagcompensation", "0", "Show lag-compensation boxes", CvarFlags::cheat);
-    add_cvar("sv_grenade_trajectory", "0", "Show grenade trajectories", CvarFlags::cheat);
-    add_cvar("host_timescale", "1.0", "Simulation timescale", CvarFlags::cheat);
     add_cvar("mp_freezetime", "15", "Freeze time in seconds");
     add_cvar("mp_roundtime", "1.92", "Round time in minutes");
     add_cvar("mp_buytime", "20", "Buy time in seconds");
     add_cvar("mp_startmoney", "800", "Starting money");
     add_cvar("mp_maxrounds", "24", "Maximum regulation rounds");
-    add_cvar("mp_halftime", "1", "Enable halftime");
-    add_cvar("mp_overtime_enable", "1", "Enable overtime");
-    add_cvar("mp_overtime_maxrounds", "6", "Overtime rounds");
-    add_cvar("mp_overtime_startmoney", "10000", "Overtime starting money");
-    add_cvar("mp_winlimit", "0", "Win limit (0 = disabled)");
-    add_cvar("mp_timelimit", "0", "Time limit in minutes (0 = disabled)");
 
     const auto open_console = [&]() {
         console_open = true;
@@ -1792,23 +1774,6 @@ int main(int argc, char** argv) {
     add_cvar("cl_showpos", "0", "Show position, angles and velocity");
     add_cvar("cl_drawhud", "1", "Draw the HUD");
     add_cvar("r_drawtracers", "1", "Draw bullet tracers from other players");
-    add_cvar("mp_respawn_on_death_t", "1", "Respawn after death (offline)");
-    add_cvar("mp_respawn_on_death_ct", "1", "Respawn after death (offline)");
-    add_cvar("mp_buy_anywhere", "1", "Allow buying anywhere (offline)");
-    add_cvar("mp_free_armor", "1", "Free armor at spawn");
-    add_cvar("mp_autoteambalance", "1", "Auto team balance");
-    add_cvar("mp_limitteams", "2", "Max team size difference");
-    add_cvar("mp_warmuptime", "60", "Warmup length in seconds");
-    add_cvar("mp_friendlyfire", "0", "Friendly fire");
-    add_cvar("sv_showimpacts_time", "4", "Impact box lifetime", CvarFlags::cheat);
-    add_cvar("cl_hud_radar_scale", "1.0", "Radar HUD scale");
-    add_cvar("cl_draw_only_deathnotices", "0", "Hide everything but the kill feed");
-    add_cvar("voice_enable", "1", "Enable voice");
-    add_cvar("snd_menumusic_volume", "0.5", "Menu music volume");
-    add_cvar("cl_autohelp", "1", "Show gameplay hints");
-    add_cvar("gameinstructor_enable", "0", "Show instructor hints");
-    add_cvar("cl_disablehtmlmotd", "1", "Disable the HTML message of the day");
-    add_cvar("cl_join_advertise", "1", "Advertise joinable games");
 
     const auto need_cheats = [&](Console& c) {
         if (!c.cheats_enabled()) {
@@ -2196,13 +2161,6 @@ int main(int argc, char** argv) {
                                  }
                                  c.print("(Team) " + player_name + " : " + message);
                              });
-    for (const char* name : {"record", "stop", "playdemo", "screenshot", "jpeg"}) {
-        console.register_command(name, "Demos / screenshots (not available yet)",
-                                 [name](Console& c, const std::vector<std::string>&) {
-                                     c.print(std::string{name} +
-                                             ": not available in this build yet.");
-                                 });
-    }
     console.register_command("exit", "Exit the game",
                              [&](Console&, const std::vector<std::string>&) { running = false; });
     console.register_command("menu", "Leave the match and return to the main menu",
@@ -2515,7 +2473,9 @@ int main(int argc, char** argv) {
             input.jump = frame.jump.down || jump_pending;
             input.crouch = frame.crouch.down;
             input.walk = frame.walk.down;
-            input.max_speed = weapon_def(loadout.active_id()).move_speed;
+            // CS: the held weapon's speed, capped by sv_maxspeed (320 by default, so no cap).
+            input.max_speed = std::min(weapon_def(loadout.active_id()).move_speed,
+                                       console.get_float("sv_maxspeed", 320.0f));
 
             if (network && (network->round_phase() != 2 || !network->alive())) {
                 // Freeze time / round end / dead: do not predict movement.
