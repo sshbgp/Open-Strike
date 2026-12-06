@@ -22,5 +22,20 @@ Regenerate the table: `python3 tools/movement_lab/reference_model.py`.
 Constants: 128 Hz, max speed 250, accelerate 5.5, friction 5.2, stop speed 80, gravity 800,
 jump 301.993, air accelerate 12, air wish cap 30.
 
-Not covered yet: crouch-jump height (depends on the duck-hull rules, which have no independent
-model) and walking/crouched speeds (direct multipliers, covered by `tests/movement/`).
+## Jump clearance (tallest box you can land on)
+
+Reference: Valve Developer Wiki, [CS:GO Mapper's Reference](https://developer.valvesoftware.com/wiki/CS:GO_Mapper%27s_Reference),
+128-tick values measured in-game: standing jump 55 u, crouch-then-jump 66 u, jump while crouched 57 u.
+
+| Measurement | Reference | Engine | Status |
+|---|---|---|---|
+| Standing jump clearance | 55 u | 56.5 u | known gap, test band 3% |
+| Crouch-jump clearance | 66 u | within 2% | passes |
+
+Crouch-jump: in the air the hull shrinks around its centre, so ducking lifts the feet by half the
+18 u height difference (9 u), and standing up in the air lowers them again if there is room. The
+wiki's 66 - 57 = 9 u gain is what this rule reproduces; a full 18 u lift would clear about 74 u.
+Sources on in-air ducking: [KZ count-jump physics](https://kz-rush.com/en/page/countjump-physics),
+[Valve wiki: Duck Jump Fix](https://developer.valvesoftware.com/wiki/Duck_Jump_Fix).
+
+Not covered: walking and crouched speeds (direct multipliers, covered by `tests/movement/`).

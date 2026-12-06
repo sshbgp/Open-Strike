@@ -189,17 +189,26 @@ MovementStep Movement::step(const MovementState& state, const MovementInput& inp
 
     // Crouch transition (presentation + hull height). Standing up is blocked while
     // the standing hull would intersect geometry (low ceiling / vent).
+    // In the air the hull shrinks and grows around its centre, so ducking lifts the feet by half
+    // the height lost (crouch-jump) and standing up lowers them again. This matches the measured
+    // CS:GO clearances (55 u jump, 66 u crouch-jump; see docs/movement.md).
+    const float height_lost = rules_.standing_height - rules_.crouched_height;
+    const float air_shift = was_grounded ? 0.0f : 0.5f * height_lost;
     const float target_duck = input.crouch ? 1.0f : 0.0f;
     float allowed_duck = target_duck;
     if (allowed_duck < out.state.ducking) {
         const Vec3 standing_half{rules_.half_width, rules_.half_width,
                                  rules_.standing_height * 0.5f};
-        if (world.hull_overlaps_solid(out.state.position, standing_half)) {
+        const Vec3 stood_feet =
+            out.state.position - Vec3{0.0f, 0.0f, air_shift * out.state.ducking};
+        if (world.hull_overlaps_solid(stood_feet, standing_half)) {
             allowed_duck = out.state.ducking;
         }
     }
     const float duck_rate = rules_.duck_time > 0.0f ? dt / rules_.duck_time : 1.0f;
+    const float previous_duck = out.state.ducking;
     out.state.ducking = move_toward(out.state.ducking, allowed_duck, duck_rate);
+    out.state.position.z += air_shift * (out.state.ducking - previous_duck);
 
     // Wish direction and speed.
     Vec3 wish = input.wish_dir;
