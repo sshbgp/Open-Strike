@@ -192,8 +192,8 @@ std::vector<Vec3> GrenadeSystem::smoke_centres() const {
 
 void GrenadeSystem::append_render(RenderMesh& mesh, const Vec3& right, const Vec3& up) const {
     for (const Grenade& grenade : flying_) {
-        const bool fire_grenade = grenade.type == GrenadeType::molotov ||
-                                   grenade.type == GrenadeType::incendiary;
+        const bool fire_grenade =
+            grenade.type == GrenadeType::molotov || grenade.type == GrenadeType::incendiary;
         const Vec3 color = grenade.type == GrenadeType::he      ? Vec3{0.22f, 0.30f, 0.16f}
                            : grenade.type == GrenadeType::flash ? Vec3{0.55f, 0.58f, 0.62f}
                            : fire_grenade                       ? Vec3{0.85f, 0.28f, 0.08f}

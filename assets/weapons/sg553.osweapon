@@ -1,0 +1,164 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "sg553",
+  "name": "SG 553",
+  "category": 5,
+  "slot": 0,
+  "team": 1,
+  "price": 3000,
+  "kill_reward": 300,
+  "move_speed": 210,
+  "zoom_fov": 55,
+  "melee": false,
+  "viewmodel_origin": [3.8, 8.0, -2.2],
+  "damage": 30,
+  "rpm": 545,
+  "magazine": 30,
+  "reserve": 90,
+  "reload_seconds": 2.8,
+  "deploy_seconds": 1.0,
+  "range": 8192,
+  "armor_penetration": 1.0,
+  "first_shot_spread": 0.15,
+  "spread_per_shot": 0.12,
+  "max_spread": 2.4,
+  "spread_recovery_per_second": 6.0,
+  "moving_inaccuracy": 2.0,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 2.5,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/sg553.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": -0.0184729,
+      "pitch": 0.3931037
+    },
+    {
+      "yaw": -0.0184729,
+      "pitch": 0.3793100
+    },
+    {
+      "yaw": -0.0184729,
+      "pitch": 0.3655174
+    },
+    {
+      "yaw": -0.0184729,
+      "pitch": 0.3517243
+    },
+    {
+      "yaw": -0.0184729,
+      "pitch": 0.3379314
+    },
+    {
+      "yaw": -0.0184729,
+      "pitch": 0.3241371
+    },
+    {
+      "yaw": -0.0184729,
+      "pitch": 0.3103454
+    },
+    {
+      "yaw": -0.0184729,
+      "pitch": 0.2965519
+    },
+    {
+      "yaw": -0.0780788,
+      "pitch": 0.2827582
+    },
+    {
+      "yaw": -0.0862070,
+      "pitch": 0.2689655
+    },
+    {
+      "yaw": -0.0862069,
+      "pitch": 0.2551727
+    },
+    {
+      "yaw": -0.0862069,
+      "pitch": 0.2413790
+    },
+    {
+      "yaw": -0.0862069,
+      "pitch": 0.2275863
+    },
+    {
+      "yaw": -0.0862068,
+      "pitch": 0.2137928
+    },
+    {
+      "yaw": -0.0862069,
+      "pitch": 0.2000003
+    },
+    {
+      "yaw": -0.0862069,
+      "pitch": 0.1862068
+    },
+    {
+      "yaw": -0.0862070,
+      "pitch": 0.1724138
+    },
+    {
+      "yaw": -0.0815790,
+      "pitch": 0.1586204
+    },
+    {
+      "yaw": 0.1451907,
+      "pitch": 0.1448278
+    },
+    {
+      "yaw": 0.1451907,
+      "pitch": 0.1310349
+    },
+    {
+      "yaw": 0.1451904,
+      "pitch": 0.1172414
+    },
+    {
+      "yaw": 0.1451907,
+      "pitch": 0.1034479
+    },
+    {
+      "yaw": 0.1451907,
+      "pitch": 0.0896554
+    },
+    {
+      "yaw": 0.1451906,
+      "pitch": 0.0758619
+    },
+    {
+      "yaw": 0.1451905,
+      "pitch": 0.0620689
+    },
+    {
+      "yaw": 0.1451906,
+      "pitch": 0.0482759
+    },
+    {
+      "yaw": 0.1451906,
+      "pitch": 0.0344830
+    },
+    {
+      "yaw": 0.1451905,
+      "pitch": 0.0206895
+    },
+    {
+      "yaw": 0.1451906,
+      "pitch": 0.0068965
+    }
+  ]
+}

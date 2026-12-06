@@ -3,6 +3,7 @@
 #include "engine/renderer/icons.h"
 
 #include "engine/weapons/grenade.h"
+#include "engine/weapons/loadout_pick.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "game/ui/hud_layout.h"
 
@@ -139,7 +140,7 @@ void format_clock(char* out, std::size_t size, float seconds) {
 }
 
 void draw_radar(ImDrawList* draw, const HudState& state, const Rect& r, float scale) {
-    panel(draw, r, scale, IM_COL32(10, 16, 14, 222));
+    panel(draw, r, scale, IM_COL32(8, 10, 14, 214));
     const ImVec2 center{r.x + r.w * 0.5f, r.y + r.h * 0.5f};
     const float half = std::min(r.w, r.h) * 0.5f - 4.0f * scale;
     // World units from centre to edge: 1600 at the default cl_radar_scale 0.7.
@@ -160,10 +161,10 @@ void draw_radar(ImDrawList* draw, const HudState& state, const Rect& r, float sc
     draw->PushClipRect(tl(r), br(r), true);
     if (state.radar_geometry != nullptr) {
         for (const RadarRect& rect : *state.radar_geometry) {
-            ImU32 fill = IM_COL32(56, 72, 64, 150);
+            ImU32 fill = IM_COL32(62, 70, 80, 150);
             switch (rect.kind) {
             case RadarRect::Kind::obstacle:
-                fill = IM_COL32(150, 168, 158, 120);
+                fill = IM_COL32(176, 184, 194, 120);
                 break;
             case RadarRect::Kind::bombsite:
                 fill = IM_COL32(255, 72, 64, 55);
@@ -179,7 +180,7 @@ void draw_radar(ImDrawList* draw, const HudState& state, const Rect& r, float sc
             draw->AddConvexPolyFilled(q, 4, fill);
         }
     } else {
-        draw->AddCircle(center, half * 0.5f, IM_COL32(112, 150, 122, 50), 48, 1.0f * scale);
+        draw->AddCircle(center, half * 0.5f, IM_COL32(140, 150, 162, 50), 48, 1.0f * scale);
     }
     for (const RadarBlip& blip : state.radar_blips) {
         const ImVec2 p = to_radar(blip.x, blip.y);
@@ -317,9 +318,9 @@ void draw_top_center(ImDrawList* draw, const HudState& state, const Rect& r, flo
 
     char score[8];
     std::snprintf(score, sizeof(score), "%d", state.score_ct);
-    text_center(draw, clock_min.x - team_w * 0.5f, y + 8.0f * scale, 28.0f * scale, kText, score);
+    text_center(draw, clock_min.x - team_w * 0.5f, y + 8.0f * scale, 28.0f * scale, kTeamCT, score);
     std::snprintf(score, sizeof(score), "%d", state.score_t);
-    text_center(draw, clock_max.x + team_w * 0.5f, y + 8.0f * scale, 28.0f * scale, kText, score);
+    text_center(draw, clock_max.x + team_w * 0.5f, y + 8.0f * scale, 28.0f * scale, kTeamT, score);
 
     char clock[16];
     format_clock(clock, sizeof(clock), state.phase_time_left);
@@ -348,8 +349,7 @@ void draw_top_center(ImDrawList* draw, const HudState& state, const Rect& r, flo
                             i < state.alive_t ? kTeamT : IM_COL32(247, 183, 62, 40), 1.0f);
     }
 
-    if (state.bomb_planted ||
-        (state.team == 1 && (state.carrying_bomb || state.bomb_dropped))) {
+    if (state.bomb_planted || (state.team == 1 && (state.carrying_bomb || state.bomb_dropped))) {
         const float beat = 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) *
                                                   (state.bomb_timer < 10.0f ? 14.0f : 6.0f));
         char bomb[32];
@@ -372,7 +372,8 @@ void draw_top_center(ImDrawList* draw, const HudState& state, const Rect& r, flo
         const ImVec2 min{cx - width * 0.5f, pip_y + pip + 8.0f * scale};
         const ImVec2 max{cx + width * 0.5f, min.y + 8.0f * scale};
         draw->AddRectFilled(min, max, IM_COL32(40, 16, 16, 200), 2.0f * scale);
-        draw->AddRectFilled(min, {min.x + width * std::clamp(state.plant_progress, 0.0f, 1.0f), max.y},
+        draw->AddRectFilled(min,
+                            {min.x + width * std::clamp(state.plant_progress, 0.0f, 1.0f), max.y},
                             IM_COL32(220, 64, 48, 230), 2.0f * scale);
     } else if (state.defuse_progress > 0.0f) {
         const float width = 120.0f * scale;
@@ -429,11 +430,11 @@ void draw_kill_feed(ImDrawList* draw, const HudState& state, const Rect& area, f
                           1.5f * scale);
         }
         const float ty = y + (row_h - size) * 0.5f;
-        shadow_text(draw, {x + pad, ty}, size, alpha_mul(kTeamT, alpha), entry.killer.c_str());
-        shadow_text(draw, {x + pad + killer_w + 6.0f * scale, ty}, size, alpha_mul(kText, alpha),
+        shadow_text(draw, {x + pad, ty}, size, alpha_mul(kText, alpha), entry.killer.c_str());
+        shadow_text(draw, {x + pad + killer_w + 6.0f * scale, ty}, size, alpha_mul(kMuted, alpha),
                     ICON_SKULL);
         shadow_text(draw, {x + pad + killer_w + icon_w + 6.0f * scale, ty}, size,
-                    alpha_mul(kTeamCT, alpha), entry.victim.c_str());
+                    alpha_mul(kText, alpha), entry.victim.c_str());
         y += (row_h + 4.0f * scale) * alpha;
     }
 }
@@ -457,35 +458,28 @@ void draw_health_armor(ImDrawList* draw, const HudState& state, const Rect& heal
     const bool low = state.health <= 25;
     const float pulse =
         low ? 0.65f + 0.35f * std::sin(static_cast<float>(ImGui::GetTime()) * 6.0f) : 1.0f;
-    const ImU32 health_color = low ? alpha_mul(kHealthLow, pulse) : kHealth;
-    const float num = 40.0f * scale;
-    const float base_y = health.bottom() - 24.0f * scale - num;
+    const ImU32 team_color = state.team == 2 ? kTeamCT : state.team == 1 ? kTeamT : kHealth;
+    const ImU32 health_color = low ? alpha_mul(kHealthLow, pulse) : team_color;
+    const float num = 46.0f * scale;
+    const float base_y = health.bottom() - 18.0f * scale - num;
     // Damage flash: the number briefly tints red.
     const ImU32 number_color = a.health_hit > 0.0f && !low
                                    ? IM_COL32(255, static_cast<int>(255 - 150 * a.health_hit),
                                               static_cast<int>(255 - 160 * a.health_hit), 255)
                                    : health_color;
-    shadow_text(draw, {health.x, base_y + num * 0.22f}, 22.0f * scale, health_color, ICON_HEART);
-    textf_font(draw, 1, {health.x + 30.0f * scale, base_y}, num, number_color, "%d",
+    textf_font(draw, 1, {health.x, base_y}, num, number_color, "%d",
                static_cast<int>(std::lround(std::clamp(a.health, 0.0f, 999.0f))));
-    const float bar_w = health.w + 20.0f * scale;
-    const ImVec2 bar_pos{health.x, health.bottom() - 16.0f * scale};
-    draw->AddRectFilled(bar_pos, {bar_pos.x + bar_w, bar_pos.y + 4.0f * scale},
-                        IM_COL32(255, 255, 255, 30));
-    draw->AddRectFilled(bar_pos,
-                        {bar_pos.x + bar_w * std::clamp(a.health_trail / 100.0f, 0.0f, 1.0f),
-                         bar_pos.y + 4.0f * scale},
-                        IM_COL32(255, 120, 100, 200));
-    draw->AddRectFilled(
-        bar_pos,
-        {bar_pos.x + bar_w * std::clamp(a.health / 100.0f, 0.0f, 1.0f), bar_pos.y + 4.0f * scale},
-        health_color);
 
-    const ImU32 armor_color = state.armor > 0 ? kArmor : IM_COL32(122, 130, 140, 150);
-    shadow_text(draw, {armor.x, base_y + num * 0.22f}, 22.0f * scale, armor_color, ICON_DEFENDER);
-    textf_font(draw, 1, {armor.x + 30.0f * scale, base_y}, num, armor_color, "%d",
+    const ImU32 armor_color = state.armor > 0 ? team_color : IM_COL32(122, 130, 140, 150);
+    const float icon = 16.0f * scale;
+    shadow_text(draw, {armor.x, base_y + 4.0f * scale}, icon, armor_color, ICON_DEFENDER);
+    if (state.helmet && state.armor > 0) {
+        draw->AddCircleFilled({armor.x + icon + 4.0f * scale, base_y + 6.0f * scale}, 3.0f * scale,
+                              armor_color);
+    }
+    textf_font(draw, 1, {armor.x + icon + 10.0f * scale, base_y}, 18.0f * scale, armor_color, "%d",
                static_cast<int>(std::lround(std::clamp(a.armor, 0.0f, 999.0f))));
-    bar(draw, {armor.x, health.bottom() - 16.0f * scale}, armor.w, 4.0f * scale, a.armor / 100.0f,
+    bar(draw, {armor.x, base_y + 26.0f * scale}, armor.w, 5.0f * scale, a.armor / 100.0f,
         armor_color, scale);
 
     if (!state.practice) {
@@ -513,15 +507,12 @@ void draw_ammo(ImDrawList* draw, const HudState& state, const Rect& r, float sca
                                   IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0),
                                   IM_COL32(0, 0, 0, 170), IM_COL32(0, 0, 0, 0));
     const float right = r.right();
+    const ImU32 ammo_color = state.team == 2 ? kTeamCT : state.team == 1 ? kTeamT : kText;
+    const float num_bottom = r.bottom() - 18.0f * scale;
     if (state.grenade != nullptr) {
-        const float num_bottom = r.bottom() - 24.0f * scale;
-        text_right_font(draw, 1, right, num_bottom - 34.0f * scale, 30.0f * scale, kText,
+        text_right_font(draw, 1, right, num_bottom - 34.0f * scale, 30.0f * scale, ammo_color,
                         state.grenade);
-        text_right(draw, right, num_bottom + 2.0f * scale, 14.0f * scale, kMuted,
-                   "LMB throw  \xC2\xB7  4 next grenade");
-        return;
-    }
-    if (def == nullptr || !def->melee) {
+    } else if (def == nullptr || !def->melee) {
         char ammo[16];
         char reserve[24];
         std::snprintf(ammo, sizeof(ammo), "%d", state.ammo);
@@ -529,28 +520,29 @@ void draw_ammo(ImDrawList* draw, const HudState& state, const Rect& r, float sca
         const bool low = def != nullptr && state.ammo <= std::max(1, def->magazine / 5);
         const float reserve_w = text_width(20.0f * scale, reserve);
         // Firing "pops" the magazine count for a few frames.
-        const float size = (44.0f + 6.0f * a.ammo_pop) * scale;
-        const float num_bottom = r.bottom() - 24.0f * scale;
+        const float size = (46.0f + 6.0f * a.ammo_pop) * scale;
         text_right_font(draw, 1, right - reserve_w - 8.0f * scale, num_bottom - size, size,
-                        low ? kHealthLow : kText, ammo);
+                        low ? kHealthLow : ammo_color, ammo);
         text_right(draw, right, num_bottom - 26.0f * scale, 20.0f * scale, kMuted, reserve);
         if (def != nullptr) {
-            text_right_font(draw, 1, right, num_bottom - 44.0f * scale - 18.0f * scale,
-                            14.0f * scale, kMuted, def->name.c_str());
+            text_right_font(draw, 1, right, num_bottom - size - 20.0f * scale, 14.0f * scale,
+                            kMuted, def->name.c_str());
         }
-        if (def != nullptr && def->magazine > 0) {
-            // One tick per round (capped) reads faster than a bar.
-            const int mag = std::min(def->magazine, 40);
-            const float tick_w =
-                std::max(2.0f, (r.w * 0.8f) / static_cast<float>(mag) - 2.0f * scale);
-            for (int i = 0; i < mag; ++i) {
-                const float x = right - static_cast<float>(i + 1) * (tick_w + 2.0f * scale);
-                const bool full = i < state.ammo * mag / std::max(1, def->magazine);
-                draw->AddRectFilled({x, r.bottom() - 8.0f * scale},
-                                    {x + tick_w, r.bottom() - 4.0f * scale},
-                                    full ? (low ? kHealthLow : IM_COL32(255, 255, 255, 190))
-                                         : IM_COL32(255, 255, 255, 30));
+    }
+    {
+        constexpr const char* kShort[] = {"HE", "FL", "SM", "MO", "IN", "DC"};
+        static_assert(sizeof(kShort) / sizeof(kShort[0]) ==
+                      static_cast<std::size_t>(GrenadeType::count));
+        float y =
+            (state.grenade != nullptr ? num_bottom - 36.0f * scale : num_bottom - 72.0f * scale);
+        for (std::size_t i = 0; i < state.grenades.size(); ++i) {
+            if (state.grenades[i] == 0) {
+                continue;
             }
+            char line[16];
+            std::snprintf(line, sizeof(line), "%s %u", kShort[i], state.grenades[i]);
+            text_right(draw, right, y, 13.0f * scale, kText, line);
+            y -= 16.0f * scale;
         }
     }
     if (state.reloading) {
@@ -558,9 +550,9 @@ void draw_ammo(ImDrawList* draw, const HudState& state, const Rect& r, float sca
         const ImVec2 c{r.x + 10.0f * scale, r.bottom() - 46.0f * scale};
         const float rad = 9.0f * scale;
         draw->PathArcTo(c, rad, a.reload_spin, a.reload_spin + 4.2f, 24);
-        draw->PathStroke(kTeamT, 0, 2.5f * scale);
-        textf_font(draw, 1, {c.x + rad + 8.0f * scale, c.y - 7.0f * scale}, 13.0f * scale, kTeamT,
-                   "RELOADING");
+        draw->PathStroke(ammo_color, 0, 2.5f * scale);
+        textf_font(draw, 1, {c.x + rad + 8.0f * scale, c.y - 7.0f * scale}, 13.0f * scale,
+                   ammo_color, "RELOADING");
     }
 
     // Weapon list: slides in on a weapon switch, fades out after ~2 s (always shown in buy menu).
@@ -585,7 +577,7 @@ void draw_ammo(ImDrawList* draw, const HudState& state, const Rect& r, float sca
             3.0f * scale);
         if (selected) {
             draw->AddRectFilled({row.right() - 3.0f * scale, row.y}, br(row),
-                                alpha_mul(kTeamT, a.slots_visible));
+                                alpha_mul(ammo_color, a.slots_visible));
         }
         char key[4];
         const int key_number = slot == static_cast<int>(WeaponSlot::equipment) ? 5 : slot + 1;
@@ -746,8 +738,8 @@ void draw_scoreboard(ImDrawList* draw, const HudState& state, float width, float
     const float panel_w = width * 0.86f;
     const float panel_h = height * 0.78f;
     const Rect panel{(width - panel_w) * 0.5f, (height - panel_h) * 0.5f, panel_w, panel_h};
-    draw->AddRectFilled(tl(panel), br(panel), kPanelSolid, 12.0f * scale);
-    draw->AddRect(tl(panel), br(panel), kBorder, 12.0f * scale, 0, 1.0f * scale);
+    draw->AddRectFilled(tl(panel), br(panel), kPanelSolid, 2.0f * scale);
+    draw->AddRect(tl(panel), br(panel), kBorder, 2.0f * scale, 0, 1.0f * scale);
 
     textf(draw, {panel.x + 24.0f * scale, panel.y + 18.0f * scale}, 20.0f * scale, kText, "MATCH");
     text_center(
@@ -760,19 +752,19 @@ void draw_scoreboard(ImDrawList* draw, const HudState& state, float width, float
     const Rect ct_panel{panel.x + column_gap, panel.y + 60.0f * scale, column_w,
                         panel.h - 78.0f * scale};
     const Rect t_panel{ct_panel.right() + column_gap, ct_panel.y, column_w, ct_panel.h};
-    const auto draw_team = [&](const Rect& area, const char* name, int score, ImU32 color,
-                               uint8_t team) {
+    const auto draw_team = [&](const Rect& area, const char* name, int score, ImU32 header_fill,
+                               ImU32 money_color, uint8_t team) {
         const Rect header{area.x, area.y, area.w, 32.0f * scale};
-        draw->AddRectFilled(tl(header), br(header), color, 6.0f * scale);
+        draw->AddRectFilled(tl(header), br(header), header_fill);
         textf(draw, {header.x + 12.0f * scale, header.y + 6.0f * scale}, 15.0f * scale,
-              IM_COL32(8, 10, 12, 235), "%s", name);
+              IM_COL32(255, 255, 255, 245), "%s", name);
         text_right(draw, header.right() - 12.0f * scale, header.y + 4.0f * scale, 17.0f * scale,
-                   IM_COL32(8, 10, 12, 235), std::to_string(score).c_str());
+                   IM_COL32(255, 255, 255, 245), std::to_string(score).c_str());
 
         const float cols[5] = {area.x + area.w * 0.50f, area.x + area.w * 0.62f,
-                               area.x + area.w * 0.74f, area.x + area.w * 0.87f,
+                               area.x + area.w * 0.74f, area.x + area.w * 0.86f,
                                area.x + area.w * 0.98f};
-        const char* labels[5] = {"PLAYER", "K", "D", "PING", "$"};
+        const char* labels[5] = {"PLAYER", "$", "K", "D", "PING"};
         for (int i = 0; i < 5; ++i) {
             if (i == 0) {
                 textf(draw, {area.x + 12.0f * scale, header.bottom() + 6.0f * scale}, 9.0f * scale,
@@ -803,21 +795,26 @@ void draw_scoreboard(ImDrawList* draw, const HudState& state, float width, float
             const ImU32 name_color = player.alive ? kText : kMuted;
             textf(draw, {area.x + 12.0f * scale, y + 3.0f * scale}, 12.0f * scale, name_color, "%s",
                   player.name.c_str());
-            text_right(draw, cols[1], y + 3.0f * scale, 12.0f * scale, kText,
+            char cash[16];
+            if (player.money < 0) {
+                std::snprintf(cash, sizeof(cash), "-");
+            } else {
+                std::snprintf(cash, sizeof(cash), "$%d", player.money);
+            }
+            text_right(draw, cols[1], y + 3.0f * scale, 12.0f * scale, money_color, cash);
+            text_right(draw, cols[2], y + 3.0f * scale, 12.0f * scale, kText,
                        std::to_string(player.kills).c_str());
-            text_right(draw, cols[2], y + 3.0f * scale, 12.0f * scale, kMuted,
-                       std::to_string(player.deaths).c_str());
             text_right(draw, cols[3], y + 3.0f * scale, 12.0f * scale, kMuted,
+                       std::to_string(player.deaths).c_str());
+            text_right(draw, cols[4], y + 3.0f * scale, 12.0f * scale, kMuted,
                        std::to_string(player.ping_ms).c_str());
-            text_right(draw, cols[4], y + 3.0f * scale, 12.0f * scale, kTeamT,
-                       player.money < 0 ? "-" : std::to_string(player.money).c_str());
             y += row_h;
             alt = !alt;
         }
     };
 
-    draw_team(ct_panel, "DEFENDERS", state.score_ct, kTeamCT, 2);
-    draw_team(t_panel, "ATTACKERS", state.score_t, kTeamT, 1);
+    draw_team(ct_panel, "DEFENDERS", state.score_ct, IM_COL32(36, 78, 148, 255), kTeamCT, 2);
+    draw_team(t_panel, "ATTACKERS", state.score_t, IM_COL32(148, 96, 24, 255), kTeamT, 1);
 }
 
 HudActions draw_buy_menu(const HudState& state, float width, float height, float scale) {
@@ -833,24 +830,40 @@ HudActions draw_buy_menu(const HudState& state, float width, float height, float
 
     draw->AddRectFilled({0.0f, 0.0f}, {width, height}, IM_COL32(0, 0, 0, 150));
     const Rect panel = buy_menu_rect(width, height);
-    draw->AddRectFilled(tl(panel), br(panel), IM_COL32(10, 12, 16, 240), 14.0f * scale);
-    draw->AddRect(tl(panel), br(panel), kBorder, 14.0f * scale, 0, 1.0f * scale);
+    draw->AddRectFilled(tl(panel), br(panel), IM_COL32(8, 10, 14, 242), 4.0f * scale);
+    draw->AddRect(tl(panel), br(panel), kBorder, 4.0f * scale, 0, 1.0f * scale);
     const ImU32 accent = state.team == 2 ? kTeamCT : kTeamT;
-    draw->AddRectFilled({panel.x, panel.y}, {panel.right(), panel.y + 3.0f * scale}, accent,
-                        14.0f * scale, ImDrawFlags_RoundCornersTop);
+    draw->AddRectFilled({panel.x, panel.y}, {panel.right(), panel.y + 3.0f * scale}, accent);
 
     textf_font(draw, 1, {panel.x + 24.0f * scale, panel.y + 18.0f * scale}, 28.0f * scale, kText,
                "ARMORY");
     textf(draw, {panel.x + 26.0f * scale, panel.y + 50.0f * scale}, 12.0f * scale, kMuted, "%s",
-          state.team == 2 ? "DEFENDERS LOADOUT" : "ATTACKERS LOADOUT");
+          state.inventory_open ? "CHOOSE WHAT THE ARMORY SELLS"
+          : state.team == 2    ? "DEFENDERS LOADOUT"
+                               : "ATTACKERS LOADOUT");
     char money[32];
     if (state.free_buy) {
         std::snprintf(money, sizeof(money), "FREE");
     } else {
         std::snprintf(money, sizeof(money), "$%d", state.money);
     }
-    text_right_font(draw, 1, panel.right() - 64.0f * scale, panel.y + 18.0f * scale, 28.0f * scale,
+    text_right_font(draw, 1, panel.right() - 64.0f * scale, panel.y + 16.0f * scale, 28.0f * scale,
                     kMoney, money);
+    char clock[16];
+    format_clock(clock, sizeof(clock), state.phase_time_left);
+    text_center(draw, panel.x + panel.w * 0.5f, panel.y + 12.0f * scale, 26.0f * scale, kText,
+                clock);
+    text_center(draw, panel.x + panel.w * 0.5f, panel.y + 42.0f * scale, 12.0f * scale, kMuted,
+                state.round_phase == 1 ? "BUY TIME" : phase_name(state.round_phase));
+    char ct_score[8];
+    char t_score[8];
+    std::snprintf(ct_score, sizeof(ct_score), "%d", state.score_ct);
+    std::snprintf(t_score, sizeof(t_score), "%d", state.score_t);
+    const float score_y = panel.y + 60.0f * scale;
+    const float mid = panel.x + panel.w * 0.5f;
+    text_right(draw, mid - 10.0f * scale, score_y, 14.0f * scale, kTeamCT, ct_score);
+    text_center(draw, mid, score_y, 14.0f * scale, kMuted, ":");
+    shadow_text(draw, {mid + 10.0f * scale, score_y}, 14.0f * scale, kTeamT, t_score);
 
     // Close button.
     {
@@ -866,6 +879,7 @@ HudActions draw_buy_menu(const HudState& state, float width, float height, float
         draw->AddLine({p.x + s - m, p.y + m}, {p.x + m, p.y + s - m}, c, 2.0f * scale);
     }
 
+    const LoadoutPicks picks{state.loadout_pistol, state.loadout_rifle, state.loadout_heavy};
     const auto affordable = [&](int price) { return state.free_buy || state.money >= price; };
     const auto card = [&](const Rect& c, const char* id, const char* title, const char* sub,
                           int price, bool owned, bool enabled) {
@@ -885,10 +899,7 @@ HudActions draw_buy_menu(const HudState& state, float width, float height, float
                               : kBorder,
                       6.0f * scale, 0, (hovered ? 1.6f : 1.0f) * scale);
         const ImU32 text = enabled ? kText : IM_COL32(120, 126, 134, 200);
-        textf_font(draw, 1, {c.x + 10.0f * scale, c.y + 7.0f * scale}, 15.0f * scale, text, "%s",
-                   title);
-        textf(draw, {c.x + 10.0f * scale, c.y + c.h - 20.0f * scale}, 11.0f * scale, kMuted, "%s",
-              sub);
+        const ImU32 price_color = owned ? kMoney : affordable(price) ? kMoney : kHealthLow;
         char p[24];
         if (owned) {
             std::snprintf(p, sizeof(p), "OWNED");
@@ -897,133 +908,206 @@ HudActions draw_buy_menu(const HudState& state, float width, float height, float
         } else {
             std::snprintf(p, sizeof(p), "$%d", price);
         }
-        text_right(draw, c.right() - 10.0f * scale, c.y + c.h - 21.0f * scale, 13.0f * scale,
-                   owned               ? kMoney
-                   : affordable(price) ? kTeamT
-                                       : kHealthLow,
-                   p);
+        if (c.h >= 46.0f * scale) {
+            textf_font(draw, 1, {c.x + 10.0f * scale, c.y + 6.0f * scale}, 14.0f * scale, text,
+                       "%s", title);
+            textf(draw, {c.x + 10.0f * scale, c.y + c.h - 18.0f * scale}, 11.0f * scale, kMuted,
+                  "%s", sub);
+            text_right(draw, c.right() - 10.0f * scale, c.y + c.h - 19.0f * scale, 13.0f * scale,
+                       price_color, p);
+        } else {
+            const float ty = c.y + (c.h - 13.0f * scale) * 0.5f;
+            textf_font(draw, 1, {c.x + 8.0f * scale, ty}, 13.0f * scale, text, "%s", title);
+            text_right(draw, c.right() - 8.0f * scale, ty, 13.0f * scale, price_color, p);
+        }
         return clicked && enabled && !owned;
     };
 
-    // Columns: gear+pistols, SMGs, shotguns+heavy, rifles, snipers.
-    struct Column {
-        const char* title;
-        WeaponCategory a;
-        WeaponCategory b;
-    };
-    constexpr Column kColumns[5] = {
-        {"PISTOLS", WeaponCategory::pistol, WeaponCategory::pistol},
-        {"SMGS", WeaponCategory::smg, WeaponCategory::smg},
-        {"SHOTGUNS / HEAVY", WeaponCategory::shotgun, WeaponCategory::heavy},
-        {"RIFLES", WeaponCategory::rifle, WeaponCategory::rifle},
-        {"SNIPERS", WeaponCategory::sniper, WeaponCategory::sniper},
-    };
-    const float card_h = 54.0f * scale;
-    const float card_gap = 6.0f * scale;
+    // One screen, CS2 column order: equipment, pistols, mid-tier, rifles, grenades.
+    const float card_gap = buy_menu_card_gap(scale);
     const auto catalog = weapon_catalog();
-    for (int i = 0; i < 5; ++i) {
-        const Rect col = buy_menu_column_rect(panel, i);
-        textf_font(draw, 1, {col.x, col.y - 24.0f * scale}, 12.0f * scale, kMuted, "%s",
-                   kColumns[i].title);
-        draw->AddRectFilled({col.x, col.y - 6.0f * scale}, {col.right(), col.y - 5.0f * scale},
-                            IM_COL32(255, 255, 255, 30));
-        float y = col.y;
+    WeaponId zeus = kNoWeapon;
+    for (std::size_t id = 0; id < catalog.size(); ++id) {
+        if (catalog[id].id == "zeus") {
+            zeus = static_cast<WeaponId>(id);
+            break;
+        }
+    }
+    const bool sell_zeus =
+        zeus != kNoWeapon && (state.team == 0 || weapon_available_to(zeus, state.team));
+    if (state.inventory_open) {
+        float y = panel.y + panel.h * 0.22f;
+        const float row_h = 54.0f * scale;
+        const float pair_w = (panel.w * 0.88f - 12.0f * scale) * 0.5f;
+        for (const LoadoutGroup& group : kLoadoutGroups) {
+            if (!loadout_group_visible(group, state.team)) {
+                continue;
+            }
+            textf(draw, {panel.x + panel.w * 0.04f, y}, 12.0f * scale, kMuted, "%s", group.label);
+            y += 18.0f * scale;
+            const std::string_view chosen = loadout_choice(group, picks);
+            for (int side = 0; side < 2; ++side) {
+                const char* option = side == 0 ? group.a : group.b;
+                const auto found = find_weapon(option);
+                const char* title = found ? weapon_def(*found).name.c_str() : option;
+                const int price = found ? weapon_def(*found).price : 0;
+                const bool selected = chosen == option;
+                const Rect choice{panel.x + panel.w * 0.04f + (pair_w + 12.0f * scale) * side, y,
+                                  pair_w, row_h};
+                char widget[32];
+                std::snprintf(widget, sizeof(widget), "##loadout_%s", option);
+                if (card(choice, widget, title, selected ? "equipped" : "click to equip", price,
+                         selected, true)) {
+                    actions.equip_loadout = option;
+                }
+            }
+            y += row_h + 16.0f * scale;
+        }
+    }
+    if (!state.inventory_open) {
+        int counts[static_cast<int>(BuyColumn::count)] = {};
+        counts[static_cast<int>(BuyColumn::equipment)] =
+            2 + (state.team == 2 ? 1 : 0) + (sell_zeus ? 1 : 0);
+        if (state.buy_grenades) {
+            for (std::size_t i = 0; i < static_cast<std::size_t>(GrenadeType::count); ++i) {
+                if (grenade_for_team(static_cast<GrenadeType>(i), state.team)) {
+                    ++counts[static_cast<int>(BuyColumn::grenades)];
+                }
+            }
+        } else {
+            counts[static_cast<int>(BuyColumn::grenades)] = 1;
+        }
         for (std::size_t id = 0; id < catalog.size(); ++id) {
             const WeaponDef& def = catalog[id];
-            if (def.category != kColumns[i].a && def.category != kColumns[i].b) {
+            if (state.team != 0 && !weapon_available_to(static_cast<WeaponId>(id), state.team)) {
                 continue;
             }
-            const auto wid = static_cast<WeaponId>(id);
-            if (state.team != 0 && !weapon_available_to(wid, state.team)) {
+            if (!weapon_in_loadout(def.id, state.team, picks)) {
                 continue;
             }
-            if (y + card_h > col.bottom()) {
-                break;
+            for (int column = 0; column < static_cast<int>(BuyColumn::count); ++column) {
+                if (buy_column_sells(static_cast<BuyColumn>(column), def.category)) {
+                    ++counts[column];
+                }
             }
-            const bool owned = state.loadout[static_cast<std::size_t>(def.slot)] == wid;
-            char label[24];
-            std::snprintf(label, sizeof(label), "##buy%zu", id);
-            char sub[48];
-            std::snprintf(sub, sizeof(sub), "%d / %d", def.magazine, def.reserve);
-            if (card({col.x, y, col.w, card_h}, label, def.name.c_str(), sub, def.price, owned,
-                     affordable(def.price))) {
-                actions.buy_item = static_cast<int>(id);
+        }
+        int busiest = 1;
+        for (const int count : counts) {
+            busiest = std::max(busiest, count);
+        }
+        const Rect sample = buy_menu_column_rect(panel, 0);
+        const float card_h = buy_menu_card_height(sample.h, busiest, scale);
+        const bool helmet_full = state.helmet && state.armor >= 100;
+        const int helmet_price = state.helmet && state.armor < 100  ? kHudBodyArmorPrice
+                                 : !state.helmet && state.armor > 0 ? kHudHelmetUpgradePrice
+                                                                    : kHudKevlarHelmetPrice;
+
+        for (int i = 0; i < static_cast<int>(BuyColumn::count); ++i) {
+            const auto column = static_cast<BuyColumn>(i);
+            const Rect col = buy_menu_column_rect(panel, i);
+            textf_font(draw, 1, {col.x, col.y - 22.0f * scale}, 12.0f * scale, accent, "%d", i + 1);
+            textf_font(draw, 1, {col.x + 16.0f * scale, col.y - 22.0f * scale}, 12.0f * scale,
+                       kMuted, "%s", buy_column_title(column));
+            draw->AddRectFilled({col.x, col.y - 4.0f * scale}, {col.right(), col.y - 3.0f * scale},
+                                IM_COL32(255, 255, 255, 28));
+            float y = col.y;
+            const auto place = [&](const char* id, const char* title, const char* sub, int price,
+                                   bool owned, bool enabled) {
+                if (y + card_h > col.bottom() + 0.5f) {
+                    return false;
+                }
+                const bool bought =
+                    card({col.x, y, col.w, card_h}, id, title, sub, price, owned, enabled);
+                y += card_h + card_gap;
+                return bought;
+            };
+            if (column == BuyColumn::equipment) {
+                if (place("##buy_armor", "Kevlar", "body only", kHudBodyArmorPrice,
+                          state.armor >= 100, affordable(kHudBodyArmorPrice))) {
+                    actions.buy_item = kHudBuyBodyArmor;
+                }
+                if (place("##buy_helmet", "Kevlar + Helmet", "covers head", helmet_price,
+                          helmet_full, affordable(helmet_price))) {
+                    actions.buy_item = kHudBuyKevlarHelmet;
+                }
+                if (state.team == 2 &&
+                    place("##buy_kit", "Defuse Kit", "5s defuse", kHudDefuseKitPrice,
+                          state.has_defuse_kit, affordable(kHudDefuseKitPrice))) {
+                    actions.buy_item = kHudBuyDefuseKit;
+                }
+                if (sell_zeus) {
+                    const WeaponDef& def = weapon_def(zeus);
+                    const bool owned =
+                        state.loadout[static_cast<std::size_t>(WeaponSlot::equipment)] == zeus;
+                    if (place("##buy_zeus", def.name.c_str(), "one charge", def.price, owned,
+                              affordable(def.price))) {
+                        actions.buy_item = static_cast<int>(zeus);
+                    }
+                }
+            } else if (column == BuyColumn::grenades) {
+                if (!state.buy_grenades) {
+                    textf(draw, {col.x, y + 8.0f * scale}, 12.0f * scale, kMuted, "In a match");
+                } else {
+                    for (std::size_t n = 0; n < static_cast<std::size_t>(GrenadeType::count); ++n) {
+                        const auto type = static_cast<GrenadeType>(n);
+                        if (!grenade_for_team(type, state.team)) {
+                            continue;
+                        }
+                        char id[24];
+                        std::snprintf(id, sizeof(id), "##buy_nade_%u", static_cast<unsigned>(n));
+                        char sub[24];
+                        std::snprintf(sub, sizeof(sub), "%u / %u", state.grenades[n],
+                                      kGrenadeLimit[n]);
+                        if (place(id, grenade_name(type), sub, kGrenadePrice[n],
+                                  state.grenades[n] >= kGrenadeLimit[n],
+                                  affordable(kGrenadePrice[n]))) {
+                            actions.buy_item = grenade_buy_code(type);
+                        }
+                    }
+                }
+            } else {
+                for (std::size_t id = 0; id < catalog.size(); ++id) {
+                    const WeaponDef& def = catalog[id];
+                    if (!buy_column_sells(column, def.category)) {
+                        continue;
+                    }
+                    const auto wid = static_cast<WeaponId>(id);
+                    if (state.team != 0 && !weapon_available_to(wid, state.team)) {
+                        continue;
+                    }
+                    if (!weapon_in_loadout(def.id, state.team, picks)) {
+                        continue;
+                    }
+                    const bool owned = state.loadout[static_cast<std::size_t>(def.slot)] == wid;
+                    char label[24];
+                    std::snprintf(label, sizeof(label), "##buy%zu", id);
+                    char sub[48];
+                    std::snprintf(sub, sizeof(sub), "%d / %d", def.magazine, def.reserve);
+                    if (place(label, def.name.c_str(), sub, def.price, owned,
+                              affordable(def.price))) {
+                        actions.buy_item = static_cast<int>(id);
+                    }
+                }
             }
-            y += card_h + card_gap;
         }
     }
 
-    // Gear row in the footer.
-    const Rect gear{panel.x + panel.w * 0.022f, panel.bottom() - panel.h * 0.09f + 4.0f * scale,
-                    std::min(260.0f * scale, panel.w * 0.3f), panel.h * 0.09f - 14.0f * scale};
-    if (card(gear, "##buy_armor", "Kevlar", "body only", kHudBodyArmorPrice, state.armor >= 100,
-             affordable(kHudBodyArmorPrice))) {
-        actions.buy_item = kHudBuyBodyArmor;
-    }
-    float gear_x = gear.right() + 8.0f * scale;
-    const bool helmet_full = state.helmet && state.armor >= 100;
-    const int helmet_price = state.helmet && state.armor < 100 ? kHudBodyArmorPrice
-                             : !state.helmet && state.armor > 0 ? kHudHelmetUpgradePrice
-                                                                : kHudKevlarHelmetPrice;
     {
-        const Rect helm{gear_x, gear.y, gear.w * 0.7f, gear.h};
-        if (card(helm, "##buy_helmet", "Kevlar + Helmet", "covers head", helmet_price, helmet_full,
-                 affordable(helmet_price))) {
-            actions.buy_item = kHudBuyKevlarHelmet;
+        const Rect tab{panel.x + panel.w * 0.02f, panel.bottom() - panel.h * 0.055f, 168.0f * scale,
+                       28.0f * scale};
+        ImGui::SetCursorScreenPos(tl(tab));
+        if (ImGui::InvisibleButton("##loadout_tab", {tab.w, tab.h})) {
+            actions.toggle_inventory = true;
         }
-        gear_x = helm.right() + 8.0f * scale;
+        const bool hovered = ImGui::IsItemHovered();
+        draw->AddRectFilled(tl(tab), br(tab),
+                            hovered ? IM_COL32(255, 255, 255, 28) : IM_COL32(255, 255, 255, 12));
+        draw->AddRect(tl(tab), br(tab), hovered ? accent : kBorder, 0.0f, 0, 1.0f * scale);
+        textf(draw, {tab.x + 12.0f * scale, tab.y + 6.0f * scale}, 13.0f * scale, kText, "%s",
+              state.inventory_open ? "BACK TO ARMORY" : "CHANGE LOADOUT");
+        text_right(draw, panel.right() - 24.0f * scale, tab.y + 6.0f * scale, 12.0f * scale, kMuted,
+                   "Click a gun to buy     B / Esc close");
     }
-    if (state.team == 2) {
-        const Rect kit{gear_x, gear.y, gear.w * 0.62f, gear.h};
-        if (card(kit, "##buy_kit", "Defuse Kit", "5s defuse", kHudDefuseKitPrice,
-                 state.has_defuse_kit, affordable(kHudDefuseKitPrice))) {
-            actions.buy_item = kHudBuyDefuseKit;
-        }
-        gear_x = kit.right() + 8.0f * scale;
-    }
-    {
-        WeaponId zeus = kNoWeapon;
-        for (std::size_t id = 0; id < catalog.size(); ++id) {
-            if (catalog[id].id == "zeus") {
-                zeus = static_cast<WeaponId>(id);
-                break;
-            }
-        }
-        if (zeus != kNoWeapon &&
-            (state.team == 0 || weapon_available_to(zeus, state.team))) {
-            const WeaponDef& def = weapon_def(zeus);
-            const bool owned =
-                state.loadout[static_cast<std::size_t>(WeaponSlot::equipment)] == zeus;
-            const Rect charge{gear_x, gear.y, gear.w * 0.5f, gear.h};
-            if (card(charge, "##buy_zeus", def.name.c_str(), "one charge", def.price, owned,
-                     affordable(def.price))) {
-                actions.buy_item = static_cast<int>(zeus);
-            }
-            gear_x = charge.right() + 8.0f * scale;
-        }
-    }
-    if (state.buy_grenades) {
-        int column = 0;
-        for (std::size_t i = 0; i < static_cast<std::size_t>(GrenadeType::count); ++i) {
-            const auto type = static_cast<GrenadeType>(i);
-            if (!grenade_for_team(type, state.team)) {
-                continue;
-            }
-            const Rect slot{gear_x + (8.0f * scale + gear.w * 0.62f) * static_cast<float>(column),
-                            gear.y, gear.w * 0.62f, gear.h};
-            ++column;
-            char id[24];
-            std::snprintf(id, sizeof(id), "##buy_nade_%u", static_cast<unsigned>(i));
-            char sub[24];
-            std::snprintf(sub, sizeof(sub), "%u / %u", state.grenades[i], kGrenadeLimit[i]);
-            if (card(slot, id, grenade_name(type), sub, kGrenadePrice[i],
-                     state.grenades[i] >= kGrenadeLimit[i], affordable(kGrenadePrice[i]))) {
-                actions.buy_item = grenade_buy_code(type);
-            }
-        }
-    }
-    text_right(draw, panel.right() - 24.0f * scale, gear.y + gear.h * 0.5f - 7.0f * scale,
-               12.0f * scale, kMuted, "Click to buy   |   B / Esc close");
 
     ImGui::End();
     ImGui::PopStyleVar();

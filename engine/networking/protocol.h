@@ -237,11 +237,11 @@ struct PlayerSnapshot {
     uint16_t ping_ms = 0;
     uint32_t last_killer_id = 0;
     std::array<uint8_t, kGrenadeTypes> grenades{}; // carried per type; 0 for the other team
-    uint8_t flash_serial = 0; // changes each time the server flashes this player
-    uint8_t flash_amount = 0; // strength of the latest flash (0..255)
-    bool has_bomb = false;      // this player is carrying the bomb
-    bool has_defuse_kit = false; // counter-terrorist bought a kit; halves the defuse hold
-    bool helmet = false;         // kevlar + helmet; headshots ignore armor without it
+    uint8_t flash_serial = 0;     // changes each time the server flashes this player
+    uint8_t flash_amount = 0;     // strength of the latest flash (0..255)
+    bool has_bomb = false;        // this player is carrying the bomb
+    bool has_defuse_kit = false;  // counter-terrorist bought a kit; halves the defuse hold
+    bool helmet = false;          // kevlar + helmet; headshots ignore armor without it
     uint32_t spectate_target = 0; // who this dead player or spectator is watching; 0 is nobody
 };
 
@@ -464,7 +464,8 @@ class ByteReader {
 [[nodiscard]] bool deserialize_team_request(std::span<const uint8_t> data, TeamRequest& request);
 
 [[nodiscard]] std::vector<uint8_t> serialize_disconnect(const DisconnectRequest& request);
-[[nodiscard]] bool deserialize_disconnect(std::span<const uint8_t> data, DisconnectRequest& request);
+[[nodiscard]] bool deserialize_disconnect(std::span<const uint8_t> data,
+                                          DisconnectRequest& request);
 [[nodiscard]] std::vector<uint8_t> serialize_reload_request(const ReloadRequest& request);
 [[nodiscard]] bool deserialize_reload_request(std::span<const uint8_t> data,
                                               ReloadRequest& request);

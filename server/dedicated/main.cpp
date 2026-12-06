@@ -29,8 +29,10 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+// clang-format off: windows.h must come before timeapi.h
 #include <windows.h>
 #include <timeapi.h>
+// clang-format on
 #endif
 
 namespace {

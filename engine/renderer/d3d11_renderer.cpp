@@ -75,6 +75,8 @@ struct FrameConstants {
     glm::vec4 camera_forward_tan{};
     glm::vec4 camera_right_aspect{};
     glm::vec4 camera_up{};
+    glm::vec4 quality_params{};
+    glm::vec4 present_params{};
 };
 
 struct ObjectConstants {
@@ -344,6 +346,11 @@ struct Renderer::Impl {
     ID3D11PixelShader* shadow_ps = nullptr;
     ID3D11VertexShader* sky_vs = nullptr;
     ID3D11PixelShader* sky_ps = nullptr;
+    ID3D11PixelShader* upscale_ps = nullptr;
+    ID3D11Texture2D* scene_texture = nullptr;
+    ID3D11RenderTargetView* scene_rtv = nullptr;
+    ID3D11ShaderResourceView* scene_srv = nullptr;
+    ID3D11SamplerState* linear_sampler = nullptr;
     ID3D11InputLayout* mesh_layout = nullptr;
     ID3D11InputLayout* skinned_layout = nullptr;
     ID3D11InputLayout* shadow_layout = nullptr;
@@ -552,8 +559,16 @@ struct Renderer::Impl {
     bool viewmodel_visible = true;
     int msaa_request = 4;
     bool vsync = false;
+    bool vrr = false;
+    bool player_contrast = true;
+    int low_latency = 1;
     bool tearing_supported = false; // flip model + ALLOW_TEARING: uncapped, lowest latency
+    float render_scale = 1.0f;
+    float lod_bias = -0.25f;
+    VideoQuality video{};
     uint32_t sample_count = 1;
+    uint32_t scene_w = 1;
+    uint32_t scene_h = 1;
     uint32_t shadow_quality = 3;
     uint32_t shadow_size = 4096;
     uint32_t width = 0;
@@ -832,15 +847,17 @@ struct Renderer::Impl {
         ID3DBlob* mesh_ps_blob = nullptr;
         ID3DBlob* sky_vs_blob = nullptr;
         ID3DBlob* sky_ps_blob = nullptr;
+        ID3DBlob* upscale_ps_blob = nullptr;
         if (!compile_shader(shader_name, "MeshVS", "vs_5_0", &mesh_vs_blob, error) ||
             !compile_shader(shader_name, "SkinnedVS", "vs_5_0", &skinned_vs_blob, error) ||
             !compile_shader(shader_name, "ShadowVS", "vs_5_0", &shadow_vs_blob, error) ||
             !compile_shader(shader_name, "ShadowPS", "ps_5_0", &shadow_ps_blob, error) ||
             !compile_shader(shader_name, "MeshPS", "ps_5_0", &mesh_ps_blob, error) ||
             !compile_shader(shader_name, "SkyVS", "vs_5_0", &sky_vs_blob, error) ||
-            !compile_shader(shader_name, "SkyPS", "ps_5_0", &sky_ps_blob, error)) {
+            !compile_shader(shader_name, "SkyPS", "ps_5_0", &sky_ps_blob, error) ||
+            !compile_shader(shader_name, "UpscalePS", "ps_5_0", &upscale_ps_blob, error)) {
             for (ID3DBlob* blob : {mesh_vs_blob, skinned_vs_blob, shadow_vs_blob, shadow_ps_blob,
-                                   mesh_ps_blob, sky_vs_blob, sky_ps_blob}) {
+                                   mesh_ps_blob, sky_vs_blob, sky_ps_blob, upscale_ps_blob}) {
                 release(blob);
             }
             return false;
@@ -857,7 +874,7 @@ struct Renderer::Impl {
             create_vs(mesh_vs_blob, &mesh_vs) && create_vs(skinned_vs_blob, &skinned_vs) &&
             create_vs(shadow_vs_blob, &shadow_vs) && create_ps(shadow_ps_blob, &shadow_ps) &&
             create_ps(mesh_ps_blob, &mesh_ps) && create_vs(sky_vs_blob, &sky_vs) &&
-            create_ps(sky_ps_blob, &sky_ps);
+            create_ps(sky_ps_blob, &sky_ps) && create_ps(upscale_ps_blob, &upscale_ps);
 
         const std::array<D3D11_INPUT_ELEMENT_DESC, 7> mesh_elements{{
             {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(GpuVertex, position),
@@ -893,6 +910,7 @@ struct Renderer::Impl {
             release(mesh_ps_blob);
             release(sky_vs_blob);
             release(sky_ps_blob);
+            release(upscale_ps_blob);
             return false;
         }
         release(mesh_vs_blob);
@@ -902,6 +920,7 @@ struct Renderer::Impl {
         release(mesh_ps_blob);
         release(sky_vs_blob);
         release(sky_ps_blob);
+        release(upscale_ps_blob);
         return ok;
     }
 
@@ -954,10 +973,24 @@ struct Renderer::Impl {
         sampler.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
         sampler.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
         sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        sampler.MipLODBias = lod_bias;
         sampler.MaxLOD = D3D11_FLOAT32_MAX;
         if (FAILED(device->CreateSamplerState(&sampler, &material_sampler))) {
             error = "CreateSamplerState failed";
             return false;
+        }
+        if (linear_sampler == nullptr) {
+            D3D11_SAMPLER_DESC linear = sampler;
+            linear.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+            linear.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+            linear.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+            linear.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+            linear.MipLODBias = 0.0f;
+            linear.MaxAnisotropy = 1;
+            if (FAILED(device->CreateSamplerState(&linear, &linear_sampler))) {
+                error = "CreateSamplerState (upscale) failed";
+                return false;
+            }
         }
         return true;
     }
@@ -993,6 +1026,9 @@ struct Renderer::Impl {
         release(depth_texture);
         release(msaa_rtv);
         release(msaa_texture);
+        release(scene_srv);
+        release(scene_rtv);
+        release(scene_texture);
         release(backbuffer_rtv);
         release(backbuffer_texture);
         if (swapchain == nullptr) {
@@ -1011,6 +1047,11 @@ struct Renderer::Impl {
         swapchain->GetDesc(&swap_desc);
         width = swap_desc.BufferDesc.Width;
         height = swap_desc.BufferDesc.Height;
+        scene_w =
+            std::max(1u, static_cast<uint32_t>(static_cast<float>(width) * render_scale + 0.5f));
+        scene_h =
+            std::max(1u, static_cast<uint32_t>(static_cast<float>(height) * render_scale + 0.5f));
+        const bool scaled = render_scale < 0.999f;
 
         sample_count = 1;
         if (msaa_request > 1) {
@@ -1023,8 +1064,8 @@ struct Renderer::Impl {
         }
         if (sample_count > 1) {
             D3D11_TEXTURE2D_DESC desc{};
-            desc.Width = width;
-            desc.Height = height;
+            desc.Width = scene_w;
+            desc.Height = scene_h;
             desc.MipLevels = 1;
             desc.ArraySize = 1;
             desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -1039,8 +1080,26 @@ struct Renderer::Impl {
         }
 
         D3D11_TEXTURE2D_DESC depth{};
-        depth.Width = width;
-        depth.Height = height;
+        if (scaled) {
+            D3D11_TEXTURE2D_DESC scene{};
+            scene.Width = scene_w;
+            scene.Height = scene_h;
+            scene.MipLevels = 1;
+            scene.ArraySize = 1;
+            scene.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            scene.SampleDesc.Count = 1;
+            scene.Usage = D3D11_USAGE_DEFAULT;
+            scene.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+            if (FAILED(device->CreateTexture2D(&scene, nullptr, &scene_texture)) ||
+                FAILED(device->CreateRenderTargetView(scene_texture, nullptr, &scene_rtv)) ||
+                FAILED(device->CreateShaderResourceView(scene_texture, nullptr, &scene_srv))) {
+                error = "scene target creation failed";
+                return false;
+            }
+        }
+
+        depth.Width = scene_w;
+        depth.Height = scene_h;
         depth.MipLevels = 1;
         depth.ArraySize = 1;
         depth.Format = DXGI_FORMAT_D32_FLOAT;
@@ -1069,6 +1128,9 @@ struct Renderer::Impl {
         release(depth_texture);
         release(msaa_rtv);
         release(msaa_texture);
+        release(scene_srv);
+        release(scene_rtv);
+        release(scene_texture);
         release(backbuffer_rtv);
         release(backbuffer_texture);
         if (FAILED(swapchain->ResizeBuffers(
@@ -1078,6 +1140,17 @@ struct Renderer::Impl {
             return false;
         }
         return create_render_targets(error);
+    }
+
+    void apply_frame_latency() {
+        IDXGIDevice1* dxgi_device = nullptr;
+        if (FAILED(device->QueryInterface(__uuidof(IDXGIDevice1),
+                                          reinterpret_cast<void**>(&dxgi_device)))) {
+            return;
+        }
+        dxgi_device->SetMaximumFrameLatency(static_cast<UINT>(frame_latency(low_latency)));
+        dxgi_device->SetGPUThreadPriority(gpu_thread_priority(low_latency));
+        dxgi_device->Release();
     }
 
     bool init(std::string& error) {
@@ -1124,15 +1197,7 @@ struct Renderer::Impl {
             error = "D3D11CreateDeviceAndSwapChain failed";
             return false;
         }
-        // Queue at most one frame ahead of the GPU: less input lag.
-        {
-            IDXGIDevice1* dxgi_device = nullptr;
-            if (SUCCEEDED(device->QueryInterface(__uuidof(IDXGIDevice1),
-                                                 reinterpret_cast<void**>(&dxgi_device)))) {
-                dxgi_device->SetMaximumFrameLatency(1);
-                dxgi_device->Release();
-            }
-        }
+        apply_frame_latency();
         const char* level_name = selected == D3D_FEATURE_LEVEL_11_1 ? "11.1" : "11.0";
         device_name = std::string{"Direct3D 11 ("} + level_name + ")";
         FrameConstants frame{};
@@ -1214,6 +1279,12 @@ struct Renderer::Impl {
         frame.camera_forward_tan = {forward.x, forward.y, forward.z, tan_half};
         frame.camera_right_aspect = {right.x, right.y, right.z, aspect};
         frame.camera_up = {up.x, up.y, up.z, 0.0f};
+        frame.quality_params = {ambient_occlusion_strength(video.ambient_occlusion),
+                                video.shader_detail > 0 ? 1.0f : 0.0f,
+                                video.parallax > 0 ? 1.0f : 0.0f, video.hdr > 0 ? 1.0f : 0.0f};
+        frame.present_params = {static_cast<float>(scene_w), static_cast<float>(scene_h),
+                                1.0f / static_cast<float>(std::max(1u, width)),
+                                1.0f / static_cast<float>(std::max(1u, height))};
 
         if (world_bounds_valid) {
             const glm::vec3 center = (world_bounds_min + world_bounds_max) * 0.5f;
@@ -1363,14 +1434,16 @@ struct Renderer::Impl {
             draw_world(true);
         }
 
-        ID3D11RenderTargetView* target = sample_count > 1 ? msaa_rtv : backbuffer_rtv;
+        const bool scaled = scene_srv != nullptr;
+        ID3D11RenderTargetView* target =
+            sample_count > 1 ? msaa_rtv : (scaled ? scene_rtv : backbuffer_rtv);
         context->OMSetRenderTargets(1, &target, depth_dsv);
         const float clear[4]{red, green, blue, 1.0f};
         context->ClearRenderTargetView(target, clear);
         context->ClearDepthStencilView(depth_dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
         D3D11_VIEWPORT viewport{};
-        viewport.Width = static_cast<float>(width);
-        viewport.Height = static_cast<float>(height);
+        viewport.Width = static_cast<float>(scene_w);
+        viewport.Height = static_cast<float>(scene_h);
         viewport.MaxDepth = 1.0f;
         context->RSSetViewports(1, &viewport);
         context->RSSetState(rasterizer);
@@ -1427,7 +1500,9 @@ struct Renderer::Impl {
                 model = glm::rotate(model, glm::radians(player.yaw_degrees),
                                     glm::vec3{0.0f, 0.0f, 1.0f});
                 model = glm::scale(model, glm::vec3{std::max(player.scale, 0.01f)});
-                update_object_constants(model, {player.tint.x, player.tint.y, player.tint.z, 1.0f},
+                const float contrast = player_contrast ? 2.0f : 1.0f;
+                update_object_constants(model,
+                                        {player.tint.x, player.tint.y, player.tint.z, contrast},
                                         static_cast<int>(i * kMaxSkinJoints));
                 context->DrawIndexed(skinned_mesh.index_count, 0, 0);
             }
@@ -1452,7 +1527,8 @@ struct Renderer::Impl {
                         weapon_matrix[column][row] = player.weapon_transform[column * 4 + row];
                     }
                 }
-                update_object_constants(weapon_matrix, glm::vec4(1.0f), 0);
+                update_object_constants(
+                    weapon_matrix, glm::vec4(1.0f, 1.0f, 1.0f, player_contrast ? 2.0f : 1.0f), 0);
                 draw_gpu_mesh(weapon);
             }
         }
@@ -1508,8 +1584,29 @@ struct Renderer::Impl {
         }
 
         if (sample_count > 1) {
-            context->ResolveSubresource(backbuffer_texture, 0, msaa_texture, 0,
-                                        DXGI_FORMAT_R8G8B8A8_UNORM);
+            context->ResolveSubresource(scaled ? scene_texture : backbuffer_texture, 0,
+                                        msaa_texture, 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+        }
+        if (scaled && upscale_ps != nullptr) {
+            context->OMSetRenderTargets(0, nullptr, nullptr);
+            context->OMSetRenderTargets(1, &backbuffer_rtv, nullptr);
+            D3D11_VIEWPORT full{};
+            full.Width = static_cast<float>(width);
+            full.Height = static_cast<float>(height);
+            full.MaxDepth = 1.0f;
+            context->RSSetViewports(1, &full);
+            context->OMSetDepthStencilState(depth_disabled, 0);
+            context->IASetInputLayout(nullptr);
+            context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            context->VSSetShader(sky_vs, nullptr, 0);
+            context->PSSetShader(upscale_ps, nullptr, 0);
+            context->VSSetConstantBuffers(0, 1, &frame_cb);
+            context->PSSetConstantBuffers(0, 1, &frame_cb);
+            context->PSSetShaderResources(5, 1, &scene_srv);
+            context->PSSetSamplers(2, 1, &linear_sampler);
+            context->Draw(3, 0);
+            ID3D11ShaderResourceView* unbound = nullptr;
+            context->PSSetShaderResources(5, 1, &unbound);
         }
         context->OMSetRenderTargets(1, &backbuffer_rtv, nullptr);
         apply_backdrop_blur();
@@ -1578,6 +1675,9 @@ struct Renderer::Impl {
         release(depth_texture);
         release(msaa_rtv);
         release(msaa_texture);
+        release(scene_srv);
+        release(scene_rtv);
+        release(scene_texture);
         release(backbuffer_rtv);
         release(backbuffer_texture);
         release(frame_cb);
@@ -1588,6 +1688,8 @@ struct Renderer::Impl {
         release(shadow_ps);
         release(sky_vs);
         release(sky_ps);
+        release(upscale_ps);
+        release(linear_sampler);
         release(mesh_ps);
         release(mesh_layout);
         release(skinned_layout);
@@ -1682,6 +1784,56 @@ void Renderer::set_vsync(bool enabled) {
         impl_->vsync = enabled;
         log::info("VSync {}", enabled ? "enabled" : "disabled");
     }
+}
+void Renderer::set_video_quality(const VideoQuality& quality) {
+    if (!impl_) {
+        return;
+    }
+    const float scale = fsr_render_scale(quality.fsr);
+    const float bias = model_lod_bias(quality.model_detail);
+    const int samples = msaa_sample_count(quality.anti_aliasing);
+    const int filtering = std::clamp(quality.texture_filtering, 0, 5);
+    const bool recreate_sampler = filtering != impl_->texture_filtering || bias != impl_->lod_bias;
+    const bool recreate_targets =
+        samples != impl_->msaa_request || std::abs(scale - impl_->render_scale) > 0.001f;
+    impl_->video = quality;
+    impl_->lod_bias = bias;
+    impl_->render_scale = scale;
+    impl_->texture_filtering = filtering;
+    impl_->msaa_request = samples;
+    if (recreate_sampler) {
+        std::string error;
+        if (!impl_->create_material_sampler(error)) {
+            log::error("{}", error);
+        }
+    }
+    if (recreate_targets) {
+        std::string error;
+        if (!impl_->create_render_targets(error)) {
+            log::error("{}", error);
+        }
+    }
+}
+void Renderer::set_player_contrast(bool enabled) {
+    if (impl_) {
+        impl_->player_contrast = enabled;
+    }
+}
+void Renderer::set_vrr(bool enabled) {
+    if (impl_) {
+        impl_->vrr = enabled;
+    }
+}
+void Renderer::set_low_latency(int mode) {
+    if (!impl_) {
+        return;
+    }
+    const int clamped = std::clamp(mode, 0, 2);
+    if (clamped == impl_->low_latency) {
+        return;
+    }
+    impl_->low_latency = clamped;
+    impl_->apply_frame_latency();
 }
 void Renderer::set_viewmodel(const RenderViewmodel& viewmodel) {
     if (impl_)

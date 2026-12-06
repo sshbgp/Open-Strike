@@ -1,0 +1,144 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "ump45",
+  "name": "UMP-45",
+  "category": 2,
+  "slot": 0,
+  "team": 0,
+  "price": 1200,
+  "kill_reward": 600,
+  "move_speed": 230,
+  "zoom_fov": 0,
+  "melee": false,
+  "viewmodel_origin": [3.0, 8.0, -2.2],
+  "damage": 35,
+  "rpm": 666,
+  "magazine": 25,
+  "reserve": 100,
+  "reload_seconds": 3.5,
+  "deploy_seconds": 0.75,
+  "range": 4096,
+  "armor_penetration": 0.65,
+  "first_shot_spread": 0.32,
+  "spread_per_shot": 0.18,
+  "max_spread": 3.2,
+  "spread_recovery_per_second": 8.0,
+  "moving_inaccuracy": 2.6,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 1.0,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/ump45.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": -0.8024590,
+      "pitch": 1.0206208
+    },
+    {
+      "yaw": 0.3073713,
+      "pitch": 0.4227548
+    },
+    {
+      "yaw": 0.3599197,
+      "pitch": 0.3243914
+    },
+    {
+      "yaw": 0.3742665,
+      "pitch": 0.2734747
+    },
+    {
+      "yaw": 0.3488885,
+      "pitch": 0.2409358
+    },
+    {
+      "yaw": 0.2864798,
+      "pitch": 0.2178226
+    },
+    {
+      "yaw": 0.1936641,
+      "pitch": 0.2003086
+    },
+    {
+      "yaw": 0.0802931,
+      "pitch": 0.1864426
+    },
+    {
+      "yaw": -0.0416005,
+      "pitch": 0.1751111
+    },
+    {
+      "yaw": -0.1590784,
+      "pitch": 0.1656239
+    },
+    {
+      "yaw": -0.2596720,
+      "pitch": 0.1575298
+    },
+    {
+      "yaw": -0.3327036,
+      "pitch": 0.1505179
+    },
+    {
+      "yaw": -0.3704229,
+      "pitch": 0.1443665
+    },
+    {
+      "yaw": -0.3688244,
+      "pitch": 0.1389124
+    },
+    {
+      "yaw": -0.3280805,
+      "pitch": 0.1340342
+    },
+    {
+      "yaw": -0.2525132,
+      "pitch": 0.1296363
+    },
+    {
+      "yaw": -0.1501440,
+      "pitch": 0.1256437
+    },
+    {
+      "yaw": -0.0318395,
+      "pitch": 0.1219997
+    },
+    {
+      "yaw": 0.0898452,
+      "pitch": 0.1186562
+    },
+    {
+      "yaw": 0.2019930,
+      "pitch": 0.1155720
+    },
+    {
+      "yaw": 0.2927023,
+      "pitch": 0.1127172
+    },
+    {
+      "yaw": 0.3523439,
+      "pitch": 0.1100636
+    },
+    {
+      "yaw": 0.3745872,
+      "pitch": 0.1075892
+    },
+    {
+      "yaw": 0.3570728,
+      "pitch": 0.1052752
+    }
+  ]
+}

@@ -26,6 +26,7 @@ bool save_weapon(const std::string& path, const WeaponDef& weapon, std::string& 
         root["move_speed"] = weapon.move_speed;
         root["zoom_fov"] = weapon.zoom_fov;
         root["melee"] = weapon.melee;
+        root["viewmodel_origin"] = weapon.viewmodel_origin;
         root["damage"] = weapon.damage;
         root["rpm"] = weapon.rpm;
         root["magazine"] = weapon.magazine;
@@ -101,7 +102,20 @@ bool load_weapon(const std::string& path, WeaponDef& weapon, std::string& error)
         if (category >= 0 && category < static_cast<int>(WeaponCategory::count)) {
             parsed.category = static_cast<WeaponCategory>(category);
         }
-        parsed.automatic = parsed.category != WeaponCategory::pistol; // fire mode follows class
+        // Fire mode follows class. A file may override it (the CZ75-Auto is the automatic pistol).
+        parsed.automatic = parsed.category != WeaponCategory::pistol &&
+                           parsed.category != WeaponCategory::equipment;
+        if (const auto fire = root.find("automatic"); fire != root.end() && fire->is_boolean()) {
+            parsed.automatic = fire->get<bool>();
+        }
+        parsed.viewmodel_origin = default_viewmodel_origin(parsed.category);
+        if (const auto vm = root.find("viewmodel_origin");
+            vm != root.end() && vm->is_array() && vm->size() == 3) {
+            for (std::size_t i = 0; i < 3 && (*vm)[i].is_number(); ++i) {
+                // Keep it near the camera: a typo must not throw the gun off screen.
+                parsed.viewmodel_origin[i] = std::clamp((*vm)[i].get<float>(), -30.0f, 30.0f);
+            }
+        }
         const int slot = root.value("slot", static_cast<int>(parsed.slot));
         if (slot >= 0 && slot < static_cast<int>(WeaponSlot::count)) {
             parsed.slot = static_cast<WeaponSlot>(slot);

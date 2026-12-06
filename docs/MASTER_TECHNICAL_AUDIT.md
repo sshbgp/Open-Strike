@@ -195,7 +195,7 @@ Assessment:
 - `online.md`, `steam-integration.md` and roadmap M7.2 plan a Linux server against the Windows-only decision of 2026-12-05.
 
 **F-16 (P2) Orphan and leftover assets.**
-- `pistol`, `sniper` and `knife` GLBs are unused.
+- The generic `pistol`, `sniper` and `knife` GLBs were removed. Catalog ids are the meshes.
 - `ak47.glb` carries 9 `Armature.003|…` clips.
 - The AK-47 and "Default Rifle" have identical stats.
 

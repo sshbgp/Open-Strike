@@ -9,6 +9,8 @@ cbuffer FrameConstants : register(b0) {
     float4 camera_forward_tan;
     float4 camera_right_aspect;
     float4 camera_up;
+    float4 quality_params; // x AO, y shader detail, z parallax, w HDR (0 Reinhard, 1 ACES)
+    float4 present_params; // xy scene size, zw 1 / backbuffer size
 };
 
 cbuffer ObjectConstants : register(b1) {
@@ -25,6 +27,8 @@ Texture2DArray NormalTexture : register(t3);
 Texture2DArray OrmTexture : register(t4);
 SamplerState MaterialSampler : register(s0);
 SamplerComparisonState ShadowSampler : register(s1);
+Texture2D SceneColor : register(t5);
+SamplerState LinearClamp : register(s2);
 
 struct VSIn {
     float3 position : POSITION;
@@ -190,10 +194,42 @@ float3 sky_radiance(float3 direction, bool with_sun) {
 // put it; highlights roll off softly instead of flattening, and a touch of saturation restores
 // colour lost in the shoulder.
 float3 tonemap(float3 color) {
+    if (quality_params.w < 0.5) {
+        float3 exposed = color * 1.6;
+        return saturate(exposed / (1.0 + exposed));
+    }
     float3 x = color * 2.3;
     float3 mapped = saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
     float luma = dot(mapped, float3(0.2126, 0.7152, 0.0722));
     return saturate(lerp(float3(luma, luma, luma), mapped, 1.06));
+}
+
+// A few parallax steps. The normal map's blue channel stands in for height (we have no height map).
+float2 parallax_uv(float3 geometric, float3 world, float2 uv, float layer) {
+    if (quality_params.z < 0.5) {
+        return uv;
+    }
+    float3 view = normalize(camera_position.xyz - world);
+    float3 dp1 = ddx(world);
+    float3 dp2 = ddy(world);
+    float2 duv1 = ddx(uv);
+    float2 duv2 = ddy(uv);
+    float3 tangent = cross(dp2, geometric) * duv1.x + cross(geometric, dp1) * duv2.x;
+    float3 bitangent = cross(dp2, geometric) * duv1.y + cross(geometric, dp1) * duv2.y;
+    float tlen = length(tangent);
+    float blen = length(bitangent);
+    if (tlen < 1e-5 || blen < 1e-5) {
+        return uv;
+    }
+    tangent /= tlen;
+    bitangent /= blen;
+    float2 view_uv = float2(dot(view, tangent), dot(view, bitangent));
+    float2 offset = 0.0;
+    [unroll] for (int step = 0; step < 4; ++step) {
+        float height = NormalTexture.Sample(MaterialSampler, float3(uv - offset, layer)).b;
+        offset = view_uv * (1.0 - height) * 0.04;
+    }
+    return uv - offset;
 }
 
 // Tangent frame from screen-space derivatives (no vertex tangents needed).
@@ -219,13 +255,15 @@ float4 MeshPS(VSOut input) : SV_TARGET {
     if (input.material < -0.5) {
         return float4(tonemap(input.color), 1.0); // emissive effects (muzzle flash): unlit
     }
-    float3 normal = perturb_normal(normalize(input.normal), input.world, input.uv, input.material);
+    float3 geometric = normalize(input.normal);
+    float2 uv = parallax_uv(geometric, input.world, input.uv, input.material);
+    float3 normal = perturb_normal(geometric, input.world, uv, input.material);
     float3 sun = sun_direction_normalized();
     float ndotl = max(dot(normal, sun), 0.0);
     float shadow = lerp(1.0, shadow_factor(input.normal, input.world), ambient.w);
     float direct = ndotl * sun_color.w * shadow;
 
-    float4 sampled = MaterialTexture.Sample(MaterialSampler, float3(input.uv, input.material));
+    float4 sampled = MaterialTexture.Sample(MaterialSampler, float3(uv, input.material));
     if (sampled.a < 0.5) {
         discard; // alpha cutout (foliage); opaque layers are always 1
     }
@@ -236,9 +274,15 @@ float4 MeshPS(VSOut input) : SV_TARGET {
     // painted_metal (16) is a tintable surface: use its luminance so the map tint sets the colour.
     float3 photo = abs(input.material - 16.0) < 0.5 ? float3(grain, grain, grain) * 1.6 : texel;
     float3 base = input.material >= 9.5 ? input.color * photo * 1.05 : input.color * detail;
+    // Boost player contrast. tint.a is 2 on a character and 1 on the world.
+    if (tint.a > 1.5) {
+        float luma = dot(base, float3(0.2126, 0.7152, 0.0722));
+        base = saturate(lerp(float3(luma, luma, luma), base, 1.35));
+        base = saturate((base - 0.45) * 1.25 + 0.45);
+    }
 
     // Metal/roughness PBR (glTF model): GGX distribution, Smith visibility, Schlick Fresnel.
-    float3 orm = OrmTexture.Sample(MaterialSampler, float3(input.uv, input.material)).rgb;
+    float3 orm = OrmTexture.Sample(MaterialSampler, float3(uv, input.material)).rgb;
     float occlusion = orm.r;
     float roughness = clamp(orm.g, 0.045, 1.0);
     float metallic = orm.b;
@@ -262,19 +306,26 @@ float4 MeshPS(VSOut input) : SV_TARGET {
     float3 indirect = diffuse_color * sky_irradiance(normal);
     float floor_bounce = max(-normal.z, 0.0) * max(sun.z, 0.0);
     indirect += diffuse_color * sun_color.rgb * sun_color.w * floor_bounce * 0.18 * shadow;
-    // Image-based specular from the analytic sky (Karis' mobile environment-BRDF fit).
-    float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
-    float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
-    float4 r = roughness * c0 + c1;
-    float a004 = min(r.x * r.x, exp2(-9.28 * ndotv)) * r.x + r.y;
-    float2 env_ab = float2(-1.04, 1.04) * a004 + r.zw;
-    float3 reflected = reflect(-view_dir, normal);
-    float3 environment = lerp(sky_radiance(reflected, false), sky_irradiance(reflected), roughness);
-    indirect += environment * (f0 * env_ab.x + env_ab.y) * (0.35 + 0.65 * shadow);
-    indirect *= occlusion;
+    // High shader detail adds image-based specular (Karis' mobile environment-BRDF fit).
+    if (quality_params.y > 0.5) {
+        float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
+        float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
+        float4 r = roughness * c0 + c1;
+        float a004 = min(r.x * r.x, exp2(-9.28 * ndotv)) * r.x + r.y;
+        float2 env_ab = float2(-1.04, 1.04) * a004 + r.zw;
+        float3 reflected = reflect(-view_dir, normal);
+        float3 environment =
+            lerp(sky_radiance(reflected, false), sky_irradiance(reflected), roughness);
+        indirect += environment * (f0 * env_ab.x + env_ab.y) * (0.35 + 0.65 * shadow);
+    }
+    indirect *= lerp(1.0, occlusion, quality_params.x);
 
     float3 direct_light = (diffuse_color + specular) * sun_color.rgb * direct;
     float3 lit = indirect + direct_light;
+    if (tint.a > 1.5) {
+        float rim = pow(saturate(1.0 - ndotv), 2.0);
+        lit += rim * 0.15;
+    }
     // Aerial perspective: distant surfaces fade toward the sky colour in their direction.
     float3 to_surface = input.world - camera_position.xyz;
     float distance_units = length(to_surface);
@@ -305,4 +356,20 @@ float4 SkyPS(SkyOut input) : SV_TARGET {
     float3 direction = normalize(input.ray);
     float3 sky = sky_radiance(direction, true);
     return float4(tonemap(sky), 1.0);
+}
+
+// Spatial upscale. The scene was rendered at an FSR 1 scale; this sharpens it to the display.
+float4 UpscalePS(SkyOut input) : SV_TARGET {
+    float2 uv = input.position.xy * present_params.zw;
+    float2 texel = 1.0 / max(present_params.xy, float2(1.0, 1.0));
+    float3 center = SceneColor.Sample(LinearClamp, uv).rgb;
+    float3 left = SceneColor.Sample(LinearClamp, uv + float2(-texel.x, 0.0)).rgb;
+    float3 right = SceneColor.Sample(LinearClamp, uv + float2(texel.x, 0.0)).rgb;
+    float3 up = SceneColor.Sample(LinearClamp, uv + float2(0.0, -texel.y)).rgb;
+    float3 down = SceneColor.Sample(LinearClamp, uv + float2(0.0, texel.y)).rgb;
+    float horizontal = abs(dot(left - right, float3(0.2126, 0.7152, 0.0722)));
+    float vertical = abs(dot(up - down, float3(0.2126, 0.7152, 0.0722)));
+    float3 along = horizontal < vertical ? 0.5 * (left + right) : 0.5 * (up + down);
+    float3 sharpened = center * 1.4 - along * 0.4;
+    return float4(saturate(sharpened + (center - along) * 0.15), 1.0);
 }

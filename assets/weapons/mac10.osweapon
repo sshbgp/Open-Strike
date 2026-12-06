@@ -1,0 +1,164 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "mac10",
+  "name": "MAC-10",
+  "category": 2,
+  "slot": 0,
+  "team": 1,
+  "price": 1050,
+  "kill_reward": 600,
+  "move_speed": 240,
+  "zoom_fov": 0,
+  "melee": false,
+  "viewmodel_origin": [2.4, 8.0, -1.7],
+  "damage": 29,
+  "rpm": 800,
+  "magazine": 30,
+  "reserve": 100,
+  "reload_seconds": 2.6,
+  "deploy_seconds": 0.75,
+  "range": 4096,
+  "armor_penetration": 0.575,
+  "first_shot_spread": 0.32,
+  "spread_per_shot": 0.18,
+  "max_spread": 3.2,
+  "spread_recovery_per_second": 8.0,
+  "moving_inaccuracy": 2.6,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 1.0,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/mac10.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": 2.6825519,
+      "pitch": 1.0398939
+    },
+    {
+      "yaw": -0.1797645,
+      "pitch": 0.4307382
+    },
+    {
+      "yaw": -0.3622179,
+      "pitch": 0.3305169
+    },
+    {
+      "yaw": -0.5182656,
+      "pitch": 0.2786387
+    },
+    {
+      "yaw": -0.6365317,
+      "pitch": 0.2454858
+    },
+    {
+      "yaw": -0.7083946,
+      "pitch": 0.2219360
+    },
+    {
+      "yaw": -0.7286141,
+      "pitch": 0.2040911
+    },
+    {
+      "yaw": -0.6957203,
+      "pitch": 0.1899636
+    },
+    {
+      "yaw": -0.6121070,
+      "pitch": 0.1784174
+    },
+    {
+      "yaw": -0.4838711,
+      "pitch": 0.1687517
+    },
+    {
+      "yaw": -0.3203609,
+      "pitch": 0.1605043
+    },
+    {
+      "yaw": -0.1334968,
+      "pitch": 0.1533604
+    },
+    {
+      "yaw": 0.0630996,
+      "pitch": 0.1470928
+    },
+    {
+      "yaw": 0.2550957,
+      "pitch": 0.1415355
+    },
+    {
+      "yaw": 0.4284964,
+      "pitch": 0.1365652
+    },
+    {
+      "yaw": 0.5706577,
+      "pitch": 0.1320839
+    },
+    {
+      "yaw": 0.6712204,
+      "pitch": 0.1280169
+    },
+    {
+      "yaw": 0.7228462,
+      "pitch": 0.1243033
+    },
+    {
+      "yaw": 0.7217838,
+      "pitch": 0.1208963
+    },
+    {
+      "yaw": 0.6681007,
+      "pitch": 0.1177549
+    },
+    {
+      "yaw": 0.5657088,
+      "pitch": 0.1148453
+    },
+    {
+      "yaw": 0.4220811,
+      "pitch": 0.1121421
+    },
+    {
+      "yaw": 0.2476828,
+      "pitch": 0.1096215
+    },
+    {
+      "yaw": 0.0552285,
+      "pitch": 0.1072631
+    },
+    {
+      "yaw": -0.1412530,
+      "pitch": 0.1050506
+    },
+    {
+      "yaw": -0.3274355,
+      "pitch": 0.1029696
+    },
+    {
+      "yaw": -0.4897499,
+      "pitch": 0.1010079
+    },
+    {
+      "yaw": -0.6163610,
+      "pitch": 0.0991540
+    },
+    {
+      "yaw": -0.6980364,
+      "pitch": 0.0973988
+    }
+  ]
+}

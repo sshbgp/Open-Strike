@@ -480,7 +480,9 @@ bool Console::execute(std::string_view line) {
 void Console::register_default_commands() {
     // CS: off by default and never saved; turn on per session with `sv_cheats 1`.
     register_cvar("sv_cheats", "0", "Enable cheat-protected commands", CvarFlags::none);
-    register_cvar("cl_showfps", "0", "Show the FPS counter (CS-style)", CvarFlags::archive);
+    register_cvar("cl_showfps", "0",
+                  "FPS at the top left (1 = N fps on maps/name.bsp, 2 = smoothed with low/high)",
+                  CvarFlags::archive);
     if (!has_command("help")) {
         register_command("help", "List commands or show help for one",
                          [](Console& c, const std::vector<std::string>& args) {

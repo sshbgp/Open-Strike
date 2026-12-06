@@ -68,9 +68,9 @@ enum class GrenadeType : std::uint8_t { he, flash, smoke, molotov, incendiary, d
 
 inline constexpr float kGrenadeGravity = 800.0f;
 inline constexpr float kGrenadeThrowSpeed = 750.0f;
-inline constexpr float kGrenadeFuse = 1.6f;    // HE and flash, seconds after throw
-inline constexpr float kSmokeDuration = 18.0f; // seconds the cloud lasts
-inline constexpr float kSmokeRadius = 144.0f;  // fully blocks sight inside this radius
+inline constexpr float kGrenadeFuse = 1.6f;       // HE and flash, seconds after throw
+inline constexpr float kSmokeDuration = 18.0f;    // seconds the cloud lasts
+inline constexpr float kSmokeRadius = 144.0f;     // fully blocks sight inside this radius
 inline constexpr float kSmokeBloomSeconds = 0.6f; // after it pops, before it blocks sight
 inline constexpr float kSmokeFadeSeconds = 1.5f;  // the tail of the cloud no longer blocks sight
 inline constexpr float kHeRadius = 350.0f;
@@ -92,7 +92,8 @@ static_assert(kGrenadeLimit.size() == static_cast<std::size_t>(GrenadeType::coun
 inline constexpr double kThrowCooldownSeconds = 0.9; // between two throws
 inline constexpr double kThrowRecoverySeconds = 0.5; // no gun fire right after a throw
 inline constexpr int kHeKillReward = 300;
-inline constexpr int kFireKillReward = kHeKillReward; // a fire kill credits the thrower the same way
+inline constexpr int kFireKillReward =
+    kHeKillReward; // a fire kill credits the thrower the same way
 inline constexpr double kExplosionShownSeconds = 0.5; // detonated HE/flash stays in snapshots
 
 struct Grenade {

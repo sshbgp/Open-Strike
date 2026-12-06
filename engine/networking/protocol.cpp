@@ -280,8 +280,7 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
         writer.u32(player.last_killer_id);
         uint16_t packed_grenades = 0;
         for (uint8_t slot = 0; slot < kGrenadeTypes; ++slot) {
-            packed_grenades |=
-                static_cast<uint16_t>((player.grenades[slot] & 0x3u) << (2 * slot));
+            packed_grenades |= static_cast<uint16_t>((player.grenades[slot] & 0x3u) << (2 * slot));
         }
         writer.u16(packed_grenades);
         writer.u8(player.flash_serial);
@@ -337,8 +336,7 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
         !reader.f32(parsed.phase_time_left) || !reader.u8(bomb_flags) ||
         !reader.vec3(parsed.bomb.position) || !reader.f32(parsed.bomb.timer) ||
         !reader.f32(parsed.bomb.plant_progress) || !reader.f32(parsed.bomb.defuse_progress) ||
-        !reader.u32(parsed.bomb.planter_id) ||
-        !reader.u32(parsed.bomb.defuser_id) ||
+        !reader.u32(parsed.bomb.planter_id) || !reader.u32(parsed.bomb.defuser_id) ||
         !reader.u16(count)) {
         return false;
     }
@@ -365,8 +363,8 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
             !reader.boolean(player.alive) || !reader.u32(money) ||
             !reader.u8(player.active_weapon) || !reader.u8(player.primary_weapon) ||
             !reader.u8(player.secondary_weapon) || !reader.u8(player.equipment_weapon) ||
-            !reader.u16(player.ammo) ||
-            !reader.u16(player.reserve) || !reader.boolean(player.reloading) || !reader.u8(flags) ||
+            !reader.u16(player.ammo) || !reader.u16(player.reserve) ||
+            !reader.boolean(player.reloading) || !reader.u8(flags) ||
             !reader.u32(player.last_processed_command) || !reader.f32(player.yaw_degrees) ||
             !reader.u8(pitch) || !reader.u16(player.kills) || !reader.u16(player.deaths) ||
             !reader.u16(player.ping_ms) || !reader.u32(player.last_killer_id)) {
@@ -501,9 +499,9 @@ bool deserialize_server_welcome(std::span<const uint8_t> data, ServerWelcome& we
     ServerWelcome parsed;
     if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) ||
         !reader.u32(parsed.player_id) || !reader.u32(parsed.server_tick) ||
-        !reader.f64(parsed.server_time) ||         !reader.u16(parsed.tick_rate) || !reader.u32(parsed.catalog_hash) ||
-        !reader.u32(parsed.map_hash) || !reader.at_end() || parsed.tick_rate < 16 ||
-        parsed.tick_rate > 512) {
+        !reader.f64(parsed.server_time) || !reader.u16(parsed.tick_rate) ||
+        !reader.u32(parsed.catalog_hash) || !reader.u32(parsed.map_hash) || !reader.at_end() ||
+        parsed.tick_rate < 16 || parsed.tick_rate > 512) {
         return false;
     }
     if (magic != kProtocolMagic || version != kProtocolVersion ||

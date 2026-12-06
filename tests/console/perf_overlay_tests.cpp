@@ -1,0 +1,50 @@
+#include "game/client/perf_overlay.h"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+TEST(PerfOverlay, ShowFpsMatchesSourceTextAndColor) {
+    EXPECT_EQ(ose::showfps_level_name("assets/maps/de_dust2.wmap"), "maps/de_dust2.bsp");
+    EXPECT_EQ(ose::showfps_level_name("assets/maps/de_dust2.bsp"), "maps/de_dust2.bsp");
+    EXPECT_EQ(ose::showfps_text(69, "maps/de_dust2.bsp"), " 69 fps on maps/de_dust2.bsp");
+    EXPECT_EQ(ose::showfps_text(299, "maps/de_dust2.bsp"), "299 fps on maps/de_dust2.bsp");
+    EXPECT_EQ(ose::showfps_text_smooth(128, 90, 200, "maps/de_dust2.bsp"),
+              "128 fps ( 90, 200) on maps/de_dust2.bsp");
+
+    const ose::FpsColor green = ose::showfps_color(60);
+    EXPECT_EQ(green.r, 0);
+    EXPECT_EQ(green.g, 255);
+    EXPECT_EQ(green.b, 0);
+    const ose::FpsColor yellow = ose::showfps_color(50);
+    EXPECT_EQ(yellow.r, 255);
+    EXPECT_EQ(yellow.g, 255);
+    EXPECT_EQ(yellow.b, 0);
+    const ose::FpsColor red = ose::showfps_color(49);
+    EXPECT_EQ(red.r, 255);
+    EXPECT_EQ(red.g, 0);
+    EXPECT_EQ(red.b, 0);
+}
+
+TEST(PerfOverlay, NetGraphSitsOnTheBottomLikeCsgo) {
+    const ose::OverlayAnchor right = ose::net_graph_anchor(1920.0f, 1080.0f, 1, 64);
+    EXPECT_FLOAT_EQ(right.x, 1918.0f);
+    EXPECT_FLOAT_EQ(right.y, 1016.0f);
+    EXPECT_FLOAT_EQ(right.pivot_x, 1.0f);
+    EXPECT_FLOAT_EQ(right.pivot_y, 1.0f);
+
+    const ose::OverlayAnchor left = ose::net_graph_anchor(1920.0f, 1080.0f, 0, 64);
+    EXPECT_FLOAT_EQ(left.x, 2.0f);
+    EXPECT_FLOAT_EQ(left.pivot_x, 0.0f);
+
+    const ose::OverlayAnchor center = ose::net_graph_anchor(1920.0f, 1080.0f, 2, 64);
+    EXPECT_FLOAT_EQ(center.x, 960.0f);
+    EXPECT_FLOAT_EQ(center.pivot_x, 0.5f);
+
+    const ose::OverlayAnchor pixels = ose::net_graph_anchor(1920.0f, 1080.0f, 300, 128);
+    EXPECT_FLOAT_EQ(pixels.x, 300.0f);
+    EXPECT_FLOAT_EQ(pixels.y, 952.0f);
+    EXPECT_FLOAT_EQ(pixels.pivot_x, 0.0f);
+}
+
+} // namespace

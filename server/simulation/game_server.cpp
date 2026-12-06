@@ -778,8 +778,7 @@ void GameServer::handle_buy(ClientSession& session, const net::BuyRequest& reque
             break;
         }
     }
-    const std::size_t grenade_type =
-        bought_grenade ? static_cast<std::size_t>(*bought_grenade) : 0;
+    const std::size_t grenade_type = bought_grenade ? static_cast<std::size_t>(*bought_grenade) : 0;
     if (request.item == net::kBuyBodyArmor) {
         cost = session.armor >= 100.0f ? -1 : net::kBodyArmorPrice;
     } else if (request.item == net::kBuyKevlarHelmet) {
@@ -972,8 +971,8 @@ uint32_t GameServer::add_bot(game::Team team, std::string name, bool objective) 
     created.endpoint = {"bot", static_cast<uint16_t>(created.player_id)};
     created.last_seen = server_time_;
     created.team = team;
-    const std::size_t spawn_index = team == game::Team::terrorists ? next_terrorist_spawn_++
-                                                                   : next_counter_terrorist_spawn_++;
+    const std::size_t spawn_index =
+        team == game::Team::terrorists ? next_terrorist_spawn_++ : next_counter_terrorist_spawn_++;
     const SpawnPoint spawn = spawn_for(config_, team, spawn_index);
     created.state.grounded = true;
     created.state.position = spawn.position;
@@ -1077,16 +1076,17 @@ void GameServer::handle_plant(ClientSession& session, const net::PlantRequest& r
 }
 
 void GameServer::advance_plant(ClientSession& session, bool fresh, bool use_held,
-                              const MovementInput& input) {
+                               const MovementInput& input) {
     if (!fresh) {
         return;
     }
     const game::MatchPlayer* player = match_.find_player(session.player_id);
-    const bool moving = input.jump || length(Vec3{input.wish_dir.x, input.wish_dir.y, 0.0f}) > 0.01f;
-    const bool holding =
-        use_held && !moving && session.alive && player != nullptr && player->has_bomb &&
-        player->team == game::Team::terrorists && match_.phase() == game::RoundPhase::live &&
-        !match_.bomb().planted && is_on_bombsite(config_, session.state.position);
+    const bool moving =
+        input.jump || length(Vec3{input.wish_dir.x, input.wish_dir.y, 0.0f}) > 0.01f;
+    const bool holding = use_held && !moving && session.alive && player != nullptr &&
+                         player->has_bomb && player->team == game::Team::terrorists &&
+                         match_.phase() == game::RoundPhase::live && !match_.bomb().planted &&
+                         is_on_bombsite(config_, session.state.position);
     if (!holding) {
         session.plant_seconds = 0.0;
         return;
@@ -1102,17 +1102,17 @@ void GameServer::advance_plant(ClientSession& session, bool fresh, bool use_held
 }
 
 void GameServer::advance_defuse(ClientSession& session, bool fresh, bool use_held,
-                               const MovementInput& input) {
+                                const MovementInput& input) {
     if (!fresh) {
         return;
     }
-    const bool moving = input.jump || length(Vec3{input.wish_dir.x, input.wish_dir.y, 0.0f}) > 0.01f;
+    const bool moving =
+        input.jump || length(Vec3{input.wish_dir.x, input.wish_dir.y, 0.0f}) > 0.01f;
     const game::BombState& bomb = match_.bomb();
-    const bool holding = use_held && !moving && session.alive &&
-                         session.team == game::Team::counter_terrorists &&
-                         match_.phase() == game::RoundPhase::live && bomb.planted && !bomb.defused &&
-                         !bomb.exploded &&
-                         length(session.state.position - bomb.position) <= kMaxDefuseDistance;
+    const bool holding =
+        use_held && !moving && session.alive && session.team == game::Team::counter_terrorists &&
+        match_.phase() == game::RoundPhase::live && bomb.planted && !bomb.defused &&
+        !bomb.exploded && length(session.state.position - bomb.position) <= kMaxDefuseDistance;
     if (!holding) {
         session.defuse_seconds = 0.0;
         return;
@@ -1295,7 +1295,7 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
         return WeaponSlot::primary;
     }
     return session.weapon_in(WeaponSlot::secondary) != kNoWeapon ? WeaponSlot::secondary
-                                                                : WeaponSlot::melee;
+                                                                 : WeaponSlot::melee;
 }
 
 void GameServer::kill_session(ClientSession& victim, uint32_t killer_id, int kill_reward) {
@@ -1434,7 +1434,7 @@ void GameServer::tick_grenades() {
         if (fire && smoke_covers(live.grenade.position)) {
             return true;
         }
-        const double shown = live.grenade.type == GrenadeType::smoke        ? kSmokeDuration
+        const double shown = live.grenade.type == GrenadeType::smoke ? kSmokeDuration
                              : live.grenade.type == GrenadeType::molotov ||
                                      live.grenade.type == GrenadeType::incendiary
                                  ? kFireDuration
@@ -1591,10 +1591,10 @@ void GameServer::tick(double now) {
         // nothing, so a jitter burst drains and inputs applied never exceed ticks simulated.
         ++session.ticks_simulated;
         const bool was_airborne = !session.state.grounded;
-        const int runs = session.commands.size() >= 2 &&
-                                 session.inputs_applied + 1 < session.ticks_simulated
-                             ? 2
-                             : 1;
+        const int runs =
+            session.commands.size() >= 2 && session.inputs_applied + 1 < session.ticks_simulated
+                ? 2
+                : 1;
         for (int run = 0; run < runs; ++run) {
             MovementInput input{};
             bool step_use = false;
@@ -1753,8 +1753,8 @@ net::WorldSnapshot GameServer::build_snapshot() const {
         plant_time > 0.0 ? static_cast<float>(std::min(1.0, planting / plant_time)) : 0.0f;
     double defusing = 0.0;
     for (const ClientSession& session : sessions_) {
-        const double needed = session.has_defuse_kit ? match_.config().defuse_time_kit
-                                                     : match_.config().defuse_time;
+        const double needed =
+            session.has_defuse_kit ? match_.config().defuse_time_kit : match_.config().defuse_time;
         if (needed > 0.0) {
             defusing = std::max(defusing, session.defuse_seconds / needed);
         }

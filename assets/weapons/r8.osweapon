@@ -1,0 +1,76 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "r8",
+  "name": "R8 Revolver",
+  "category": 1,
+  "slot": 1,
+  "team": 0,
+  "price": 600,
+  "kill_reward": 300,
+  "move_speed": 220,
+  "zoom_fov": 0,
+  "melee": false,
+  "viewmodel_origin": [1.4, 4.0, -1.8],
+  "damage": 86,
+  "rpm": 120,
+  "magazine": 8,
+  "reserve": 8,
+  "reload_seconds": 2.3,
+  "deploy_seconds": 0.8,
+  "range": 4096,
+  "armor_penetration": 0.932,
+  "first_shot_spread": 0.2,
+  "spread_per_shot": 0.8,
+  "max_spread": 3.0,
+  "spread_recovery_per_second": 4.0,
+  "moving_inaccuracy": 3.5,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 12.0,
+  "penetration_power": 1.0,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/r8.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": 0.1750000,
+      "pitch": 2.2857144
+    },
+    {
+      "yaw": -0.3500000,
+      "pitch": 2.2857144
+    },
+    {
+      "yaw": 0.3500000,
+      "pitch": 2.2857141
+    },
+    {
+      "yaw": -0.3500000,
+      "pitch": 2.2857146
+    },
+    {
+      "yaw": 0.3500000,
+      "pitch": 2.2857141
+    },
+    {
+      "yaw": -0.3500000,
+      "pitch": 2.2857141
+    },
+    {
+      "yaw": 0.3500000,
+      "pitch": 2.2857141
+    }
+  ]
+}

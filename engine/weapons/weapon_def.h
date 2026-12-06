@@ -95,6 +95,15 @@ struct RecoilSample {
 
 // Data-driven weapon definition. Values are starting points and must be tuned
 // against our own tests; they are not claims of CS:GO/CS2 equivalence.
+// Placement used when a weapon file does not set one: pistols and knives close,
+// long guns further right, forward and lower.
+inline std::array<float, 3> default_viewmodel_origin(WeaponCategory category) {
+    const bool close = category == WeaponCategory::pistol || category == WeaponCategory::melee ||
+                       category == WeaponCategory::equipment;
+    return close ? std::array<float, 3>{1.0f, 4.0f, -1.4f}
+                 : std::array<float, 3>{3.5f, 8.0f, -2.0f};
+}
+
 struct WeaponDef {
     std::string id = "rifle";
     std::string name = "Rifle"; // display name
@@ -108,6 +117,9 @@ struct WeaponDef {
     float zoom_fov = 0.0f;     // > 0 for scoped weapons
     bool melee = false;        // melee weapons never use ammo
     bool automatic = true;     // false = semi-auto: one shot per trigger press (pistols)
+    // First-person placement at viewmodel_offset 0/0/0, Source-style units: +x right,
+    // +y forward, +z up. Authored per weapon; default comes from the category.
+    std::array<float, 3> viewmodel_origin{1.0f, 4.0f, -1.4f};
     int damage = 30;
     float rpm = 600.0f;
     int magazine = 30;

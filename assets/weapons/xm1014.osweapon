@@ -1,0 +1,72 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "xm1014",
+  "name": "XM1014",
+  "category": 3,
+  "slot": 0,
+  "team": 0,
+  "price": 2000,
+  "kill_reward": 900,
+  "move_speed": 215,
+  "zoom_fov": 0,
+  "melee": false,
+  "viewmodel_origin": [4.7, 8.0, -3.4],
+  "damage": 20,
+  "rpm": 171,
+  "magazine": 7,
+  "reserve": 32,
+  "reload_seconds": 2.8,
+  "deploy_seconds": 1.0,
+  "range": 1400,
+  "armor_penetration": 0.8,
+  "first_shot_spread": 3.0,
+  "spread_per_shot": 0.6,
+  "max_spread": 4.0,
+  "spread_recovery_per_second": 6.0,
+  "moving_inaccuracy": 1.2,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 1.0,
+  "pellets": 6,
+  "viewmodel": "assets/models/weapons/xm1014.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    2.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": -0.2750000,
+      "pitch": 1.3333334
+    },
+    {
+      "yaw": 0.5500000,
+      "pitch": 1.3333334
+    },
+    {
+      "yaw": -0.5500000,
+      "pitch": 1.3333333
+    },
+    {
+      "yaw": 0.5500000,
+      "pitch": 1.3333335
+    },
+    {
+      "yaw": -0.5500000,
+      "pitch": 1.3333330
+    },
+    {
+      "yaw": 0.5500000,
+      "pitch": 1.3333335
+    }
+  ]
+}

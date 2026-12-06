@@ -119,12 +119,12 @@ Priorities:
 ## Stage 4: Weapon system and roster (P1/P2)
 
 **Work:**
-1. Authored spray patterns plus a Weapon Maker pattern editor (M2.1).
+1. ~~Authored spray patterns plus a Weapon Maker pattern editor (M2.1).~~ Done 2026-12-06. Each catalog gun has its own spray. The M4A4, Glock-18, USP-S, Nova, AWP and Zeus stay as hand tables. The other guns use `spray_author.h` and the pattern is stored in the `.osweapon` file. Weapon Maker already plots and edits the pattern.
 2. ~~Accurate-speed inaccuracy curve (M2.2).~~ Done 2026-12-06. Moving inaccuracy is 0 until 34% of the weapon's max speed, then linear. Landing adds the airborne penalty and fades it over 0.25 s. There is no ladder, so there is no ladder penalty.
 3. Skeleton-attached hitboxes driven by the server pose (M2.4; needs the Stage 5 skeleton).
 4. Per-weapon sounds (sample-based, with the synthesized sounds kept as fallback). A synthesized `shot_<id>` clip is generated for every catalog gun, and `assets/audio/shot_<id>.wav` replaces it. Category clips remain the fallback. `shot_smg.wav`, `shot_lmg.wav` and `shot_zeus.wav` are authored samples. The other guns still use the synth. The synth is not in the Linux server suite. The Windows client compiled, and those wavs were not played.
-5. ~~Roster expansion with one template per category: pistols, SMGs, rifles, snipers, shotguns, machine guns, Zeus.~~ Templates are in the catalog as of 2026-12-06 (protocol v20 for the Zeus). Compact SMG and Squad Gun have their own world meshes and viewmodel rigs. The Zeus is equipment, both teams, $200, one charge, 160-unit range, and it is not dropped. It has its own short pronged mesh.
-6. ~~Remove orphan assets; make the AK-47 and the Default Rifle distinct, or retire one.~~ The rifles are distinct as of 2026-12-06. AK-47 is attackers only (36 damage, 600 rpm, $2700). Defender Rifle is defenders only (32 damage, 640 rpm, $2900). Orphan `pistol` / `sniper` / `knife` glbs are still unused.
+5. ~~Roster expansion with one template per category: pistols, SMGs, rifles, snipers, shotguns, machine guns, Zeus.~~ The competitive side split is in the catalog (decision 27). The Zeus is equipment, both teams, $200, one charge, 160-unit range, and it is not dropped.
+6. ~~Remove orphan assets; make the AK-47 and the Default Rifle distinct, or retire one.~~ The rifles are distinct as of 2026-12-06. AK-47 is attackers only (36 damage, 600 rpm, $2700). The defender carbine is the M4A4 (`rifle`, 33 damage, 666 rpm, $3100). The generic `pistol`, `sniper` and `knife` glbs are gone. Character clips still use the hold types `pistol`, `sniper` and `knife`.
 
 **Dependencies:** Stage 1 (catalog hash), part of Stage 5.
 
@@ -177,7 +177,7 @@ Priorities:
 
 **Work:**
 1. Audio occlusion and elevation cues; surface footsteps.
-2. Restyle the HUD, buy menu, settings and pause screens.
+2. ~~Restyle the HUD and buy menu to the CS2 layout (five columns, team-coloured vitals).~~ Pause uses the same amber as the menu. Settings was already that sheet. Not viewed in a running frame.
 3. Match results, scoreboard statistics (ADR, MVP).
 4. Post-processing chain (M4.3) and particles and decals (M4.6).
 
@@ -225,7 +225,7 @@ Then optimise:
 | 13 | ~~Weapon deploy time~~ (done) | P1 | 2 |
 | 14 | ~~Offline competitive mode on `game::Match`~~ (done, local server + objective bots) | P1 | 2 |
 | 15 | ~~Server-side grenades~~ (protocol v19, including a delayed throw through `SimulatedNetwork`) | P1 | 3 |
-| 16 | Authored spray patterns plus pattern editor | P1 | 4 |
+| 16 | ~~Authored spray patterns plus pattern editor~~ (done) | P1 | 4 |
 | 17 | Client smoke test and asset validator in CI | P1 | 9/6 |
 | 18 | Per-client snapshot filtering (enemy money done; positions need PVS) | P2 | 1/7 |
 | 19 | Point lights plus lightmap bake | P2 | 7 |
@@ -233,7 +233,7 @@ Then optimise:
 
 ## First feature to implement
 
-**Retire the unused pistol, sniper and knife glbs.** The Compact SMG, the Squad Gun and the Zeus each have their own world mesh and viewmodel rig. `shot_smg.wav`, `shot_lmg.wav` and `shot_zeus.wav` are authored samples. Orphan viewmodel glbs (`pistol`, `sniper`, `knife`) are still unused. Linux `os_tests` 350/350. The five-minute two-client p99 is still unmeasured.
+**A recorded shot for every gun.** Sprays are per gun now (decision 13). `shot_smg.wav`, `shot_lmg.wav` and `shot_zeus.wav` are authored samples. The other guns still use the synth. The five-minute two-client p99 is still unmeasured. The new meshes are original blockouts, not finished sculpts.
 
 ## Test commands
 

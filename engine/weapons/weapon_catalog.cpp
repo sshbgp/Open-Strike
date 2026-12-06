@@ -1,9 +1,9 @@
 #include "engine/weapons/weapon_catalog.h"
 
+#include "engine/weapons/spray_author.h"
 #include "engine/weapons/weapon_file.h"
 
 #include <algorithm>
-#include <cmath>
 #include <filesystem>
 #include <span>
 #include <string_view>
@@ -63,27 +63,9 @@ constexpr AimPoint kZeusSpray[] = {{0.0f, 0.0f}};
     return pattern;
 }
 
-// A smooth climb used by the category templates until a hand-authored table replaces it.
-[[nodiscard]] std::vector<AimPoint> climb(int count, float pitch, float yaw_amp) {
-    std::vector<AimPoint> points;
-    points.reserve(static_cast<std::size_t>(count));
-    for (int i = 0; i < count; ++i) {
-        const float t = count <= 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(count - 1);
-        const float yaw = yaw_amp * std::sin(t * 3.14159265f);
-        points.push_back({yaw, t * pitch});
-    }
-    return points;
-}
-
+// The rifles, pistols, Nova, AWP and Zeus below are hand tables. Every other gun uses
+// spray_author.h, including a file that was saved without a pattern.
 [[nodiscard]] std::span<const AimPoint> authored_spray(std::string_view id) {
-    static const std::vector<AimPoint> kSmgSpray = climb(25, 4.0f, 0.9f);
-    static const std::vector<AimPoint> kLmgSpray = climb(50, 6.5f, 1.4f);
-    if (id == "smg") {
-        return kSmgSpray;
-    }
-    if (id == "lmg") {
-        return kLmgSpray;
-    }
     if (id == "rifle") {
         return kRifleSpray;
     }
@@ -135,8 +117,8 @@ struct Spec {
     def.id = s.id;
     def.name = s.name;
     def.category = s.category;
-    def.automatic = s.category != WeaponCategory::pistol &&
-                    s.category != WeaponCategory::equipment;
+    def.viewmodel_origin = default_viewmodel_origin(s.category);
+    def.automatic = s.category != WeaponCategory::pistol && s.category != WeaponCategory::equipment;
     def.team = s.team;
     def.price = s.price;
     def.kill_reward = s.kill_reward;
@@ -160,14 +142,13 @@ struct Spec {
     def.recoil_recovery_per_second = s.category == WeaponCategory::pistol ? 12.0f : 8.0f;
 
     // Draw time by class (own tuning): light weapons come out faster, the sniper slowest.
-    def.deploy_seconds = s.category == WeaponCategory::melee ||
-                                 s.category == WeaponCategory::equipment
-                             ? 0.5f
-                         : s.category == WeaponCategory::pistol ? 0.8f
-                         : s.category == WeaponCategory::smg    ? 0.75f
-                         : s.category == WeaponCategory::heavy  ? 1.15f
-                         : s.category == WeaponCategory::sniper ? 1.25f
-                                                                : 1.0f;
+    def.deploy_seconds =
+        s.category == WeaponCategory::melee || s.category == WeaponCategory::equipment ? 0.5f
+        : s.category == WeaponCategory::pistol                                         ? 0.8f
+        : s.category == WeaponCategory::smg                                            ? 0.75f
+        : s.category == WeaponCategory::heavy                                          ? 1.15f
+        : s.category == WeaponCategory::sniper                                         ? 1.25f
+                                                                                       : 1.0f;
     switch (s.category) {
     case WeaponCategory::melee:
         def.slot = WeaponSlot::melee;
@@ -193,7 +174,9 @@ struct Spec {
     }
     def.viewmodel = "assets/models/weapons/" + def.model + ".glb";
     if (!def.melee) {
-        def.recoil_pattern = to_deltas(authored_spray(def.id));
+        const std::span<const AimPoint> hand = authored_spray(def.id);
+        def.recoil_pattern =
+            hand.empty() ? authored_spray_deltas(def.id, def.magazine) : to_deltas(hand);
     }
     return def;
 }
@@ -213,25 +196,25 @@ constexpr Spec kSpecs[] = {
      0.85f, 64.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 250.0f, 0.0f, 1, 0.0f},
     {"butterfly", "Butterfly Knife", C::melee, T::attackers, 0, 1500, 40, 120.0f, 1, 0, 0.0f,
      0.85f, 64.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 250.0f, 0.0f, 1, 0.0f},
-    // Team pistols: defenders USP-S (suppressed, accurate, 12 rounds), attackers Glock-17
-    // (20 rounds, faster, weaker).
+    // Starter pistols: defenders USP-S, attackers Glock-18. The other sidearms are files.
     {"usp_s", "USP-S", C::pistol, T::defenders, 200, 300, 35, 352.0f, 12, 24, 2.2f,
      0.505f, 4096.0f, 0.15f, 0.28f, 2.4f, 7.0f, 2.6f, 240.0f, 0.5f, 1, 0.0f},
-    {"glock17", "Glock-17", C::pistol, T::attackers, 200, 300, 30, 400.0f, 20, 120, 2.2f,
+    {"glock17", "Glock-18", C::pistol, T::attackers, 200, 300, 30, 400.0f, 20, 120, 2.2f,
      0.47f, 4096.0f, 0.18f, 0.30f, 2.4f, 7.0f, 2.6f, 240.0f, 0.5f, 1, 0.0f},
-    // Defender rifle. The attacker rifle is ak47 (assets/weapons/ak47.osweapon).
-    {"rifle", "Defender Rifle", C::rifle, T::defenders, 2900, 300, 32, 640.0f, 30, 90, 2.3f,
-     0.70f, 8192.0f, 0.14f, 0.10f, 2.2f, 6.0f, 1.8f, 225.0f, 2.0f, 1, 0.0f},
-    // One template per category that had none. Both teams, until each side has its own.
-    {"smg", "Compact SMG", C::smg, T::both, 1500, 600, 24, 857.0f, 25, 100, 2.1f,
-     0.55f, 4096.0f, 0.32f, 0.18f, 3.2f, 8.0f, 2.8f, 235.0f, 1.0f, 1, 0.0f},
-    {"lmg", "Squad Gun", C::heavy, T::both, 4600, 300, 31, 720.0f, 50, 150, 5.2f,
-     0.75f, 8192.0f, 0.28f, 0.06f, 4.0f, 4.0f, 3.5f, 190.0f, 2.0f, 1, 0.0f},
+    // Defender carbine (M4A4). The attacker rifle is ak47. The other rifles are files.
+    {"rifle", "M4A4", C::rifle, T::defenders, 3100, 300, 33, 666.0f, 30, 90, 3.1f,
+     0.70f, 8192.0f, 0.10f, 0.10f, 2.2f, 6.0f, 1.8f, 225.0f, 2.0f, 1, 0.0f},
+    // MP9 is the defender SMG. MAC-10 and the shared SMGs are files.
+    {"smg", "MP9", C::smg, T::defenders, 1250, 600, 26, 857.0f, 30, 120, 2.1f,
+     0.60f, 4096.0f, 0.30f, 0.18f, 3.2f, 8.0f, 2.4f, 240.0f, 1.0f, 1, 0.0f},
+    // M249, both sides. The Negev is a file.
+    {"lmg", "M249", C::heavy, T::both, 5200, 300, 32, 750.0f, 100, 200, 5.7f,
+     0.80f, 8192.0f, 0.28f, 0.06f, 4.0f, 4.0f, 3.5f, 195.0f, 2.0f, 1, 0.0f},
     // One charge, both teams. Range is short enough that a shot past a few steps misses.
     {"zeus", "Zeus", C::equipment, T::both, 200, 0, 100, 60.0f, 1, 0, 0.0f,
      1.0f, 160.0f, 0.0f, 0.0f, 0.1f, 1.0f, 0.0f, 250.0f, 0.0f, 1, 0.0f},
     // Pump shotgun: 9 pellets in a ~3 degree cone, lethal up close, falls off past mid range.
-    {"shotgun", "Pump Shotgun", C::shotgun, T::both, 1200, 900, 26, 70.0f, 8, 32, 3.6f,
+    {"shotgun", "Nova", C::shotgun, T::both, 1050, 900, 26, 68.0f, 8, 32, 3.6f,
      0.5f, 1400.0f, 3.0f, 0.6f, 4.0f, 6.0f, 1.2f, 220.0f, 0.5f, 9, 0.0f},
     // Bolt-action sniper: one-shot body kill through armour, slow cycle, 40 degree scope.
     {"awp", "AWP", C::sniper, T::both, 4750, 100, 115, 41.0f, 5, 30, 3.7f,
@@ -262,6 +245,16 @@ constexpr Spec kSpecs[] = {
                 defs, [&](const WeaponDef& d) { return d.id == file.stem().string(); });
             if (defs.size() < kNoWeapon && !duplicate && load_weapon(file.string(), def, error)) {
                 def.id = file.stem().string(); // the file name is the id
+                if (def.model.empty()) {
+                    def.model = def.id;
+                }
+                if (def.viewmodel.empty() || def.viewmodel == "assets/models/weapons/rifle.glb") {
+                    def.viewmodel = "assets/models/weapons/" + def.model + ".glb";
+                }
+                // A stored pattern is kept. A new file with none gets that gun's authored spray.
+                if (!def.melee && def.recoil_pattern.empty()) {
+                    def.recoil_pattern = authored_spray_deltas(def.id, std::max(def.magazine, 1));
+                }
                 defs.push_back(std::move(def));
             }
         }

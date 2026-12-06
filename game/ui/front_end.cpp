@@ -282,7 +282,7 @@ int chips(const char* id, std::span<const char* const> labels, int selected) {
         const ImVec2 max{min.x + w, min.y + 32.0f};
         draw->AddRectFilled(
             min, max,
-            active ? IM_COL32(64, 226, 196, 52)
+            active ? kAccentSoft
                    : mix(IM_COL32(255, 255, 255, 10), IM_COL32(255, 255, 255, 24), hover),
             3.0f);
         draw->AddRect(min, max, active ? kAccent : kHairline, 3.0f, 0, 1.0f);
@@ -311,7 +311,7 @@ PauseAction pause_menu(const char* mode_label, const char* map_label, float appe
     const float column_w = 420.0f;
     const float x = display.x * 0.11f - (1.0f - t) * 60.0f;
     float y = display.y * 0.30f;
-    text(draw, 0, 15.0f, {x, y}, IM_COL32(64, 226, 196, static_cast<int>(255 * t)), mode_label);
+    text(draw, 0, 15.0f, {x, y}, with_alpha(kAmber, t), mode_label);
     text(draw, 0, 15.0f, {x + text_width(0, 15.0f, mode_label) + 14.0f, y},
          IM_COL32(160, 170, 182, static_cast<int>(255 * t)), map_label);
     y += 26.0f;

@@ -67,11 +67,10 @@ bool step_grenade(Grenade& grenade, float dt, const CollisionWorld& world) {
     }
     const bool fire =
         grenade.type == GrenadeType::molotov || grenade.type == GrenadeType::incendiary;
-    const bool fuse_done = grenade.type == GrenadeType::smoke
-                               ? grenade.resting && grenade.age > 1.0f
-                           : fire ? (grenade.resting && grenade.age > 0.05f) ||
-                                        grenade.age >= kMolotovAirFuse
-                                  : grenade.age >= kGrenadeFuse;
+    const bool fuse_done =
+        grenade.type == GrenadeType::smoke ? grenade.resting && grenade.age > 1.0f
+        : fire ? (grenade.resting && grenade.age > 0.05f) || grenade.age >= kMolotovAirFuse
+               : grenade.age >= kGrenadeFuse;
     if (fuse_done) {
         grenade.detonated = true;
         return true;

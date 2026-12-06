@@ -40,8 +40,8 @@ struct MatchConfig {
     double bomb_timer = 40.0;
     // CS2 plant is 200 ticks at 64 Hz (3.125 s). That is 400 ticks at 128 Hz.
     double plant_time = 3.125;
-    double defuse_time = 10.0;     // hold use, still, within reach of the planted bomb
-    double defuse_time_kit = 5.0;  // same hold with a defuse kit
+    double defuse_time = 10.0;    // hold use, still, within reach of the planted bomb
+    double defuse_time_kit = 5.0; // same hold with a defuse kit
     double round_end_delay = 5.0;
     double halftime_delay = 5.0;
     double buy_time = 20.0;

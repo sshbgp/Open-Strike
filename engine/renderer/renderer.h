@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/math.h"
+#include "engine/renderer/video_quality.h"
 
 #include <array>
 #include <cstdint>
@@ -121,6 +122,13 @@ class Renderer {
     // 0 bilinear, 1 trilinear, 2..5 anisotropic 2x/4x/8x/16x (CS2's Texture Filtering Mode).
     void set_texture_filtering(int mode);
     void set_vsync(bool enabled);
+    // MSAA, texture filtering, mip bias, FSR scale, and the shader quality switches.
+    void set_video_quality(const VideoQuality& quality);
+    void set_player_contrast(bool enabled);
+    // Keeps the tearing-capable flip present that G-Sync and FreeSync need. VSync still wins.
+    void set_vrr(bool enabled);
+    // 0 queues three frames, 1 queues one, 2 queues one and raises GPU thread priority.
+    void set_low_latency(int mode);
     void set_viewmodel(const RenderViewmodel& viewmodel);
     void set_world_boxes(std::span<const RenderBox> boxes);
     void set_world_mesh(const RenderMesh& mesh);

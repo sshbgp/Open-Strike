@@ -300,7 +300,7 @@ TEST(ModelPreview, LoadsStaticAndSkinnedModels) {
     ose::editor::ModelPreview gun;
     std::string error;
     ASSERT_TRUE(
-        ose::editor::load_model_preview(root + "/assets/models/weapons/pistol.glb", gun, error))
+        ose::editor::load_model_preview(root + "/assets/models/weapons/usp_s.glb", gun, error))
         << error;
     EXPECT_FALSE(gun.skinned);
     EXPECT_EQ(gun.model.joints.size(), 1u);
@@ -337,7 +337,7 @@ TEST(WrenchInterop, FindsBlenderSourceOfAnExportedAsset) {
     EXPECT_TRUE(ose::editor::blender_source_for("assets/models/weapons/ak47_dropped.glb", sources)
                     .ends_with("ak47.blend"));
     EXPECT_TRUE(
-        ose::editor::blender_source_for("assets/models/weapons/pistol.glb", sources).empty());
+        ose::editor::blender_source_for("assets/models/weapons/missing.glb", sources).empty());
     std::filesystem::remove_all(root);
 }
 

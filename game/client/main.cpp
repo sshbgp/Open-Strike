@@ -13,6 +13,7 @@
 #include "engine/renderer/renderer.h"
 #include "engine/weapons/combat.h"
 #include "engine/weapons/dropped_weapons.h"
+#include "engine/weapons/loadout_pick.h"
 #include "engine/weapons/scope.h"
 #include "engine/weapons/weapon.h"
 #include "engine/weapons/weapon_catalog.h"
@@ -24,6 +25,7 @@
 #include "game/client/loadout.h"
 #include "game/client/main_menu.h"
 #include "game/client/meshes.h"
+#include "game/client/perf_overlay.h"
 #include "game/client/settings_screen.h"
 #include "game/client/widgets.h"
 #include "game/maps/animation_state_machine.h"
@@ -37,10 +39,10 @@
 #include "game/ui/front_end.h"
 #include "server/simulation/listen_server.h"
 
-#include <cctype>
-#include <cmath>
 #include "game/ui/hud.h"
 #include "game/ui/training.h"
+#include <cctype>
+#include <cmath>
 
 #include "engine/renderer/icons.h"
 #include "engine/weapons/weapon_catalog.h"
@@ -418,6 +420,7 @@ int main(int argc, char** argv) {
     uint32_t last_client_tick = 0;
     bool logged_welcome = false;
     bool buy_menu_open = force_buy_menu;
+    bool inventory_open = false;
     bool settings_open = false;
     bool console_open = start_console;
     bool console_focus = start_console;
@@ -1301,8 +1304,7 @@ int main(int argc, char** argv) {
         config.max_clients = static_cast<uint32_t>(quota) + 1;
         config.tick_seconds = static_cast<double>(rules.fixed_dt);
         config.client_timeout_seconds = 10.0;
-        config.history_ticks =
-            static_cast<std::size_t>(std::lround(1.0 / config.tick_seconds)) * 2;
+        config.history_ticks = static_cast<std::size_t>(std::lround(1.0 / config.tick_seconds)) * 2;
         for (const maps::MapSpawn& spawn : runtime_map.terrorist_spawns) {
             config.terrorist_spawns.push_back({spawn.position, spawn.angle});
         }
@@ -1349,9 +1351,9 @@ int main(int argc, char** argv) {
                                   names[static_cast<std::size_t>(i) % names.size()], true);
         }
         for (int i = 0; i < defenders; ++i) {
-            (void)listen->add_bot(
-                game::Team::counter_terrorists,
-                names[static_cast<std::size_t>(attackers + i) % names.size()], true);
+            (void)listen->add_bot(game::Team::counter_terrorists,
+                                  names[static_cast<std::size_t>(attackers + i) % names.size()],
+                                  true);
         }
         if (!listen->start(error)) {
             listen.reset();
@@ -1385,7 +1387,9 @@ int main(int argc, char** argv) {
     double title_timer = 0.0;
     int frames_since_title = 0;
     int title_ticks = 0;
-    float smoothed_fps = 0.0f;
+    float smoothed_fps = -1.0f;
+    int showfps_low = -1;
+    int showfps_high = -1;
     uint64_t sim_tick = 0;
     bool jump_pending = false;
     MovementStep debug_step;
@@ -1503,11 +1507,21 @@ int main(int argc, char** argv) {
     console.register_cvar("fps_max_ui", "144", "Menu/UI frame limit (capped at 240)",
                           CvarFlags::archive, {}, CvarRange{true, 0.0f, true, 1000.0f});
     console.register_cvar("vsync", "0", "Vertical sync", CvarFlags::archive);
-    console.register_cvar("r_anti_aliasing", "1",
-                          "0 none, 1 CMAA2, 2 2x MSAA, 3 4x MSAA, 4 8x MSAA", CvarFlags::archive);
+    console.register_cvar("r_player_contrast", "1", "Boost player contrast: 0 off, 1 on",
+                          CvarFlags::archive);
+    console.register_cvar("r_vrr", "0",
+                          "G-Sync / FreeSync. VSync off still presents with tearing so the "
+                          "frame rate can pass the refresh rate",
+                          CvarFlags::archive);
+    console.register_cvar("r_low_latency", "1",
+                          "0 off (3 queued frames), 1 one queued frame, 2 one frame plus high "
+                          "GPU priority",
+                          CvarFlags::archive);
+    console.register_cvar("r_anti_aliasing", "1", "0 none, 1 2x MSAA, 2 4x MSAA, 3 8x MSAA",
+                          CvarFlags::archive);
     console.register_cvar("r_shadow_quality", "3", "0 low, 1 medium, 2 high, 3 ultra",
                           CvarFlags::archive);
-    console.register_cvar("r_dynamic_shadows", "1", "Dynamic sun shadows (0 off, 1 on)",
+    console.register_cvar("r_dynamic_shadows", "1", "Dynamic shadows: 0 off, 1 all",
                           CvarFlags::archive);
     console.register_cvar("r_shadows", "1", "Directional shadow enable", CvarFlags::archive);
     console.register_cvar("r_sun_intensity", "1.15", "Sun intensity", CvarFlags::archive);
@@ -1519,12 +1533,31 @@ int main(int argc, char** argv) {
                           "0 bilinear, 1 trilinear, 2-5 anisotropic 2x/4x/8x/16x",
                           CvarFlags::archive);
     console.register_cvar("r_particle_detail", "2", "0 low, 1 medium, 2 high", CvarFlags::archive);
+    console.register_cvar("r_model_detail", "2", "Texture detail: 0 low, 1 medium, 2 high",
+                          CvarFlags::archive);
+    console.register_cvar("r_shader_detail", "1", "0 low, 1 high (image-based specular)",
+                          CvarFlags::archive);
+    console.register_cvar("r_ambient_occlusion", "2", "0 off, 1 medium, 2 high",
+                          CvarFlags::archive);
+    console.register_cvar("r_parallax", "0", "Parallax from the normal map: 0 off, 1 on",
+                          CvarFlags::archive);
+    console.register_cvar("r_hdr", "1", "0 performance, 1 quality", CvarFlags::archive);
+    console.register_cvar("r_fsr", "0",
+                          "0 native, 1 ultra quality, 2 quality, 3 balanced, 4 performance",
+                          CvarFlags::archive);
     console.register_cvar("volume", "1.0", "Master volume", CvarFlags::archive);
     console.register_cvar("snd_mute", "0", "Mute all audio", CvarFlags::archive);
     GameAudio game_audio;
     game_audio.init();
     double next_bomb_beep = 0.0;
-    console.register_cvar("net_graph", "0", "Network graph: ping, loss, choke, tick (0 off, 1 on)",
+    console.register_cvar("net_graph", "0",
+                          "Network readout at the bottom of the screen (0 off, 1 on)",
+                          CvarFlags::archive);
+    console.register_cvar("net_graphpos", "1",
+                          "Net graph place: 0 left, 1 right, 2 center, 3+ pixels from the left",
+                          CvarFlags::archive);
+    console.register_cvar("net_graphheight", "64",
+                          "Pixels from the bottom of the screen to the bottom of the net graph",
                           CvarFlags::archive);
     // CS2 names are the real settings. The underscored names are old Open-Strike spellings kept
     // hidden so existing configs still load; they are moved to the CS2 names after loading.
@@ -1892,6 +1925,13 @@ int main(int argc, char** argv) {
     add_cvar("buddha", "0", "Take damage but never die", CvarFlags::cheat);
     add_cvar("cl_showpos", "0", "Show position, angles and velocity");
     add_cvar("cl_drawhud", "1", "Draw the HUD");
+    console.register_cvar("loadout_pistol", "usp_s",
+                          "Defender pistol the armory sells: usp_s or p2000", CvarFlags::archive);
+    console.register_cvar("loadout_rifle", "rifle",
+                          "Defender rifle the armory sells: rifle (M4A4) or m4a1s",
+                          CvarFlags::archive);
+    console.register_cvar("loadout_heavy", "deagle", "Heavy pistol the armory sells: deagle or r8",
+                          CvarFlags::archive);
     add_cvar("r_drawtracers", "1", "Draw bullet tracers from other players");
 
     const auto need_cheats = [&](Console& c) {
@@ -1915,7 +1955,8 @@ int main(int argc, char** argv) {
     };
     console.register_command(
         "start_mode",
-        "Start a mode: start_mode <competitive|deathmatch|tdm|duel|practice|freeplay|surf|kz> [map]",
+        "Start a mode: start_mode <competitive|deathmatch|tdm|duel|practice|freeplay|surf|kz> "
+        "[map]",
         [&, map_path_for](Console& c, const std::vector<std::string>& args) {
             static const std::map<std::string, SessionMode> kModes{
                 {"competitive", SessionMode::competitive},
@@ -1928,7 +1969,8 @@ int main(int argc, char** argv) {
                 {"kz", SessionMode::kz}};
             const auto it = args.size() > 1 ? kModes.find(args[1]) : kModes.end();
             if (it == kModes.end()) {
-                c.print("usage: start_mode <competitive|deathmatch|tdm|duel|practice|freeplay|surf|kz> [map]");
+                c.print("usage: start_mode "
+                        "<competitive|deathmatch|tdm|duel|practice|freeplay|surf|kz> [map]");
                 return;
             }
             const std::string path = args.size() > 2 ? map_path_for(args[2]) : current_map_path;
@@ -2197,11 +2239,11 @@ int main(int argc, char** argv) {
             }
             const std::string kind = args.size() < 2 ? "he" : args[1];
             grenades.selected = kind == "smoke"        ? GrenadeType::smoke
-                                : kind == "flash"       ? GrenadeType::flash
-                                : kind == "molotov"     ? GrenadeType::molotov
-                                : kind == "incendiary"  ? GrenadeType::incendiary
-                                : kind == "decoy"       ? GrenadeType::decoy
-                                                        : GrenadeType::he;
+                                : kind == "flash"      ? GrenadeType::flash
+                                : kind == "molotov"    ? GrenadeType::molotov
+                                : kind == "incendiary" ? GrenadeType::incendiary
+                                : kind == "decoy"      ? GrenadeType::decoy
+                                                       : GrenadeType::he;
             grenades.equipped = true;
             if (network) {
                 throw_requested = true; // the frame loop sends it with the current input tick
@@ -2244,15 +2286,14 @@ int main(int argc, char** argv) {
         "drop", "Drop the current weapon",
         [&](Console&, const std::vector<std::string>&) { drop_requested = true; });
     console.register_command(
-        "team", "Online: team <t|ct|spec>",
-        [&](Console& c, const std::vector<std::string>& args) {
+        "team", "Online: team <t|ct|spec>", [&](Console& c, const std::vector<std::string>& args) {
             if (!network || args.size() < 2) {
                 c.print("team: online only (t, ct or spec)");
                 return;
             }
             const std::string& name = args[1];
-            const int code = name == "t" || name == "terrorist" ? net::kTeamTerrorist
-                             : name == "ct" || name == "counter" ? net::kTeamCounterTerrorist
+            const int code = name == "t" || name == "terrorist"      ? net::kTeamTerrorist
+                             : name == "ct" || name == "counter"     ? net::kTeamCounterTerrorist
                              : name == "spec" || name == "spectator" ? net::kTeamSpectate
                                                                      : -1;
             if (code < 0) {
@@ -2262,35 +2303,43 @@ int main(int argc, char** argv) {
             (void)network->send_team(static_cast<uint8_t>(code));
         });
     console.register_command(
-        "buy", "Buy online: buy <weapon id|armor|helmet|kit|he|flash|smoke|molotov|incendiary|decoy>",
-                             [&](Console& c, const std::vector<std::string>& args) {
-                                 if (!network || args.size() < 2) {
-                                     c.print("buy: online only (offline use give)");
-                                     return;
-                                 }
-                                 const std::string& item = args[1];
-                                 int code =
-                                     item == "armor"    ? net::kBuyBodyArmor
-                                     : item == "helmet" ? net::kBuyKevlarHelmet
-                                     : item == "kit"    ? net::kBuyDefuseKit
-                                     : item == "he"     ? grenade_buy_code(GrenadeType::he)
-                                     : item == "flash"  ? grenade_buy_code(GrenadeType::flash)
-                                     : item == "smoke"  ? grenade_buy_code(GrenadeType::smoke)
-                                     : item == "molotov" ? grenade_buy_code(GrenadeType::molotov)
-                                     : item == "incendiary"
-                                         ? grenade_buy_code(GrenadeType::incendiary)
-                                     : item == "decoy" ? grenade_buy_code(GrenadeType::decoy)
-                                                       : -1;
-                                 if (code < 0) {
-                                     const auto weapon = find_weapon(item);
-                                     if (!weapon) {
-                                         c.print("Unknown item " + item, ConsoleColor::warning);
-                                         return;
-                                     }
-                                     code = static_cast<int>(*weapon);
-                                 }
-                                 (void)network->send_buy(static_cast<uint8_t>(code));
-                             });
+        "buy",
+        "Buy online: buy <weapon id|armor|helmet|kit|he|flash|smoke|molotov|incendiary|decoy>",
+        [&](Console& c, const std::vector<std::string>& args) {
+            if (!network || args.size() < 2) {
+                c.print("buy: online only (offline use give)");
+                return;
+            }
+            const std::string& item = args[1];
+            int code = item == "armor"        ? net::kBuyBodyArmor
+                       : item == "helmet"     ? net::kBuyKevlarHelmet
+                       : item == "kit"        ? net::kBuyDefuseKit
+                       : item == "he"         ? grenade_buy_code(GrenadeType::he)
+                       : item == "flash"      ? grenade_buy_code(GrenadeType::flash)
+                       : item == "smoke"      ? grenade_buy_code(GrenadeType::smoke)
+                       : item == "molotov"    ? grenade_buy_code(GrenadeType::molotov)
+                       : item == "incendiary" ? grenade_buy_code(GrenadeType::incendiary)
+                       : item == "decoy"      ? grenade_buy_code(GrenadeType::decoy)
+                                              : -1;
+            if (code < 0) {
+                const auto weapon = find_weapon(item);
+                if (!weapon) {
+                    c.print("Unknown item " + item, ConsoleColor::warning);
+                    return;
+                }
+                code = static_cast<int>(*weapon);
+                const std::string pistol = c.get_cvar("loadout_pistol");
+                const std::string rifle = c.get_cvar("loadout_rifle");
+                const std::string heavy = c.get_cvar("loadout_heavy");
+                const LoadoutPicks picks{pistol, rifle, heavy};
+                if (!weapon_in_loadout(weapon_def(*weapon).id, network->team(), picks)) {
+                    c.print(weapon_def(*weapon).name + " is not in your loadout",
+                            ConsoleColor::warning);
+                    return;
+                }
+            }
+            (void)network->send_buy(static_cast<uint8_t>(code));
+        });
     console.register_command("buymenu", "Open the buy menu",
                              [&](Console&, const std::vector<std::string>&) {
                                  buy_menu_open = !buy_menu_open;
@@ -2637,9 +2686,8 @@ int main(int argc, char** argv) {
             }
 
             if (network) {
-                const net::InputCommand command =
-                    network->send_input(input, wish_yaw, pitch_degrees, now, scoped,
-                                        frame.use.down);
+                const net::InputCommand command = network->send_input(
+                    input, wish_yaw, pitch_degrees, now, scoped, frame.use.down);
                 last_client_tick = command.client_tick;
                 if (scoped && scope_start_tick == kNoScopeTick) {
                     scope_start_tick = command.client_tick;
@@ -2723,8 +2771,9 @@ int main(int argc, char** argv) {
                             const WeaponId bot_weapon =
                                 bot_manager.bots()[static_cast<std::size_t>(shot.shooter)]
                                     .weapon_id;
-                            game_audio.shot(is_valid_weapon(bot_weapon) ? weapon_def(bot_weapon)
-                                                                                : weapon_def(*find_weapon("rifle")),
+                            game_audio.shot(is_valid_weapon(bot_weapon)
+                                                ? weapon_def(bot_weapon)
+                                                : weapon_def(*find_weapon("rifle")),
                                             shot.origin, false);
                         }
                         if (shot.victim == -1 && local_alive) {
@@ -3314,9 +3363,22 @@ int main(int argc, char** argv) {
         }
         renderer.set_sun(sun);
         renderer.set_shadow_quality(console.get_int("r_shadow_quality", 3));
-        renderer.set_texture_filtering(console.get_int("r_texture_filtering", 4));
-        const int aa_mode = console.get_int("r_anti_aliasing", 2);
-        renderer.set_msaa_samples(aa_mode == 0 ? 1 : (aa_mode == 1 ? 2 : (aa_mode == 2 ? 4 : 8)));
+        ose::VideoQuality quality;
+        quality.anti_aliasing = console.get_int("r_anti_aliasing", 1);
+        quality.shadow_quality = console.get_int("r_shadow_quality", 3);
+        quality.dynamic_shadows = console.get_int("r_dynamic_shadows", 1) > 0 ? 1 : 0;
+        quality.model_detail = console.get_int("r_model_detail", 2);
+        quality.texture_filtering = console.get_int("r_texture_filtering", 4);
+        quality.shader_detail = console.get_int("r_shader_detail", 1);
+        quality.particle_detail = console.get_int("r_particle_detail", 2);
+        quality.ambient_occlusion = console.get_int("r_ambient_occlusion", 2);
+        quality.parallax = console.get_int("r_parallax", 0);
+        quality.hdr = console.get_int("r_hdr", 1);
+        quality.fsr = console.get_int("r_fsr", 0);
+        renderer.set_video_quality(quality);
+        renderer.set_player_contrast(console.get_bool("r_player_contrast", true));
+        renderer.set_vrr(console.get_bool("r_vrr"));
+        renderer.set_low_latency(console.get_int("r_low_latency", 1));
         renderer.set_vsync(console.get_bool("vsync"));
         RenderViewmodel viewmodel_render;
         const bool left_handed = console.get_bool("cl_prefer_lefthanded", false);
@@ -3331,18 +3393,14 @@ int main(int argc, char** argv) {
         viewmodel_render.mirrored = left_handed;
         const bool authored_viewmodel = viewmodel_authored[loadout.active_id()];
         if (authored_viewmodel) {
-            // Rigs are posed centred for a wide lens; this base puts them lower-right under the
-            // Source-style viewmodel_fov (tuned on the Glock at the Desktop preset 60 / 1 1 -1).
-            // Offsets are world units like Source: +x right, +y forward (away), +z up. The rig
-            // space runs x the other way, hence the sign.
-            // Long guns sit further right, forward and lower so they angle in toward the crosshair.
-            const WeaponCategory held_category = loadout.weapon().def().category;
-            const bool long_gun =
-                held_category != WeaponCategory::pistol && held_category != WeaponCategory::melee;
-            // Anchored so the default (2.5 / 0 / -1.5) gives the tuned look.
-            const float ox = (long_gun ? -10.0f : -5.0f) - (offset_x - 2.5f);
-            const float oy = (long_gun ? 8.0f : 4.0f) + offset_y;
-            const float oz = (long_gun ? -2.0f : -1.0f) + (offset_z + 1.5f);
+            // Placement is authored per weapon (WeaponDef::viewmodel_origin, Source-style
+            // +x right, +y forward, +z up); the player's offsets move it from there, anchored
+            // so the CS2 default 2.5 / 0 / -1.5 gives the authored look. Eye space: +x is
+            // screen-right (tests/game/impact_tests.cpp checks every weapon's muzzle).
+            const auto& origin = loadout.weapon().def().viewmodel_origin;
+            const float ox = origin[0] + (offset_x - 2.5f);
+            const float oy = origin[1] + offset_y;
+            const float oz = origin[2] + (offset_z + 1.5f);
             viewmodel_render.position = left_handed ? Vec3{-ox, oz, -oy} : Vec3{ox, oz, -oy};
         } else {
             viewmodel_render.position =
@@ -4029,7 +4087,14 @@ int main(int argc, char** argv) {
                 }
             }
             hud.flash = grenades.flash;
+            if (!buy_menu_open) {
+                inventory_open = false;
+            }
             hud.buy_menu_open = buy_menu_open;
+            hud.inventory_open = inventory_open;
+            hud.loadout_pistol = console.get_cvar("loadout_pistol");
+            hud.loadout_rifle = console.get_cvar("loadout_rifle");
+            hud.loadout_heavy = console.get_cvar("loadout_heavy");
             hud.safezone_x = console.get_float("safezonex", 1.0f);
             hud.safezone_y = console.get_float("safezoney", 1.0f);
             hud.hud_scale = console.get_float("hud_scaling", 1.0f);
@@ -4065,7 +4130,16 @@ int main(int argc, char** argv) {
                 const ui::HudActions actions = ui::draw_hud(hud);
                 if (actions.close_buy_menu) {
                     buy_menu_open = false;
+                    inventory_open = false;
                     training_open = false;
+                }
+                if (actions.toggle_inventory) {
+                    inventory_open = !inventory_open;
+                }
+                if (actions.equip_loadout != nullptr) {
+                    if (const char* cvar = loadout_cvar_for(actions.equip_loadout)) {
+                        (void)console.set_cvar(cvar, actions.equip_loadout);
+                    }
                 }
                 if (actions.buy_item >= 0) {
                     if (network) {
@@ -4216,39 +4290,66 @@ int main(int argc, char** argv) {
 
             const int showfps = console.get_int("cl_showfps", 0);
             if (showfps > 0 && !main_menu_open) {
-                const float raw_fps = ImGui::GetIO().Framerate;
-                smoothed_fps =
-                    smoothed_fps <= 0.0f ? raw_fps : smoothed_fps * 0.92f + raw_fps * 0.08f;
-                const float shown_fps = showfps >= 2 ? smoothed_fps : raw_fps;
-                ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x - 12.0f, 12.0f},
-                                        ImGuiCond_Always, ImVec2{1.0f, 0.0f});
-                ImGui::SetNextWindowBgAlpha(0.35f);
+                const int instant_fps =
+                    raw_frame_time > 0.0 ? static_cast<int>(1.0 / raw_frame_time) : 0;
+                const std::string level = showfps_level_name(current_map_path);
+                std::string line;
+                int shown = instant_fps;
+                if (showfps == 2) {
+                    const float sample = static_cast<float>(instant_fps);
+                    smoothed_fps =
+                        smoothed_fps < 0.0f ? sample : smoothed_fps * 0.9f + sample * 0.1f;
+                    shown = static_cast<int>(smoothed_fps);
+                    if (showfps_low < 0 || instant_fps < showfps_low) {
+                        showfps_low = instant_fps;
+                    }
+                    if (showfps_high < 0 || instant_fps > showfps_high) {
+                        showfps_high = instant_fps;
+                    }
+                    line = showfps_text_smooth(shown, showfps_low, showfps_high, level);
+                } else {
+                    smoothed_fps = -1.0f;
+                    showfps_low = -1;
+                    showfps_high = -1;
+                    line = showfps_text(shown, level);
+                }
+                const FpsColor color = showfps_color(shown);
+                ImGui::SetNextWindowPos({2.0f, 2.0f}, ImGuiCond_Always);
+                ImGui::SetNextWindowBgAlpha(0.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0.0f, 0.0f});
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{color.r / 255.0f, color.g / 255.0f,
+                                                            color.b / 255.0f, 1.0f});
                 ImGui::Begin("##fps_counter", nullptr,
                              ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
-                                 ImGuiWindowFlags_NoSavedSettings |
-                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
-                ImGui::Text("%.0f FPS  %.2f ms", shown_fps, 1000.0f / std::max(shown_fps, 1.0f));
-                if (showfps >= 3 && network) {
-                    ImGui::Text("ping %.0f ms  loss %.1f%%", network->rtt_seconds() * 1000.0,
-                                network->last_prediction_error() * 100.0f);
-                }
+                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground |
+                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
+                                 ImGuiWindowFlags_NoInputs);
+                ImGui::TextUnformatted(line.c_str());
                 ImGui::End();
+                ImGui::PopStyleColor();
+                ImGui::PopStyleVar(2);
+            } else {
+                smoothed_fps = -1.0f;
+                showfps_low = -1;
+                showfps_high = -1;
             }
 
             const int net_graph = console.get_int("net_graph", 0);
             if (net_graph > 0 && !main_menu_open) {
-                const float y = console.get_int("cl_showfps", 0) > 0 ? 54.0f : 12.0f;
-                ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x - 12.0f, y}, ImGuiCond_Always,
-                                        ImVec2{1.0f, 0.0f});
-                ImGui::SetNextWindowBgAlpha(0.35f);
+                const ImVec2 display = ImGui::GetIO().DisplaySize;
+                const OverlayAnchor anchor =
+                    net_graph_anchor(display.x, display.y, console.get_int("net_graphpos", 1),
+                                     console.get_int("net_graphheight", 64));
+                ImGui::SetNextWindowPos({anchor.x, anchor.y}, ImGuiCond_Always,
+                                        ImVec2{anchor.pivot_x, anchor.pivot_y});
+                ImGui::SetNextWindowBgAlpha(0.45f);
                 ImGui::Begin("##net_graph", nullptr,
                              ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                                  ImGuiWindowFlags_NoSavedSettings |
                                  ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
-                if (console.get_int("cl_showfps", 0) <= 0) {
-                    ImGui::Text("FPS %.0f  frame %.2f ms", ImGui::GetIO().Framerate,
-                                1000.0f / std::max(ImGui::GetIO().Framerate, 1.0f));
-                }
+                ImGui::Text("fps %.0f  frame %.2f ms", ImGui::GetIO().Framerate,
+                            1000.0f / std::max(ImGui::GetIO().Framerate, 1.0f));
                 ImGui::Text("tick %llu  sim %.0f Hz", static_cast<unsigned long long>(sim_tick),
                             1.0 / rules.fixed_dt);
                 if (network) {

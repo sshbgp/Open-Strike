@@ -1,7 +1,10 @@
+#include "engine/weapons/loadout_pick.h"
 #include "engine/weapons/scope.h"
+#include "engine/weapons/spray_author.h"
 #include "engine/weapons/weapon.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "engine/weapons/weapon_file.h"
+#include "game/ui/hud_layout.h"
 
 #include <gtest/gtest.h>
 
@@ -56,6 +59,37 @@ TEST(WeaponCatalog, RifleSprayReproducesTheAuthoredPattern) {
     EXPECT_EQ(next, std::size(kCheck));
 }
 
+// File guns and the MP9 / M249 store the per-gun spray, not one shared sine climb.
+TEST(WeaponCatalog, EachGunKeepsItsOwnSpray) {
+    const auto cumulative_yaw = [](const WeaponDef& def) {
+        float yaw = 0.0f;
+        for (const RecoilSample& sample : def.recoil_pattern) {
+            yaw += sample.yaw_degrees;
+        }
+        return yaw;
+    };
+    for (const WeaponDef& def : weapon_catalog()) {
+        if (def.melee || find_spray_recipe(def.id) == nullptr) {
+            continue;
+        }
+        const std::vector<RecoilSample> expected = authored_spray_deltas(def.id, def.magazine);
+        ASSERT_EQ(def.recoil_pattern.size(), expected.size()) << def.id;
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            EXPECT_NEAR(def.recoil_pattern[i].yaw_degrees, expected[i].yaw_degrees, 1e-4f)
+                << def.id << " shot " << i;
+            EXPECT_NEAR(def.recoil_pattern[i].pitch_degrees, expected[i].pitch_degrees, 1e-4f)
+                << def.id << " shot " << i;
+        }
+    }
+    const WeaponDef& ak = weapon_def(*find_weapon("ak47"));
+    const WeaponDef& silenced = weapon_def(*find_weapon("m4a1s"));
+    const WeaponDef& deagle = weapon_def(*find_weapon("deagle"));
+    const WeaponDef& p2000 = weapon_def(*find_weapon("p2000"));
+    EXPECT_LT(cumulative_yaw(ak), 0.0f);
+    EXPECT_GT(cumulative_yaw(silenced), 0.0f);
+    EXPECT_GT(deagle.recoil_pattern[1].pitch_degrees, p2000.recoil_pattern[1].pitch_degrees);
+}
+
 TEST(WeaponCatalog, IdsAreUniqueAndDefinitionsAreSane) {
     const auto catalog = weapon_catalog();
     ASSERT_GE(catalog.size(), 3u); // knife, pistol, rifle + any assets/weapons files
@@ -63,6 +97,9 @@ TEST(WeaponCatalog, IdsAreUniqueAndDefinitionsAreSane) {
     std::set<std::string> ids;
     std::set<std::string> names;
     for (const WeaponDef& def : catalog) {
+        if (def.id.starts_with("test_")) {
+            continue; // added by other tests to the shared catalog
+        }
         EXPECT_TRUE(ids.insert(def.id).second) << def.id;
         EXPECT_TRUE(names.insert(def.name).second) << def.name;
         EXPECT_GT(def.damage, 0) << def.id;
@@ -108,6 +145,7 @@ TEST(WeaponCatalog, WeaponFilesRoundTripAndCanBeAdded) {
     def.category = WeaponCategory::smg;
     def.team = WeaponTeam::defenders;
     def.price = 1234;
+    def.viewmodel_origin = {7.5f, 6.0f, -40.0f}; // z clamped to -30 on load
     const std::string path = std::string{OS_SOURCE_DIR} + "/build/test_weapon.osweapon";
     std::string error;
     ASSERT_TRUE(save_weapon(path, def, error)) << error;
@@ -117,6 +155,9 @@ TEST(WeaponCatalog, WeaponFilesRoundTripAndCanBeAdded) {
     EXPECT_EQ(loaded.category, WeaponCategory::smg);
     EXPECT_EQ(loaded.team, WeaponTeam::defenders);
     EXPECT_EQ(loaded.price, 1234);
+    EXPECT_FLOAT_EQ(loaded.viewmodel_origin[0], 7.5f);
+    EXPECT_FLOAT_EQ(loaded.viewmodel_origin[1], 6.0f);
+    EXPECT_FLOAT_EQ(loaded.viewmodel_origin[2], -30.0f);
     EXPECT_EQ(loaded.recoil_pattern.size(), def.recoil_pattern.size());
 
     const auto id = add_weapon(loaded);
@@ -172,9 +213,14 @@ TEST(WeaponCatalog, RiflesDifferByTeamAndOpenCategoriesHaveATemplate) {
 
     const WeaponDef& smg = weapon_def(*find_weapon("smg"));
     const WeaponDef& lmg = weapon_def(*find_weapon("lmg"));
+    EXPECT_EQ(weapon_def(*find_weapon("rifle")).name, "M4A4");
+    EXPECT_EQ(weapon_def(*find_weapon("glock17")).name, "Glock-18");
+    EXPECT_EQ(weapon_def(*find_weapon("shotgun")).name, "Nova");
+    EXPECT_EQ(smg.name, "MP9");
+    EXPECT_EQ(lmg.name, "M249");
     EXPECT_EQ(smg.category, WeaponCategory::smg);
     EXPECT_EQ(lmg.category, WeaponCategory::heavy);
-    EXPECT_EQ(smg.team, WeaponTeam::both);
+    EXPECT_EQ(smg.team, WeaponTeam::defenders);
     EXPECT_EQ(lmg.team, WeaponTeam::both);
     EXPECT_EQ(smg.model, "smg");
     EXPECT_EQ(lmg.model, "lmg");
@@ -247,9 +293,120 @@ TEST(Scope, UnscopedSniperShotsAreInaccurate) {
     EXPECT_FLOAT_EQ(r1.spread_degrees, r2.spread_degrees);
 }
 
+TEST(WeaponCatalog, SideOwnsTheMatchingGuns) {
+    struct Row {
+        const char* id;
+        WeaponTeam team;
+        WeaponCategory category;
+    };
+    constexpr Row kRows[] = {
+        {"glock17", WeaponTeam::attackers, WeaponCategory::pistol},
+        {"usp_s", WeaponTeam::defenders, WeaponCategory::pistol},
+        {"p2000", WeaponTeam::defenders, WeaponCategory::pistol},
+        {"p250", WeaponTeam::both, WeaponCategory::pistol},
+        {"dual_berettas", WeaponTeam::both, WeaponCategory::pistol},
+        {"tec9", WeaponTeam::attackers, WeaponCategory::pistol},
+        {"fiveseven", WeaponTeam::defenders, WeaponCategory::pistol},
+        {"cz75", WeaponTeam::both, WeaponCategory::pistol},
+        {"deagle", WeaponTeam::both, WeaponCategory::pistol},
+        {"r8", WeaponTeam::both, WeaponCategory::pistol},
+        {"mac10", WeaponTeam::attackers, WeaponCategory::smg},
+        {"smg", WeaponTeam::defenders, WeaponCategory::smg},
+        {"mp7", WeaponTeam::both, WeaponCategory::smg},
+        {"mp5sd", WeaponTeam::both, WeaponCategory::smg},
+        {"ump45", WeaponTeam::both, WeaponCategory::smg},
+        {"p90", WeaponTeam::both, WeaponCategory::smg},
+        {"bizon", WeaponTeam::both, WeaponCategory::smg},
+        {"galil", WeaponTeam::attackers, WeaponCategory::rifle},
+        {"famas", WeaponTeam::defenders, WeaponCategory::rifle},
+        {"ak47", WeaponTeam::attackers, WeaponCategory::rifle},
+        {"rifle", WeaponTeam::defenders, WeaponCategory::rifle},
+        {"m4a1s", WeaponTeam::defenders, WeaponCategory::rifle},
+        {"sg553", WeaponTeam::attackers, WeaponCategory::rifle},
+        {"aug", WeaponTeam::defenders, WeaponCategory::rifle},
+        {"ssg08", WeaponTeam::both, WeaponCategory::sniper},
+        {"awp", WeaponTeam::both, WeaponCategory::sniper},
+        {"g3sg1", WeaponTeam::attackers, WeaponCategory::sniper},
+        {"scar20", WeaponTeam::defenders, WeaponCategory::sniper},
+        {"nova", WeaponTeam::both, WeaponCategory::shotgun},
+        {"xm1014", WeaponTeam::both, WeaponCategory::shotgun},
+        {"sawedoff", WeaponTeam::attackers, WeaponCategory::shotgun},
+        {"mag7", WeaponTeam::defenders, WeaponCategory::shotgun},
+        {"negev", WeaponTeam::both, WeaponCategory::heavy},
+        {"lmg", WeaponTeam::both, WeaponCategory::heavy},
+    };
+    for (const Row& row : kRows) {
+        const auto id = find_weapon(row.id == std::string{"nova"} ? "shotgun" : row.id);
+        ASSERT_TRUE(id.has_value()) << row.id;
+        const WeaponDef& def = weapon_def(*id);
+        EXPECT_EQ(def.team, row.team) << def.id;
+        EXPECT_EQ(def.category, row.category) << def.id;
+        EXPECT_EQ(def.model, def.id) << def.id;
+        EXPECT_EQ(def.recoil_pattern.size(), static_cast<std::size_t>(def.magazine)) << def.id;
+        EXPECT_EQ(def.slot, row.category == WeaponCategory::pistol ? WeaponSlot::secondary
+                                                                   : WeaponSlot::primary)
+            << def.id;
+    }
+    EXPECT_TRUE(weapon_def(*find_weapon("cz75")).automatic);
+    EXPECT_FALSE(weapon_def(*find_weapon("deagle")).automatic);
+    EXPECT_GT(weapon_def(*find_weapon("aug")).zoom_fov, 0.0f);
+    EXPECT_GT(weapon_def(*find_weapon("sg553")).zoom_fov, 0.0f);
+    EXPECT_FALSE(weapon_available_to(*find_weapon("famas"), 1));
+    EXPECT_TRUE(weapon_available_to(*find_weapon("famas"), 2));
+    EXPECT_FALSE(weapon_available_to(*find_weapon("galil"), 2));
+    EXPECT_TRUE(weapon_available_to(*find_weapon("mac10"), 1));
+    EXPECT_FALSE(weapon_available_to(*find_weapon("smg"), 1));
+
+    EXPECT_TRUE(ose::ui::buy_column_sells(ose::ui::BuyColumn::mid_tier, WeaponCategory::smg));
+    EXPECT_TRUE(ose::ui::buy_column_sells(ose::ui::BuyColumn::mid_tier, WeaponCategory::heavy));
+    EXPECT_TRUE(ose::ui::buy_column_sells(ose::ui::BuyColumn::rifles, WeaponCategory::sniper));
+    EXPECT_FALSE(ose::ui::buy_column_sells(ose::ui::BuyColumn::rifles, WeaponCategory::smg));
+    EXPECT_STREQ(ose::ui::buy_column_title(ose::ui::BuyColumn::equipment), "EQUIPMENT");
+    EXPECT_STREQ(ose::ui::buy_column_title(ose::ui::BuyColumn::grenades), "GRENADES");
+
+    const auto panel = ose::ui::buy_menu_rect(1280.0f, 720.0f);
+    const auto column =
+        ose::ui::buy_menu_column_rect(panel, static_cast<int>(ose::ui::BuyColumn::mid_tier));
+    const float card = ose::ui::buy_menu_card_height(column.h, 11, 1.0f);
+    EXPECT_LE(card * 11.0f + ose::ui::buy_menu_card_gap(1.0f) * 10.0f, column.h + 0.5f);
+}
+
+TEST(LoadoutPicks, ArmorySellsOnlyTheChosenGun) {
+    LoadoutPicks picks;
+    EXPECT_TRUE(weapon_in_loadout("usp_s", 2, picks));
+    EXPECT_FALSE(weapon_in_loadout("p2000", 2, picks));
+    EXPECT_TRUE(weapon_in_loadout("rifle", 2, picks));
+    EXPECT_FALSE(weapon_in_loadout("m4a1s", 2, picks));
+    EXPECT_TRUE(weapon_in_loadout("deagle", 1, picks));
+    EXPECT_FALSE(weapon_in_loadout("r8", 1, picks));
+    EXPECT_TRUE(weapon_in_loadout("famas", 2, picks));
+    EXPECT_TRUE(weapon_in_loadout("ak47", 1, picks));
+
+    picks.pistol = "p2000";
+    picks.rifle = "m4a1s";
+    picks.heavy = "r8";
+    EXPECT_FALSE(weapon_in_loadout("usp_s", 2, picks));
+    EXPECT_TRUE(weapon_in_loadout("p2000", 2, picks));
+    EXPECT_FALSE(weapon_in_loadout("rifle", 2, picks));
+    EXPECT_TRUE(weapon_in_loadout("m4a1s", 2, picks));
+    EXPECT_FALSE(weapon_in_loadout("deagle", 2, picks));
+    EXPECT_TRUE(weapon_in_loadout("r8", 2, picks));
+
+    // A bad value falls back to the first gun in the pair.
+    picks.pistol = "ak47";
+    EXPECT_TRUE(weapon_in_loadout("usp_s", 2, picks));
+    EXPECT_FALSE(weapon_in_loadout("p2000", 2, picks));
+
+    // The other team's pair is not this team's choice.
+    EXPECT_TRUE(weapon_in_loadout("usp_s", 1, picks));
+    EXPECT_TRUE(weapon_in_loadout("p2000", 1, picks));
+    EXPECT_EQ(loadout_cvar_for("m4a1s"), std::string_view{"loadout_rifle"});
+    EXPECT_EQ(loadout_cvar_for("ak47"), nullptr);
+}
+
 TEST(WeaponCatalog, PistolsAreSemiAutoTapOnly) {
     for (const ose::WeaponDef& def : ose::weapon_catalog()) {
-        const bool tap_only = def.category == ose::WeaponCategory::pistol ||
+        const bool tap_only = (def.category == ose::WeaponCategory::pistol && def.id != "cz75") ||
                               def.category == ose::WeaponCategory::equipment;
         EXPECT_EQ(def.automatic, !tap_only) << def.id;
     }
@@ -268,4 +425,17 @@ TEST(WeaponCatalog, PistolsAreSemiAutoTapOnly) {
     rifle.reset(state);
     ASSERT_TRUE(rifle.try_fire(state, 10.0, press, event));
     EXPECT_TRUE(rifle.try_fire(state, 11.0, held, event)); // automatic keeps firing
+
+    ose::Weapon cz(ose::weapon_def(*ose::find_weapon("cz75")));
+    ose::WeaponState cz_state;
+    cz.reset(cz_state);
+    ASSERT_TRUE(cz.try_fire(cz_state, 10.0, press, event));
+    EXPECT_TRUE(cz.try_fire(cz_state, 11.0, held, event)); // the one pistol that keeps firing
+}
+
+TEST(WeaponCatalog, ViewmodelOriginDefaultsByCategory) {
+    // Weapons without a file placement get the category default; files override it.
+    EXPECT_FLOAT_EQ(default_viewmodel_origin(WeaponCategory::pistol)[0], 1.0f);
+    EXPECT_FLOAT_EQ(default_viewmodel_origin(WeaponCategory::rifle)[0], 3.5f);
+    EXPECT_FLOAT_EQ(weapon_def(*find_weapon("glock17")).viewmodel_origin[0], 1.0f);
 }

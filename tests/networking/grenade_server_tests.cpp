@@ -96,8 +96,7 @@ struct Arena {
     }
     void buy(const Endpoint& who, uint8_t grenade) {
         deliver(game, who,
-                serialize_buy_request(
-                    {1, grenade_buy_code(static_cast<GrenadeType>(grenade))}));
+                serialize_buy_request({1, grenade_buy_code(static_cast<GrenadeType>(grenade))}));
     }
     // Throws on A's latest input tick and resolves it on the next tick.
     void throw_a(uint8_t grenade, Vec3 direction, bool lob = false) {
@@ -233,8 +232,8 @@ TEST(GrenadeServer, SmokeBlocksBotSightAndFlash) {
 
     arena.buy(arena.a, kSmoke);
     arena.throw_a(kSmoke, kDown);
-    for (int i = 0; i < 6 * 128 &&
-                    (arena.game.grenades().empty() || arena.game.grenades().front().detonated_at < 0.0);
+    for (int i = 0; i < 6 * 128 && (arena.game.grenades().empty() ||
+                                    arena.game.grenades().front().detonated_at < 0.0);
          ++i) {
         arena.step();
     }
@@ -465,7 +464,8 @@ TEST(GrenadeServer, MolotovBurnsTheThrowerAndIgnoresArmor) {
     EXPECT_EQ(arena.game.build_snapshot().grenades.front().state, GrenadeState::burning);
     const float health_at_pop = arena.A().health;
     arena.step(128);
-    EXPECT_LT(arena.A().health, health_at_pop - 20.0f); // the patch rests a short throw from his feet
+    EXPECT_LT(arena.A().health,
+              health_at_pop - 20.0f); // the patch rests a short throw from his feet
     EXPECT_GT(arena.A().health, 0.0f);
     EXPECT_EQ(arena.A().armor, 100.0f);
     EXPECT_EQ(arena.B().health, 100.0f);

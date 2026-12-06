@@ -1,0 +1,144 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "famas",
+  "name": "FAMAS",
+  "category": 5,
+  "slot": 0,
+  "team": 2,
+  "price": 2050,
+  "kill_reward": 300,
+  "move_speed": 220,
+  "zoom_fov": 0,
+  "melee": false,
+  "viewmodel_origin": [3.4, 8.0, -2.0],
+  "damage": 30,
+  "rpm": 666,
+  "magazine": 25,
+  "reserve": 90,
+  "reload_seconds": 3.3,
+  "deploy_seconds": 1.0,
+  "range": 8192,
+  "armor_penetration": 0.7,
+  "first_shot_spread": 0.15,
+  "spread_per_shot": 0.12,
+  "max_spread": 2.4,
+  "spread_recovery_per_second": 6.0,
+  "moving_inaccuracy": 2.0,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 2.5,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/famas.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": 0.0334821,
+      "pitch": 0.5222225
+    },
+    {
+      "yaw": 0.0334821,
+      "pitch": 0.4999996
+    },
+    {
+      "yaw": 0.0334821,
+      "pitch": 0.4777778
+    },
+    {
+      "yaw": 0.0334821,
+      "pitch": 0.4555558
+    },
+    {
+      "yaw": 0.0334821,
+      "pitch": 0.4333328
+    },
+    {
+      "yaw": 0.0334822,
+      "pitch": 0.4111114
+    },
+    {
+      "yaw": 0.0678571,
+      "pitch": 0.3888886
+    },
+    {
+      "yaw": 0.1562501,
+      "pitch": 0.3666673
+    },
+    {
+      "yaw": 0.1562500,
+      "pitch": 0.3444443
+    },
+    {
+      "yaw": 0.1562500,
+      "pitch": 0.3222222
+    },
+    {
+      "yaw": 0.1562501,
+      "pitch": 0.3000002
+    },
+    {
+      "yaw": 0.1562499,
+      "pitch": 0.2777777
+    },
+    {
+      "yaw": 0.1562501,
+      "pitch": 0.2555556
+    },
+    {
+      "yaw": 0.1562498,
+      "pitch": 0.2333326
+    },
+    {
+      "yaw": 0.1059211,
+      "pitch": 0.2111115
+    },
+    {
+      "yaw": -0.2631581,
+      "pitch": 0.1888890
+    },
+    {
+      "yaw": -0.2631577,
+      "pitch": 0.1666665
+    },
+    {
+      "yaw": -0.2631580,
+      "pitch": 0.1444445
+    },
+    {
+      "yaw": -0.2631580,
+      "pitch": 0.1222224
+    },
+    {
+      "yaw": -0.2631576,
+      "pitch": 0.0999999
+    },
+    {
+      "yaw": -0.2631581,
+      "pitch": 0.0777779
+    },
+    {
+      "yaw": -0.2631581,
+      "pitch": 0.0555558
+    },
+    {
+      "yaw": -0.2631576,
+      "pitch": 0.0333328
+    },
+    {
+      "yaw": -0.2631580,
+      "pitch": 0.0111113
+    }
+  ]
+}

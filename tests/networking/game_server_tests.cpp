@@ -962,7 +962,8 @@ TEST(GameServer, DropRequestThrowsHeldGunButNotKnife) {
     EXPECT_EQ(s.weapon_in(WeaponSlot::melee), default_melee(static_cast<uint8_t>(s.team)))
         << "knife stays";
     EXPECT_EQ(game.dropped_weapons().items().size(), 1u);
-    EXPECT_TRUE(game.match().bomb().dropped) << "the second drop, with the knife out, drops the bomb";
+    EXPECT_TRUE(game.match().bomb().dropped)
+        << "the second drop, with the knife out, drops the bomb";
     EXPECT_FALSE(game.match().find_player(1)->has_bomb);
 }
 

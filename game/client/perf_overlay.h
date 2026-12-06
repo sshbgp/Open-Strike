@@ -1,0 +1,82 @@
+#pragma once
+
+// CS:GO cl_showfps and net_graph placement. Source draws the fps line with
+// CFPSPanel at (2, 2) as "%3i fps on %s", and net_graph from the bottom edge.
+
+#include <algorithm>
+#include <filesystem>
+#include <format>
+#include <string>
+#include <string_view>
+
+namespace ose {
+
+struct FpsColor {
+    unsigned char r = 255;
+    unsigned char g = 0;
+    unsigned char b = 0;
+};
+
+// Source GetFPSColor at DX9, which is what CS:GO used: green from 60, yellow from 50.
+[[nodiscard]] inline FpsColor showfps_color(int fps) {
+    if (fps >= 60) {
+        return {0, 255, 0};
+    }
+    if (fps >= 50) {
+        return {255, 255, 0};
+    }
+    return {255, 0, 0};
+}
+
+// engine->GetLevelName() is "maps/<name>.bsp". A .wmap source still prints as .bsp.
+[[nodiscard]] inline std::string showfps_level_name(std::string_view map_path) {
+    std::string stem{std::filesystem::path{std::string{map_path}}.stem().string()};
+    if (stem.empty()) {
+        stem = "unknown";
+    }
+    return "maps/" + stem + ".bsp";
+}
+
+[[nodiscard]] inline std::string showfps_text(int fps, std::string_view level_name) {
+    return std::format("{:3} fps on {}", fps, level_name);
+}
+
+// cl_showfps 2: smoothed fps, then the lowest and highest frame seen, then the map.
+[[nodiscard]] inline std::string showfps_text_smooth(int fps, int low, int high,
+                                                     std::string_view level_name) {
+    return std::format("{:3} fps ({:3}, {:3}) on {}", fps, low, high, level_name);
+}
+
+struct OverlayAnchor {
+    float x = 0.0f;
+    float y = 0.0f;
+    float pivot_x = 1.0f;
+    float pivot_y = 1.0f;
+};
+
+// net_graphpos: 0 left, 1 right, 2 center, 3+ pixels from the left.
+// net_graphheight: pixels from the bottom of the screen up to the bottom of the panel.
+[[nodiscard]] inline OverlayAnchor net_graph_anchor(float screen_w, float screen_h, int pos,
+                                                    int height_px) {
+    OverlayAnchor anchor;
+    const int lifted =
+        std::clamp(height_px, 0, static_cast<int>(std::max(screen_h, 0.0f)));
+    anchor.y = screen_h - static_cast<float>(lifted);
+    anchor.pivot_y = 1.0f;
+    if (pos <= 0) {
+        anchor.x = 2.0f;
+        anchor.pivot_x = 0.0f;
+    } else if (pos == 2) {
+        anchor.x = screen_w * 0.5f;
+        anchor.pivot_x = 0.5f;
+    } else if (pos >= 3) {
+        anchor.x = static_cast<float>(pos);
+        anchor.pivot_x = 0.0f;
+    } else {
+        anchor.x = std::max(screen_w - 2.0f, 0.0f);
+        anchor.pivot_x = 1.0f;
+    }
+    return anchor;
+}
+
+} // namespace ose

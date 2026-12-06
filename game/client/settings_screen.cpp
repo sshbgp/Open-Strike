@@ -10,6 +10,7 @@
 #include "engine/networking/udp_socket.h"
 #include "engine/platform/platform.h"
 #include "engine/renderer/renderer.h"
+#include "engine/renderer/video_quality.h"
 #include "engine/weapons/combat.h"
 #include "engine/weapons/weapon.h"
 #include "engine/weapons/weapon_catalog.h"
@@ -232,7 +233,8 @@ void draw_settings_screen(SettingsContext& ctx) {
     const auto draw_game_hud_and_viewmodel = [&] {
         section("HUD");
         if (start_table("##hud_table")) {
-            bool_row("FPS Counter", "Show the current frame rate.", "cl_showfps");
+            bool_row("FPS Counter", "Top-left green counter: 299 fps on maps/name.bsp.",
+                     "cl_showfps");
             float_row("Radar Map Zoom", "How much of the map the radar shows.", "cl_radar_scale",
                       console.get_float("cl_radar_scale", 0.7f), 0.25f, 1.0f, 2, 0);
             float_row("HUD Safe Zone X", "Horizontal HUD inset.", "safezonex",
@@ -300,8 +302,8 @@ void draw_settings_screen(SettingsContext& ctx) {
                                  : settings_category == 3 ? "GAME"
                                                           : "KEYBOARD / MOUSE";
     const char* category_description =
-        settings_category == 0   ? "Display mode, resolution and frame pacing."
-        : settings_category == 1 ? "Quality, lighting and graphics features."
+        settings_category == 0   ? "Display mode, resolution and refresh rate."
+        : settings_category == 1 ? "Latency, presets and the quality the renderer runs."
         : settings_category == 2 ? "Volume."
         : settings_category == 3 ? "HUD, radar, viewmodel and crosshair."
                                  : "Mouse, sensitivity and key bindings.";
@@ -380,11 +382,54 @@ void draw_settings_screen(SettingsContext& ctx) {
             ImGui::EndTable();
         }
 
-        section("PERFORMANCE");
-        if (start_table("##performance_table")) {
-            bool_row("VSync", "Synchronize presentation with the display refresh.", "vsync");
+    } else if (settings_category == 1) {
+        const auto current_quality = [&] {
+            ose::VideoQuality quality;
+            quality.anti_aliasing = console.get_int("r_anti_aliasing", 1);
+            quality.shadow_quality = console.get_int("r_shadow_quality", 3);
+            quality.dynamic_shadows = console.get_int("r_dynamic_shadows", 1) > 0 ? 1 : 0;
+            quality.model_detail = console.get_int("r_model_detail", 2);
+            quality.texture_filtering = console.get_int("r_texture_filtering", 4);
+            quality.shader_detail = console.get_int("r_shader_detail", 1);
+            quality.particle_detail = console.get_int("r_particle_detail", 2);
+            quality.ambient_occlusion = console.get_int("r_ambient_occlusion", 2);
+            quality.parallax = console.get_int("r_parallax", 0);
+            quality.hdr = console.get_int("r_hdr", 1);
+            quality.fsr = console.get_int("r_fsr", 0);
+            return quality;
+        };
+        const auto apply_quality = [&](const ose::VideoQuality& quality) {
+            (void)console.set_cvar("r_anti_aliasing", std::to_string(quality.anti_aliasing));
+            (void)console.set_cvar("r_shadow_quality", std::to_string(quality.shadow_quality));
+            (void)console.set_cvar("r_dynamic_shadows", std::to_string(quality.dynamic_shadows));
+            (void)console.set_cvar("r_model_detail", std::to_string(quality.model_detail));
+            (void)console.set_cvar("r_texture_filtering",
+                                   std::to_string(quality.texture_filtering));
+            (void)console.set_cvar("r_shader_detail", std::to_string(quality.shader_detail));
+            (void)console.set_cvar("r_particle_detail", std::to_string(quality.particle_detail));
+            (void)console.set_cvar("r_ambient_occlusion",
+                                   std::to_string(quality.ambient_occlusion));
+            (void)console.set_cvar("r_parallax", std::to_string(quality.parallax));
+            (void)console.set_cvar("r_hdr", std::to_string(quality.hdr));
+            (void)console.set_cvar("r_fsr", std::to_string(quality.fsr));
+        };
+        if (start_table("##advanced_video_table")) {
+            static constexpr const char* off_on[] = {"Disabled", "Enabled"};
+            combo_row("Boost Player Contrast", "Separates characters from the background.",
+                      "r_player_contrast", console.get_int("r_player_contrast", 1), off_on, 2);
+            combo_row("V-Sync", "Wait for the display refresh.", "vsync",
+                      console.get_int("vsync", 0), off_on, 2);
+            combo_row("NVIDIA G-Sync / AMD FreeSync",
+                      "The swap chain can tear while VSync is off, which a variable-refresh "
+                      "display needs. Also enable it in the GPU control panel.",
+                      "r_vrr", console.get_int("r_vrr", 0), off_on, 2);
+            static constexpr const char* latency[] = {"Disabled", "Enabled", "Enabled + Boost"};
+            combo_row("NVIDIA Reflex Low Latency",
+                      "How many frames are queued on the GPU. Boost also raises GPU priority. "
+                      "This is the Direct3D path, not the NVIDIA Reflex SDK.",
+                      "r_low_latency", console.get_int("r_low_latency", 1), latency, 3);
             const bool fps_locked = network && network->welcome_received();
-            row("FPS Limit", "Maximum rendered frames per second.", [&] {
+            row("Maximum FPS In Game", "0 is uncapped.", [&] {
                 ImGui::BeginDisabled(fps_locked);
                 float current = console.get_float("fps_max", 400.0f);
                 ImGui::SetNextItemWidth(-1.0f);
@@ -393,88 +438,60 @@ void draw_settings_screen(SettingsContext& ctx) {
                 }
                 ImGui::EndDisabled();
             });
-            float_row("UI FPS Limit", "Menu and interface frame limit.", "fps_max_ui",
-                      console.get_float("fps_max_ui", 200.0f), 0.0f, 1000.0f, 0, 0);
-            ImGui::EndTable();
-        }
-
-    } else if (settings_category == 1) {
-        section("PRESET");
-        {
-            static constexpr const char* preset_names[] = {"Very Low", "Low", "Medium", "High",
-                                                           "Very High"};
-            // Only options the renderer really has: anti-aliasing, shadow quality, dynamic
-            // shadows, texture filtering, particle detail, shadows on/off.
-            static constexpr std::array<std::array<int, 6>, 5> preset_values = {{
-                {0, 0, 0, 0, 0, 0},
-                {0, 1, 1, 1, 1, 1},
-                {1, 2, 1, 2, 1, 1},
-                {2, 3, 1, 4, 2, 1},
-                {3, 3, 1, 5, 2, 1},
-            }};
-            const auto preset_matches = [&](const std::array<int, 6>& values) {
-                return console.get_int("r_anti_aliasing", 1) == values[0] &&
-                       console.get_int("r_shadow_quality", 3) == values[1] &&
-                       std::min(console.get_int("r_dynamic_shadows", 1), 1) == values[2] &&
-                       console.get_int("r_texture_filtering", 4) == values[3] &&
-                       console.get_int("r_particle_detail", 2) == values[4] &&
-                       console.get_bool("r_shadows") == (values[5] != 0);
-            };
-            const auto apply_preset = [&](const std::array<int, 6>& values) {
-                (void)console.set_cvar("r_anti_aliasing", std::to_string(values[0]));
-                (void)console.set_cvar("r_shadow_quality", std::to_string(values[1]));
-                (void)console.set_cvar("r_dynamic_shadows", std::to_string(values[2]));
-                (void)console.set_cvar("r_texture_filtering", std::to_string(values[3]));
-                (void)console.set_cvar("r_particle_detail", std::to_string(values[4]));
-                (void)console.set_cvar("r_shadows", std::to_string(values[5]));
-                settings_feedback = "Graphics preset applied.";
-            };
-            const float button_spacing = ImGui::GetStyle().ItemSpacing.x;
-            const float button_width =
-                (ImGui::GetContentRegionAvail().x - button_spacing * 4.0f) / 5.0f;
-            for (int i = 0; i < 5; ++i) {
-                if (i > 0) {
-                    ImGui::SameLine();
+            float_row("Maximum FPS In Menus", "Cap while a menu is open.", "fps_max_ui",
+                      console.get_float("fps_max_ui", 144.0f), 0.0f, 1000.0f, 0, 0);
+            row("Current Video Values Preset", "Low through Very High set the rows below.", [&] {
+                static constexpr const char* names[] = {"Low", "Medium", "High", "Very High",
+                                                        "Custom"};
+                const int matched = static_cast<int>(ose::matching_video_preset(current_quality()));
+                int selected = matched;
+                ImGui::SetNextItemWidth(-1.0f);
+                if (ImGui::Combo("##video_preset", &selected, names, 5) && selected < 4) {
+                    apply_quality(ose::kVideoPresets[selected]);
+                    settings_feedback = "Graphics preset applied.";
                 }
-                const bool selected = preset_matches(preset_values[i]);
-                if (selected) {
-                    ImGui::PushStyleColor(ImGuiCol_Button, kCs2SelectedNavColor);
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.02f, 0.09f, 0.08f, 1.0f});
-                }
-                if (ImGui::Button(preset_names[i], {button_width, 32.0f})) {
-                    apply_preset(preset_values[i]);
-                }
-                if (selected) {
-                    ImGui::PopStyleColor(2);
-                }
-            }
-        }
-
-        section("QUALITY");
-        if (start_table("##advanced_quality_table")) {
+            });
             static constexpr const char* aa_modes[] = {"None", "2x MSAA", "4x MSAA", "8x MSAA"};
-            combo_row("Multisampling Anti-Aliasing", "Smooths geometric edges.", "r_anti_aliasing",
-                      console.get_int("r_anti_aliasing", 1), aa_modes,
-                      static_cast<int>(std::size(aa_modes)));
+            combo_row("Multisampling Anti-Aliasing Mode", "Smooths geometric edges.",
+                      "r_anti_aliasing", console.get_int("r_anti_aliasing", 1), aa_modes, 4);
             static constexpr const char* shadow_quality_modes[] = {"Low", "Medium", "High",
                                                                    "Very High"};
-            combo_row("Global Shadow Quality", "Shadow resolution and filtering.",
-                      "r_shadow_quality", console.get_int("r_shadow_quality", 3),
-                      shadow_quality_modes, static_cast<int>(std::size(shadow_quality_modes)));
-            static constexpr const char* dynamic_shadow_modes[] = {"Off", "On"};
-            combo_row("Dynamic Shadows", "Sun shadows from players and props.", "r_dynamic_shadows",
-                      std::min(console.get_int("r_dynamic_shadows", 1), 1), dynamic_shadow_modes,
-                      static_cast<int>(std::size(dynamic_shadow_modes)));
+            combo_row("Global Shadow Quality", "Shadow map resolution.", "r_shadow_quality",
+                      console.get_int("r_shadow_quality", 3), shadow_quality_modes, 4);
+            static constexpr const char* dynamic_shadow_modes[] = {"Off", "All"};
+            combo_row("Dynamic Shadows", "Sun shadows from the world and from players.",
+                      "r_dynamic_shadows", console.get_int("r_dynamic_shadows", 1) > 0 ? 1 : 0,
+                      dynamic_shadow_modes, 2);
+            static constexpr const char* model_modes[] = {"Low", "Medium", "High"};
+            combo_row("Model / Texture Detail", "Mip bias. Low is blurrier, high is sharper.",
+                      "r_model_detail", console.get_int("r_model_detail", 2), model_modes, 3);
             static constexpr const char* filtering_modes[] = {"Bilinear",       "Trilinear",
                                                               "Anisotropic 2x", "Anisotropic 4x",
                                                               "Anisotropic 8x", "Anisotropic 16x"};
-            combo_row("Texture Filtering Mode", "Texture sampling quality.", "r_texture_filtering",
-                      console.get_int("r_texture_filtering", 4), filtering_modes,
-                      static_cast<int>(std::size(filtering_modes)));
-            static constexpr const char* detail_modes[] = {"Low", "Medium", "High"};
-            combo_row("Particle Detail", "Impact sparks and effect particles.", "r_particle_detail",
-                      console.get_int("r_particle_detail", 2), detail_modes,
-                      static_cast<int>(std::size(detail_modes)));
+            combo_row("Texture Filtering Mode", "How textures are sampled at an angle.",
+                      "r_texture_filtering", console.get_int("r_texture_filtering", 4),
+                      filtering_modes, 6);
+            static constexpr const char* shader_modes[] = {"Low", "High"};
+            combo_row("Shader Detail", "High adds image-based specular.", "r_shader_detail",
+                      console.get_int("r_shader_detail", 1), shader_modes, 2);
+            combo_row("Particle Detail", "Impact sparks.", "r_particle_detail",
+                      console.get_int("r_particle_detail", 2), model_modes, 3);
+            static constexpr const char* ao_modes[] = {"Disabled", "Medium", "High"};
+            combo_row("Ambient Occlusion", "How much the occlusion map darkens crevices.",
+                      "r_ambient_occlusion", console.get_int("r_ambient_occlusion", 2), ao_modes,
+                      3);
+            combo_row("Parallax Occlusion Mapping",
+                      "Shifts texture coordinates using the normal map as height.", "r_parallax",
+                      console.get_int("r_parallax", 0), off_on, 2);
+            static constexpr const char* hdr_modes[] = {"Performance", "Quality"};
+            combo_row("High Dynamic Range", "Performance is a fast tonemap. Quality is ACES.",
+                      "r_hdr", console.get_int("r_hdr", 1), hdr_modes, 2);
+            static constexpr const char* fsr_modes[] = {"Disabled (Highest Quality)",
+                                                        "Ultra Quality", "Quality", "Balanced",
+                                                        "Performance"};
+            combo_row("FidelityFX Super Resolution",
+                      "Renders the world at an FSR 1 scale, then sharpens it to the display.",
+                      "r_fsr", console.get_int("r_fsr", 0), fsr_modes, 5);
             ImGui::EndTable();
         }
 
@@ -671,9 +688,6 @@ void draw_settings_screen(SettingsContext& ctx) {
             (void)console.set_cvar(cvar, value);
         };
         if (settings_category == 0) {
-            set_default("vsync", "0");
-            set_default("fps_max", "400");
-            set_default("fps_max_ui", "200");
             set_default("cl_showfps", "0");
             set_default("cl_radar_scale", "0.7");
             set_default("safezonex", "1.0");
@@ -683,11 +697,23 @@ void draw_settings_screen(SettingsContext& ctx) {
             settings_height = 720;
             settings_refresh_hz = 0;
         } else if (settings_category == 1) {
+            set_default("r_player_contrast", "1");
+            set_default("vsync", "0");
+            set_default("r_vrr", "0");
+            set_default("r_low_latency", "1");
+            set_default("fps_max", "400");
+            set_default("fps_max_ui", "144");
             set_default("r_anti_aliasing", "1");
             set_default("r_shadow_quality", "3");
-            set_default("r_dynamic_shadows", "2");
+            set_default("r_dynamic_shadows", "1");
+            set_default("r_model_detail", "2");
             set_default("r_texture_filtering", "4");
+            set_default("r_shader_detail", "1");
             set_default("r_particle_detail", "2");
+            set_default("r_ambient_occlusion", "2");
+            set_default("r_parallax", "0");
+            set_default("r_hdr", "1");
+            set_default("r_fsr", "0");
             set_default("r_shadows", "1");
         } else if (settings_category == 2) {
             set_default("volume", "1.0");

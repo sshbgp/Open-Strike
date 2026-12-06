@@ -1,0 +1,124 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "scar20",
+  "name": "SCAR-20",
+  "category": 6,
+  "slot": 0,
+  "team": 2,
+  "price": 5000,
+  "kill_reward": 300,
+  "move_speed": 215,
+  "zoom_fov": 40,
+  "melee": false,
+  "viewmodel_origin": [4.4, 8.0, -2.2],
+  "damage": 80,
+  "rpm": 240,
+  "magazine": 20,
+  "reserve": 90,
+  "reload_seconds": 3.1,
+  "deploy_seconds": 1.25,
+  "range": 8192,
+  "armor_penetration": 0.825,
+  "first_shot_spread": 0.06,
+  "spread_per_shot": 2.0,
+  "max_spread": 5.0,
+  "spread_recovery_per_second": 4.0,
+  "moving_inaccuracy": 6.0,
+  "jumping_inaccuracy": 12.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 2.5,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/scar20.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": 0.0140977,
+      "pitch": 0.4099722
+    },
+    {
+      "yaw": 0.0140977,
+      "pitch": 0.3878119
+    },
+    {
+      "yaw": 0.0140977,
+      "pitch": 0.3656507
+    },
+    {
+      "yaw": 0.0140977,
+      "pitch": 0.3434906
+    },
+    {
+      "yaw": 0.0140978,
+      "pitch": 0.3213296
+    },
+    {
+      "yaw": 0.0492481,
+      "pitch": 0.2991688
+    },
+    {
+      "yaw": 0.0657895,
+      "pitch": 0.2770085
+    },
+    {
+      "yaw": 0.0657895,
+      "pitch": 0.2548475
+    },
+    {
+      "yaw": 0.0657895,
+      "pitch": 0.2326870
+    },
+    {
+      "yaw": 0.0657895,
+      "pitch": 0.2105265
+    },
+    {
+      "yaw": 0.0657895,
+      "pitch": 0.1883655
+    },
+    {
+      "yaw": 0.0269391,
+      "pitch": 0.1662049
+    },
+    {
+      "yaw": -0.1108034,
+      "pitch": 0.1440444
+    },
+    {
+      "yaw": -0.1108033,
+      "pitch": 0.1218836
+    },
+    {
+      "yaw": -0.1108034,
+      "pitch": 0.0997231
+    },
+    {
+      "yaw": -0.1108033,
+      "pitch": 0.0775623
+    },
+    {
+      "yaw": -0.1108033,
+      "pitch": 0.0554016
+    },
+    {
+      "yaw": -0.1108034,
+      "pitch": 0.0332410
+    },
+    {
+      "yaw": -0.1108032,
+      "pitch": 0.0110803
+    }
+  ]
+}

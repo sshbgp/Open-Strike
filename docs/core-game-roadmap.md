@@ -30,13 +30,13 @@ Audit date: 2026-12-05. 235 tests pass. Below, "game" means checked in the runni
 | Economy: start $800, max $16,000, kill rewards per weapon, loss bonus, plant bonus | Tested (unit) | |
 | Bomb plant/defuse, bombsites, buy zones, buy menu | Tested (unit + game offline) | |
 | Grenades (HE/flash/smoke) | Partial: client-side and offline only, **not simulated by the server** | `engine/weapons/grenade.*` |
-| Scoreboard, kill feed, HUD | Partial: works; visual restyle pending | `game/ui/` |
+| Scoreboard, kill feed, HUD | Buy menu is the five-column shop. Health and ammo use the team colour. Not viewed in a running frame | `game/ui/` |
 | Spectator | Placeholder: free camera only while dead offline | |
 | Dedicated server, 128 Hz, rate limiting, packet size checks | Tested (unit + game) | `server/` |
 | Handshake against spoofed addresses | **Tested, fixed today**: challenge cookie (protocol v6) | `game_server.cpp`, `SpoofedPacketsCannotClaimSlots` |
 | Third-person: skinned mannequin, 12 clips, state machine with cross-fades, weapon socket | Tested (unit + game) | `animation_state_machine.*` |
 | First-person: animated rig (draw/idle/fire/reload/reload_empty/inspect), reload stretched to gameplay time; static fallback with procedural motion | Tested for the rifle (unit + game); other weapons still static | `game/maps/viewmodel_animator.*` |
-| Renderer: D3D11, forward shading, sun shadow map with PCF, ACES, analytic sky + aerial haze, 4× MSAA, anisotropic 8× | Tested (game) | `engine/renderer/` |
+| Renderer: D3D11, forward shading, sun shadow map with PCF, ACES or Reinhard, analytic sky + aerial haze, MSAA, anisotropic filtering, player contrast, normal-map parallax, spatial upscale at FSR 1 scales | Tested (unit rules + shader compile). Not viewed in a running frame | `engine/renderer/` |
 | **PBR materials: base colour + normal + ORM (AO/roughness/metal), GGX + environment specular, Blender → game** | **Tested, new today** (unit + game screenshot of the textured rifle) | see Pillar 4 |
 | SSAO, bloom, SMAA/TAA, reflections beyond the sky, GI/baked lighting, particles beyond basic effects, LOD, occlusion culling, instancing, BC texture compression, GPU timers | Missing | |
 | Bots: movement, aim, smoke/flash awareness | Partial (offline only) | `game/bots/` |
@@ -68,8 +68,10 @@ Priority runs P0 (next) to P3 (later). Each milestone lists what it needs (Needs
   sample the final kick repeats (no wrap to shot 1), and the pattern position recovers in proportion
   to the aim, so taps spaced by full recovery always use the first kick and a half-recovered spray
   resumes mid-pattern. Recovery only starts one fire interval after the last shot, so a full
-  spray climbs the whole authored path (the old 0.35 s burst reset is gone). Built-in weapons use
-  hand-authored aim-point tables. Tests: `WeaponCatalog.RifleSprayReproducesTheAuthoredPattern`, `Weapon.RecoilPatternHoldsItsLastKickPastTheEnd`,
+  spray climbs the whole authored path (the old 0.35 s burst reset is gone). The M4A4, Glock-18,
+  USP-S, Nova, AWP and Zeus keep hand tables. Every other gun has its own shape in `spray_author.h`,
+  stored on the `.osweapon`. Tests: `WeaponCatalog.RifleSprayReproducesTheAuthoredPattern`,
+  `WeaponCatalog.EachGunKeepsItsOwnSpray`, `Weapon.RecoilPatternHoldsItsLastKickPastTheEnd`,
   `Weapon.RecoveredAimRestartsThePattern`, `Weapon.PartlyRecoveredAimResumesMidPattern`.
 
 **M2.2 Accurate-speed rule and inaccuracy curves (P0)**

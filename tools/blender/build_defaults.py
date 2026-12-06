@@ -1,7 +1,7 @@
 # Builds Open-Strike's default "starter content" (like an engine's default mannequin):
 #   assets/models/characters/default.glb   grey mannequin: skeleton, body and all clips
-#   assets/models/weapons/{knife,pistol,rifle,smg,lmg,...}.glb    world / third-person weapon models
-#   assets/models/viewmodels/{knife,pistol,rifle,smg,lmg,...}.glb first-person arms + weapon
+#   assets/models/weapons/{usp_s,glock17,awp,m9_bayonet,rifle,smg,lmg,...}.glb
+#   assets/models/viewmodels/<same id>.glb   first-person arms + weapon
 #
 # Run headless (no Blender window needed), from the repository root on Windows:
 #   blender.exe -b --python tools\blender\build_defaults.py
@@ -596,37 +596,27 @@ def unwrap(obj, cube_size=0.25):
 
 
 def rifle_parts(m):
-    """Original 7.62 mm-class assault rifle (long-stroke gas piston layout): stamped receiver with
-    ribbed dust cover, gas tube over the barrel, slant muzzle brake, curved steel magazine,
-    wood furniture. World space: barrel -X, up +Z, origin at the grip. Moving parts are named
-    'magazine*' and 'bolt*' so the viewmodel rig can skin them to their own bones."""
-    w = m.get("wood", m["polymer"])
-    parts = [
-        box("receiver", (0.30, 0.048, 0.07), (-0.10, 0, 0.045), m["metal"]),
-        box("dust_cover", (0.27, 0.044, 0.025), (-0.09, 0, 0.092), m["metal"]),
-        box("trunnion", (0.06, 0.05, 0.075), (-0.27, 0, 0.05), m["metal"]),
-        box("trigger_guard", (0.09, 0.012, 0.01), (-0.04, 0, -0.005), m["metal"]),
-        box("trigger", (0.008, 0.006, 0.025), (-0.03, 0, 0.005), m["metal"]),
-        box("selector", (0.12, 0.004, 0.018), (-0.10, 0.026, 0.065), m["metal"]),
-        box("handguard_lower", (0.22, 0.06, 0.05), (-0.42, 0, 0.035), w),
-        box("handguard_upper", (0.17, 0.05, 0.03), (-0.40, 0, 0.098), w),
-        cylinder("gas_tube", 0.011, 0.24, (-0.42, 0, 0.098), m["metal"]),
-        cylinder("barrel", 0.0115, 0.34, (-0.66, 0, 0.06), m["metal"]),
-        box("gas_block", (0.03, 0.03, 0.06), (-0.55, 0, 0.08), m["metal"]),
-        box("front_sight", (0.025, 0.02, 0.07), (-0.72, 0, 0.09), m["metal"]),
-        cylinder("muzzle_brake", 0.016, 0.07, (-0.86, 0, 0.06), m["metal"]),
-        box("rear_sight", (0.05, 0.03, 0.02), (-0.25, 0, 0.112), m["metal"]),
-        box("grip", (0.045, 0.04, 0.12), (0.02, 0, -0.035), w, (0, math.radians(20), 0)),
-        box("stock", (0.30, 0.04, 0.085), (0.21, 0, 0.02), w, (0, math.radians(6), 0)),
-        box("stock_butt", (0.025, 0.045, 0.13), (0.36, 0, 0.0), m["metal"]),
-        box("bolt_handle", (0.03, 0.035, 0.014), (-0.02, 0.04, 0.075), m["metal"]),
+    """Original 5.56 carbine for the defender rifle (M4A4 role): polymer stock, straight
+    magazine, flat-top rail, birdcage muzzle. Barrel -X, up +Z, origin at the grip. Overall
+    length stays with the previous rifle so the SMG and LMG span checks still hold. Moving
+    parts are named 'magazine*' and 'bolt*' so the viewmodel rig can skin them."""
+    p = m["polymer"]
+    return [
+        box("receiver", (0.28, 0.046, 0.062), (-0.08, 0, 0.048), m["metal"]),
+        box("rail", (0.40, 0.026, 0.012), (-0.18, 0, 0.086), m["metal"]),
+        box("trigger_guard", (0.08, 0.012, 0.01), (-0.03, 0, -0.002), m["metal"]),
+        box("trigger", (0.008, 0.006, 0.022), (-0.02, 0, 0.006), m["metal"]),
+        box("handguard", (0.26, 0.046, 0.046), (-0.40, 0, 0.046), p),
+        cylinder("barrel", 0.009, 0.30, (-0.66, 0, 0.05), m["metal"]),
+        cylinder("muzzle", 0.014, 0.07, (-0.86, 0, 0.05), m["metal"]),
+        box("front_sight", (0.02, 0.014, 0.04), (-0.52, 0, 0.095), m["metal"]),
+        box("rear_sight", (0.028, 0.018, 0.016), (-0.24, 0, 0.10), m["metal"]),
+        box("grip", (0.042, 0.036, 0.11), (0.02, 0, -0.03), p, (0, math.radians(18), 0)),
+        box("stock", (0.24, 0.038, 0.065), (0.20, 0, 0.03), p),
+        box("stock_butt", (0.025, 0.045, 0.13), (0.36, 0, 0.0), p),
+        box("bolt_handle", (0.018, 0.042, 0.012), (0.04, 0.04, 0.072), m["metal"]),
+        box("magazine", (0.038, 0.026, 0.17), (-0.12, 0, -0.045), m["metal"]),
     ]
-    for i, z in enumerate((-0.03, -0.09, -0.15)):  # curved magazine from three tilted segments
-        parts.append(box(f"magazine_{i}", (0.07, 0.036, 0.07), (-0.19 - i * 0.022, 0, z), m["metal"],
-                         (0, math.radians(-10 - 9 * i), 0)))
-    for i in range(5):  # dust cover ribs
-        parts.append(box(f"rib_{i}", (0.006, 0.046, 0.006), (-0.03 - i * 0.035, 0, 0.106), m["metal"]))
-    return parts
 
 
 def build_rifle(m):
@@ -1462,19 +1452,150 @@ def animate_rig(arm, clips):
         arm.animation_data.action = None
 
 
+# Original proportion profiles for the competitive roster. Each gun is our own silhouette
+# (barrel length, magazine, stock, optic). They are not copies of another game's models.
+GUNS = {
+    "p2000": {"kind": "pistol", "slide": 0.15, "barrel": 0.04, "rake": 12},
+    "p250": {"kind": "pistol", "slide": 0.145, "barrel": 0.05, "rake": 14},
+    "dual_berettas": {"kind": "dual"},
+    "fiveseven": {"kind": "pistol", "slide": 0.20, "barrel": 0.05, "mag": "long", "rake": 10},
+    "tec9": {"kind": "pistol", "slide": 0.13, "barrel": 0.16, "mag": "long", "rake": 8},
+    "cz75": {"kind": "pistol", "slide": 0.155, "barrel": 0.04, "rake": 6, "width": 0.9},
+    "deagle": {"kind": "pistol", "slide": 0.22, "barrel": 0.07, "rake": 18, "width": 1.35},
+    "r8": {"kind": "revolver", "barrel": 0.14, "width": 1.15},
+    "mac10": {"kind": "smg", "barrel": 0.10, "receiver": 0.16, "mag": "long", "stock": "fold"},
+    "mp7": {"kind": "smg", "barrel": 0.16, "receiver": 0.20, "mag": "straight", "stock": "fold"},
+    "mp5sd": {"kind": "smg", "barrel": 0.18, "receiver": 0.24, "mag": "straight", "stock": "full", "can": True},
+    "ump45": {"kind": "smg", "barrel": 0.16, "receiver": 0.22, "mag": "long", "stock": "full", "width": 1.15},
+    "p90": {"kind": "smg", "barrel": 0.22, "receiver": 0.32, "mag": "top", "stock": "bull"},
+    "bizon": {"kind": "smg", "barrel": 0.18, "receiver": 0.22, "mag": "helical", "stock": "full"},
+    "galil": {"kind": "rifle", "barrel": 0.34, "receiver": 0.30, "mag": "curved", "stock": "full"},
+    "famas": {"kind": "rifle", "barrel": 0.26, "receiver": 0.34, "mag": "straight", "stock": "bull", "carry": True},
+    "m4a1s": {"kind": "rifle", "barrel": 0.20, "receiver": 0.26, "mag": "straight", "stock": "full", "can": True},
+    "sg553": {"kind": "rifle", "barrel": 0.32, "receiver": 0.28, "mag": "curved", "stock": "full", "optic": True},
+    "aug": {"kind": "rifle", "barrel": 0.34, "receiver": 0.30, "mag": "straight", "stock": "bull", "optic": True},
+    "ssg08": {"kind": "sniper", "barrel": 0.52, "receiver": 0.26, "mag": "straight", "stock": "full", "optic": True, "wood": True},
+    "scar20": {"kind": "sniper", "barrel": 0.46, "receiver": 0.32, "mag": "straight", "stock": "full", "optic": True},
+    "g3sg1": {"kind": "sniper", "barrel": 0.44, "receiver": 0.30, "mag": "straight", "stock": "full", "optic": True, "wood": True},
+    "xm1014": {"kind": "shotgun", "barrel": 0.48, "mag": "tube", "stock": "full"},
+    "mag7": {"kind": "shotgun", "barrel": 0.26, "mag": "box", "stock": "full"},
+    "sawedoff": {"kind": "shotgun", "barrel": 0.16, "mag": "none", "stock": "none", "double": True, "wood": True},
+    "negev": {"kind": "lmg", "barrel": 0.40, "receiver": 0.32, "mag": "side", "stock": "full", "bipod": True},
+}
+
+
+def family_parts(m, p):
+    """One original gun from a proportion profile. Barrel -X, up +Z, grip at the origin."""
+    metal = m["metal"]
+    body = m["wood"] if p.get("wood") else m["polymer"]
+    kind = p["kind"]
+    width = p.get("width", 1.0)
+    barrel_len = p.get("barrel", 0.22)
+    parts = []
+
+    def add(name, size, loc, mat, rot=(0.0, 0.0, 0.0)):
+        sx, sy, sz = size
+        parts.append(box(name, (sx, sy * width, sz), loc, mat, rot))
+
+    add("grip", (0.042, 0.034, 0.11), (0.015, 0, -0.03), body, (0, math.radians(p.get("rake", 16)), 0))
+    add("trigger_guard", (0.07, 0.01, 0.01), (-0.03, 0, 0.0), metal)
+    if kind == "revolver":
+        add("frame", (0.12, 0.04, 0.05), (-0.04, 0, 0.04), metal)
+        parts.append(cylinder("slide", 0.02 * width, 0.07, (-0.06, 0, 0.045), metal))
+        parts.append(cylinder("barrel", 0.008, barrel_len, (-0.10 - barrel_len * 0.5, 0, 0.058), metal))
+        add("hammer", (0.02, 0.012, 0.03), (0.04, 0, 0.07), metal)
+    elif kind == "dual":
+        for side, y in (("a", -0.03), ("b", 0.03)):
+            add(f"slide_{side}", (0.16, 0.022, 0.03), (-0.05, y, 0.055), metal)
+            add(f"frame_{side}", (0.13, 0.02, 0.02), (-0.04, y, 0.028), body)
+            add(f"magazine_{side}", (0.03, 0.014, 0.08), (0.01, y, -0.015), metal)
+    elif kind == "pistol":
+        slide = p.get("slide", 0.17)
+        add("slide", (slide, 0.028, 0.032), (-0.02 - slide * 0.15, 0, 0.055), metal)
+        add("frame", (0.14, 0.026, 0.022), (-0.04, 0, 0.028), body)
+        mag_h = 0.14 if p.get("mag") == "long" else 0.09
+        add("magazine", (0.034, 0.02, mag_h), (0.012, 0, -0.01 - mag_h * 0.25), metal)
+        if p.get("can"):
+            parts.append(cylinder("can", 0.014, 0.11, (-0.20, 0, 0.055), metal))
+        else:
+            parts.append(cylinder("barrel", 0.007, max(barrel_len, 0.03),
+                                  (-0.12 - slide * 0.2 - barrel_len * 0.3, 0, 0.055), metal))
+        add("sight", (0.012, 0.02, 0.008), (0.03, 0, 0.074), metal)
+    elif kind == "shotgun":
+        add("receiver", (0.22, 0.05, 0.07), (-0.08, 0, 0.05), metal)
+        parts.append(cylinder("barrel", 0.013, barrel_len, (-0.18 - barrel_len * 0.5, 0, 0.07), metal))
+        if p.get("double"):
+            parts.append(cylinder("barrel_b", 0.013, barrel_len, (-0.18 - barrel_len * 0.5, 0, 0.042), metal))
+        if p.get("mag") == "box":
+            add("magazine", (0.07, 0.04, 0.10), (-0.02, 0, -0.01), metal)
+        elif p.get("mag") != "none":
+            parts.append(cylinder("tube", 0.011, barrel_len * 0.75, (-0.22 - barrel_len * 0.2, 0, 0.038), metal))
+        add("pump", (0.14, 0.05, 0.04), (-0.26, 0, 0.04), body)
+        if p.get("stock", "full") == "full":
+            add("stock", (0.24, 0.04, 0.075), (0.18, 0, 0.03), body)
+            add("stock_butt", (0.02, 0.045, 0.11), (0.31, 0, 0.02), body)
+    else:
+        rec = p.get("receiver", 0.28)
+        add("receiver", (rec, 0.048, 0.06), (-0.04, 0, 0.045), metal)
+        parts.append(cylinder("barrel", 0.01, barrel_len,
+                              (-0.16 - rec * 0.35 - barrel_len * 0.45, 0, 0.05), metal))
+        add("bolt_handle", (0.025, 0.04, 0.012), (0.02, 0.04, 0.072), metal)
+        add("handguard", (min(0.22, barrel_len), 0.046, 0.04), (-0.22, 0, 0.042), body)
+        mag = p.get("mag", "straight")
+        if mag == "top":
+            add("magazine", (0.18, 0.045, 0.07), (-0.02, 0, 0.12), metal)
+        elif mag == "helical":
+            parts.append(cylinder("magazine", 0.028, 0.30, (-0.28, 0, 0.018), metal))
+        elif mag == "side":
+            add("magazine", (0.16, 0.07, 0.18), (-0.08, 0.07, 0.02), metal)
+        elif mag == "curved":
+            add("magazine", (0.05, 0.03, 0.20), (-0.12, 0, -0.06), metal, (0, math.radians(-14), 0))
+        elif mag == "long":
+            add("magazine", (0.04, 0.028, 0.20), (-0.10, 0, -0.06), metal)
+        else:
+            add("magazine", (0.04, 0.026, 0.14), (-0.10, 0, -0.03), metal)
+        stock = p.get("stock", "full")
+        if stock == "full":
+            add("stock", (0.24, 0.038, 0.07), (0.18, 0, 0.03), body)
+            add("stock_butt", (0.02, 0.042, 0.11), (0.31, 0, 0.02), body)
+        elif stock == "fold":
+            add("stock", (0.16, 0.012, 0.035), (0.14, 0.028, 0.05), metal)
+        elif stock == "bull":
+            add("stock", (0.14, 0.05, 0.08), (0.12, 0, 0.02), body)
+        if p.get("optic"):
+            add("optic", (0.16, 0.032, 0.04), (-0.06, 0, 0.11), metal)
+            parts.append(cylinder("lens", 0.012, 0.02, (-0.15, 0, 0.11), m["accent"]))
+        if p.get("can"):
+            parts.append(cylinder("can", 0.016, 0.16, (-0.34 - barrel_len * 0.2, 0, 0.05), metal))
+        if p.get("carry"):
+            add("carry", (0.18, 0.012, 0.045), (-0.04, 0, 0.12), metal)
+        if p.get("bipod"):
+            add("bipod_l", (0.012, 0.012, 0.16), (-0.42, -0.04, -0.04), metal)
+            add("bipod_r", (0.012, 0.012, 0.16), (-0.42, 0.04, -0.04), metal)
+    return parts
+
+
+def bind_parts(profile):
+    return lambda m: family_parts(m, profile)
+
+
 def build_weapons():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import openstrike_addon as addon
     assets = os.path.join(ROOT, "assets")
     # The rifle is the PBR vertical slice: textured materials exported through the add-on.
     reset()
-    for name, parts_fn in (("rifle", rifle_parts), ("shotgun", shotgun_parts), ("pistol", pistol_parts),
-                           ("sniper", sniper_parts), ("knife", knife_parts), ("usp_s", usp_s_parts),
+    for name, parts_fn in (("rifle", rifle_parts), ("shotgun", shotgun_parts), ("usp_s", usp_s_parts),
                            ("glock17", glock17_parts), ("awp", awp_parts), ("m9_bayonet", m9_bayonet_parts),
                            ("butterfly", butterfly_parts), ("smg", smg_parts), ("lmg", lmg_parts),
                            ("zeus", zeus_parts)):
         reset()
         w = join(parts_fn(textured_weapon_materials()), name)
+        unwrap(w)
+        print("wrote", os.path.relpath(addon.export_glb([w], "weapon", name, assets), ROOT))
+    for name, profile in GUNS.items():
+        reset()
+        w = join(family_parts(textured_weapon_materials(), profile), name)
         unwrap(w)
         print("wrote", os.path.relpath(addon.export_glb([w], "weapon", name, assets), ROOT))
     build_viewmodels()
@@ -1489,19 +1610,6 @@ def build_viewmodels(only=None):
                                                grip_r=(0.02, 0.0, -0.02), grip_l=(-0.36, 0.0, 0.01),
                                                bones={"pump": (-0.36, 0.0, 0.04)}, clips=shotgun_viewmodel_clips(),
                                                fp_hands=fp_hold("handguard")),
-        "pistol": lambda: build_viewmodel_rig("pistol", pistol_parts, {"slide": "slide", "magazine": "magazine"},
-                                              grip_r=(0.02, 0.0, -0.02), grip_l=(0.03, -0.03, -0.06),
-                                              bones={"slide": (-0.06, 0.0, 0.055), "magazine": (0.028, 0.0, 0.0)},
-                                              clips=pistol_viewmodel_clips(), offset=(0.09, 0.30, -0.11),
-                                              fp_hands=fp_hold("pistol")),
-        "sniper": lambda: build_viewmodel_rig("sniper", sniper_parts, {"bolt": "bolt", "magazine": "magazine"},
-                                              grip_r=(0.02, 0.0, -0.02), grip_l=(-0.45, 0.0, 0.0),
-                                              bones={"bolt": (0.02, 0.02, 0.07), "magazine": (-0.12, 0.0, 0.02)},
-                                              clips=sniper_viewmodel_clips(), fp_hands=fp_hold("handguard")),
-        # One-handed: the left hand rests out of view below the screen.
-        "knife": lambda: build_viewmodel_rig("knife", knife_parts, {}, grip_r=(0.04, 0.0, 0.0),
-                                             grip_l=(0.10, -0.30, -0.45), bones={}, clips=knife_viewmodel_clips(),
-                                             offset=(0.15, 0.32, -0.16), fp_hands=fp_hold("away")),
     }
     pistol_rig = lambda wid, fn: lambda: build_viewmodel_rig(  # noqa: E731
         wid, fn, {"slide": "slide", "magazine": "magazine"}, grip_r=(0.02, 0.0, -0.02), grip_l=(0.03, -0.03, -0.06),
@@ -1534,6 +1642,44 @@ def build_viewmodels(only=None):
                                               bones={"bolt": (0.02, 0.02, 0.072), "magazine": (-0.12, 0.0, 0.02)},
                                               clips=sniper_viewmodel_clips(), offset=(0.13, 0.31, -0.21),
                                               fp_hands=fp_hold("handguard"))
+
+    def long_rig(wid, fn, kind):
+        if kind == "shotgun":
+            return lambda: build_viewmodel_rig(
+                wid, fn, {"pump": "pump"}, grip_r=(0.02, 0.0, -0.02), grip_l=(-0.30, 0.0, 0.01),
+                bones={"pump": (-0.26, 0.0, 0.04)}, clips=shotgun_viewmodel_clips(),
+                offset=(0.12, 0.32, -0.16))
+        if kind == "sniper":
+            return lambda: build_viewmodel_rig(
+                wid, fn, {"bolt": "bolt", "magazine": "magazine"},
+                grip_r=(0.03, 0.0, -0.02), grip_l=(-0.40, 0.0, 0.0),
+                bones={"bolt": (0.02, 0.04, 0.072), "magazine": (-0.10, 0.0, 0.0)},
+                clips=sniper_viewmodel_clips(), offset=(0.13, 0.32, -0.18))
+        if kind == "lmg":
+            return lambda: build_viewmodel_rig(
+                wid, fn, {"magazine": "magazine", "bolt": "bolt"},
+                grip_r=(0.02, 0.0, -0.02), grip_l=(-0.36, 0.0, 0.02),
+                bones={"magazine": (-0.08, 0.06, 0.0), "bolt": (0.02, 0.04, 0.07)},
+                clips=lmg_viewmodel_clips(), offset=(0.14, 0.34, -0.18))
+        if kind == "smg":
+            return lambda: build_viewmodel_rig(
+                wid, fn, {"magazine": "magazine", "bolt": "bolt"},
+                grip_r=(0.02, 0.0, -0.02), grip_l=(-0.22, 0.0, 0.02),
+                bones={"magazine": (-0.08, 0.0, -0.02), "bolt": (0.0, 0.04, 0.07)},
+                clips=smg_viewmodel_clips(), offset=(0.10, 0.30, -0.13))
+        return lambda: build_viewmodel_rig(
+            wid, fn, {"magazine": "magazine", "bolt": "bolt"},
+            grip_r=(0.02, 0.0, -0.02), grip_l=(-0.36, 0.0, 0.0),
+            bones={"magazine": (-0.12, 0.0, -0.02), "bolt": (0.02, 0.04, 0.07)},
+            clips=rifle_viewmodel_clips(), offset=(0.12, 0.32, -0.16))
+
+    for wid, profile in GUNS.items():
+        fn = bind_parts(profile)
+        kind = profile["kind"]
+        if kind in ("pistol", "revolver", "dual"):
+            rigs[wid] = pistol_rig(wid, fn)
+        else:
+            rigs[wid] = long_rig(wid, fn, kind)
     for weapon_id, build in rigs.items():
         if only is None or weapon_id in only:
             build()
@@ -1548,13 +1694,16 @@ if __name__ == "__main__":
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import openstrike_addon as addon
         assets = os.path.join(ROOT, "assets")
-        fns = {"smg": smg_parts, "lmg": lmg_parts, "zeus": zeus_parts}
-        for name in only[1:]:
+        fns = {"smg": smg_parts, "lmg": lmg_parts, "zeus": zeus_parts, "rifle": rifle_parts}
+        for name, profile in GUNS.items():
+            fns[name] = bind_parts(profile)
+        names = list(GUNS) + ["rifle"] if only[1:] == ["roster"] else only[1:]
+        for name in names:
             reset()
             mesh = join(fns[name](textured_weapon_materials()), name)
             unwrap(mesh)
             print("wrote", os.path.relpath(addon.export_glb([mesh], "weapon", name, assets), ROOT))
-        build_viewmodels(set(only[1:]))
+        build_viewmodels(set(names))
         sys.exit(0)
     if not only or "weapons" in only:
         build_weapons()

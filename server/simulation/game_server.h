@@ -81,7 +81,7 @@ struct ClientSession {
     uint32_t last_client_tick = 0;
     MovementInput last_input{};
     bool has_last_input = false;
-    bool last_use = false;      // use held on the last real command; repeated across a gap
+    bool last_use = false;     // use held on the last real command; repeated across a gap
     double plant_seconds = 0;  // time use has been held still on a bombsite this attempt
     double defuse_seconds = 0; // time use has been held still in reach of the bomb this attempt
     bool has_defuse_kit = false;
@@ -97,12 +97,12 @@ struct ClientSession {
     bool helmet = false;
     bool alive = true;
     game::Team team = game::Team::none;
-    bool bot = false;           // server-driven; no socket and no timeout
-    bool bot_objective = false; // walk to the bomb and plant or defuse
+    bool bot = false;             // server-driven; no socket and no timeout
+    bool bot_objective = false;   // walk to the bomb and plant or defuse
     uint32_t spectate_target = 0; // living player being watched while dead or spectating
     // Inventory: one weapon per slot (kNoWeapon when empty), indexed by WeaponSlot.
-    std::array<WeaponId, static_cast<std::size_t>(WeaponSlot::count)> loadout{
-        kNoWeapon, kNoWeapon, kNoWeapon, kNoWeapon};
+    std::array<WeaponId, static_cast<std::size_t>(WeaponSlot::count)> loadout{kNoWeapon, kNoWeapon,
+                                                                              kNoWeapon, kNoWeapon};
     std::array<WeaponState, static_cast<std::size_t>(WeaponSlot::count)> weapon_states{};
     WeaponSlot active_slot = WeaponSlot::secondary;
     bool died_last_round = false;
@@ -277,8 +277,10 @@ class GameServer {
     void handle_plant(ClientSession& session, const net::PlantRequest& request);
     // One simulated step. `fresh` is false when this step only repeats the last wish across a
     // gap: the plant pauses, and it does not keep going with no new command.
-    void advance_plant(ClientSession& session, bool fresh, bool use_held, const MovementInput& input);
-    void advance_defuse(ClientSession& session, bool fresh, bool use_held, const MovementInput& input);
+    void advance_plant(ClientSession& session, bool fresh, bool use_held,
+                       const MovementInput& input);
+    void advance_defuse(ClientSession& session, bool fresh, bool use_held,
+                        const MovementInput& input);
     void handle_defuse(ClientSession& session, const net::DefuseRequest& request);
     void handle_reload(ClientSession& session, const net::ReloadRequest& request);
     void handle_select_weapon(ClientSession& session, const net::SelectWeaponRequest& request);

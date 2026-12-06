@@ -39,6 +39,8 @@ set(OS_TEST_SOURCES
     maps/wmap_loader_tests.cpp
     maps/map_pipeline_tests.cpp
     console/console_tests.cpp
+    console/perf_overlay_tests.cpp
+    console/video_quality_tests.cpp
     bots/bot_tests.cpp
     audio/audio_tests.cpp
 )

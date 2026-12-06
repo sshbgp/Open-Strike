@@ -456,8 +456,8 @@ TEST(DefaultContent, MannequinWeaponsAndMapLoad) {
         }
         EXPECT_TRUE(found) << clip;
     }
-    for (const char* id : {"knife", "pistol", "rifle", "shotgun", "sniper", "usp_s", "glock17",
-                           "awp", "m9_bayonet", "butterfly", "smg", "lmg", "zeus"}) {
+    for (const char* id : {"rifle", "shotgun", "usp_s", "glock17", "awp", "m9_bayonet", "butterfly",
+                           "smg", "lmg", "zeus"}) {
         for (const char* folder : {"weapons", "viewmodels"}) {
             ose::maps::GeometryMesh mesh;
             EXPECT_TRUE(ose::maps::load_gltf_mesh(
@@ -547,7 +547,7 @@ TEST(DefaultContent, AnimatedShotgunViewmodelRacksPump) {
 TEST(DefaultContent, PistolAndSniperRigsCycleOnFire) {
 #ifdef OS_SOURCE_DIR
     for (const auto& [id, bone, frame] :
-         {std::tuple{"pistol", "slide", 1.0f}, std::tuple{"sniper", "bolt", 25.0f}}) {
+         {std::tuple{"usp_s", "slide", 1.0f}, std::tuple{"awp", "bolt", 25.0f}}) {
         ose::maps::SkinnedModel rig;
         std::string error;
         ASSERT_TRUE(ose::maps::load_skinned_gltf(
@@ -633,21 +633,25 @@ TEST(DefaultContent, SmgAndLmgHaveTheirOwnMeshes) {
     }
 
     for (const char* name : {"shot_smg.wav", "shot_lmg.wav", "shot_zeus.wav"}) {
-        const std::filesystem::path path = std::filesystem::path{OS_SOURCE_DIR} / "assets" / "audio" / name;
+        const std::filesystem::path path =
+            std::filesystem::path{OS_SOURCE_DIR} / "assets" / "audio" / name;
         ose::maps::AssetValidationReport report;
         ose::maps::validate_asset_file(path, report);
         EXPECT_TRUE(report.ok()) << name;
     }
-    std::ifstream smg_wav(std::filesystem::path{OS_SOURCE_DIR} / "assets" / "audio" / "shot_smg.wav",
+    std::ifstream smg_wav(std::filesystem::path{OS_SOURCE_DIR} / "assets" / "audio" /
+                              "shot_smg.wav",
                           std::ios::binary);
-    std::ifstream lmg_wav(std::filesystem::path{OS_SOURCE_DIR} / "assets" / "audio" / "shot_lmg.wav",
+    std::ifstream lmg_wav(std::filesystem::path{OS_SOURCE_DIR} / "assets" / "audio" /
+                              "shot_lmg.wav",
                           std::ios::binary);
     const std::vector<char> smg_bytes((std::istreambuf_iterator<char>(smg_wav)), {});
     const std::vector<char> lmg_bytes((std::istreambuf_iterator<char>(lmg_wav)), {});
     EXPECT_GT(smg_bytes.size(), 44u);
     EXPECT_GT(lmg_bytes.size(), 44u);
     EXPECT_NE(smg_bytes, lmg_bytes);
-    std::ifstream zeus_wav(std::filesystem::path{OS_SOURCE_DIR} / "assets" / "audio" / "shot_zeus.wav",
+    std::ifstream zeus_wav(std::filesystem::path{OS_SOURCE_DIR} / "assets" / "audio" /
+                               "shot_zeus.wav",
                            std::ios::binary);
     const std::vector<char> zeus_bytes((std::istreambuf_iterator<char>(zeus_wav)), {});
     EXPECT_GT(zeus_bytes.size(), 44u);
@@ -661,7 +665,7 @@ TEST(DefaultContent, KnifeRigSlashes) {
     ose::maps::SkinnedModel rig;
     std::string error;
     ASSERT_TRUE(ose::maps::load_skinned_gltf(
-        std::string{OS_SOURCE_DIR} + "/assets/models/viewmodels/knife.glb", rig, error))
+        std::string{OS_SOURCE_DIR} + "/assets/models/viewmodels/m9_bayonet.glb", rig, error))
         << error;
     const auto clips = ose::maps::find_viewmodel_clips(rig);
     for (const auto action :

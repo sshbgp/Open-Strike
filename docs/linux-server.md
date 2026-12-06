@@ -133,6 +133,20 @@ build, run `net_client --server <vps-ip>:27015 --ticks 384 --simple`.
 - Zeus world mesh, viewmodel rig, and `shot_zeus.wav`. `ctest` runs from the source tree so
   `assets/weapons` loads. Linux `os_tests` **350/350 passed**. Windows `windows-gcc-release`
   **393/393 passed** and `openstrike.exe` linked. The new wavs were not played.
+- Generic `pistol`, `sniper` and `knife` glbs are removed. Catalog meshes are `usp_s`, `glock17`,
+  `awp`, `m9_bayonet` and `butterfly`. Character hold clips still use those type names.
+  Linux `os_tests` **352/352 passed**. Windows `windows-gcc-release` **395/395 passed**.
+- Competitive side split is in the catalog (decision 27). New guns are `.osweapon` files with original Blender blockouts. Linux `os_tests` **353/353 passed**. Windows `windows-gcc-release` **396/396 passed** and `openstrike.exe` linked. The new meshes were not looked at in a running frame.
+- The buy menu is one screen: equipment, pistols, mid-tier, rifles, grenades. Health and ammo use the team colour. Linux `WeaponCatalog.SideOwnsTheMatchingGuns` passed. Windows `windows-gcc-release` **399/399 passed** and `openstrike.exe` linked. The screens were not looked at in a running frame.
+- Advanced video settings drive the renderer (decision 29). Linux `os_tests` **356/356 passed**. Windows `windows-gcc-release` **401/401 passed**, `openstrike.exe` linked, and `D3DCompile` accepted every mesh-shader entry including `UpscalePS`. The settings were not looked at in a running frame.
+- Each catalog gun has its own spray (decision 13). Linux `os_tests` **357/357 passed**. Windows `windows-gcc-release` **402/402 passed** and `openstrike.exe` linked. The sprays were not watched in a running frame.
+- The armory sells one gun from each exclusive pair. Change loadout is on the buy menu. Linux
+  `os_tests` **354/354 passed**. The Windows client compiled; `openstrike.exe` was locked, so
+  the new exe was not written. The inventory was not looked at in a running frame.
+- `cl_showfps` is the top-left Source line (`299 fps on maps/name.bsp`). `net_graph` sits on
+  the bottom edge (`net_graphpos` / `net_graphheight`). Linux `os_tests` **352/352 passed**.
+  Windows `windows-gcc-release` **395/395 passed** and `openstrike.exe` linked. The overlay
+  was not looked at in a running frame.
 - A Linux `net_client` and the Windows `net_client.exe` both connected, moved and had a shot
   accepted. That confirms the same weapon catalog hash and physics on both compilers.
 - 2026-12-06: deployed to the OVH VPS (Debian 13) with `deploy/vps.sh deploy`. A client on the

@@ -1,0 +1,93 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "cz75",
+  "name": "CZ75-Auto",
+  "category": 1,
+  "slot": 1,
+  "team": 0,
+  "price": 500,
+  "kill_reward": 300,
+  "move_speed": 240,
+  "zoom_fov": 0,
+  "melee": false,
+  "viewmodel_origin": [1.0, 4.0, -1.3],
+  "damage": 31,
+  "rpm": 600,
+  "magazine": 12,
+  "reserve": 12,
+  "reload_seconds": 2.6,
+  "deploy_seconds": 0.8,
+  "range": 4096,
+  "armor_penetration": 0.776,
+  "first_shot_spread": 0.2,
+  "spread_per_shot": 0.3,
+  "max_spread": 2.6,
+  "spread_recovery_per_second": 7.0,
+  "moving_inaccuracy": 2.6,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 12.0,
+  "penetration_power": 1.0,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/cz75.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "automatic": true,
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": 0.0954545,
+      "pitch": 1.4560677
+    },
+    {
+      "yaw": 0.0954545,
+      "pitch": 1.1085047
+    },
+    {
+      "yaw": 0.0954545,
+      "pitch": 0.8439054
+    },
+    {
+      "yaw": 0.0954545,
+      "pitch": 0.6424651
+    },
+    {
+      "yaw": 0.0954545,
+      "pitch": 0.4891090
+    },
+    {
+      "yaw": 0.0954545,
+      "pitch": 0.3723593
+    },
+    {
+      "yaw": 0.0954545,
+      "pitch": 0.2834768
+    },
+    {
+      "yaw": 0.0954546,
+      "pitch": 0.2158113
+    },
+    {
+      "yaw": 0.0954545,
+      "pitch": 0.1642971
+    },
+    {
+      "yaw": 0.0954546,
+      "pitch": 0.1250796
+    },
+    {
+      "yaw": 0.0954545,
+      "pitch": 0.0952229
+    }
+  ]
+}

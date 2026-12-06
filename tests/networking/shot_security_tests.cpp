@@ -1019,11 +1019,7 @@ struct SessionView {
 
 TEST(ShotSecurity, PredictionMatchesWhileWalkingIntoAnotherPlayer) {
     const WalkLink links[] = {
-        {},
-        {50.0, 0.0, 0.0},
-        {100.0, 0.0, 0.0},
-        {50.0, 0.0, 0.02},
-        {100.0, 0.0, 0.02},
+        {}, {50.0, 0.0, 0.0}, {100.0, 0.0, 0.0}, {50.0, 0.0, 0.02}, {100.0, 0.0, 0.02},
     };
     for (std::size_t i = 0; i < std::size(links); ++i) {
         SCOPED_TRACE(i);
@@ -1061,7 +1057,8 @@ TEST(ShotSecurity, LegitimateShotsAreAcceptedAndForgedFieldsAreRejected) {
     GameServerConfig config = Duel::make(Vec3{200.0f, 0.0f, 0.0f});
     config.max_clients = 3;
     config.max_packets_per_second = 1000000; // the batch is not one real second of traffic
-    // B stands at the first spawn, the spare counter-terrorist at the second, out of the line of fire.
+    // B stands at the first spawn, the spare counter-terrorist at the second, out of the line of
+    // fire.
     config.counter_terrorist_spawns.push_back({{200.0f, 0.0f, 0.0f}, 180.0f});
     config.counter_terrorist_spawns.push_back({{0.0f, 800.0f, 0.0f}, 0.0f});
     Duel duel{config};

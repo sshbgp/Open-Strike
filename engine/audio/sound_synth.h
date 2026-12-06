@@ -17,7 +17,8 @@ struct SynthClip {
 };
 
 // A synthesized shot named shot_<weapon id>. Different ids do not share a waveform.
-// shot_pistol, shot_smg, shot_rifle, shot_heavy, shot_sniper, shot_shotgun are the category fallbacks.
+// shot_pistol, shot_smg, shot_rifle, shot_heavy, shot_sniper, shot_shotgun are the category
+// fallbacks.
 [[nodiscard]] std::vector<float> synthesize_weapon_shot(std::string_view weapon_id);
 
 // shot_pistol, shot_rifle, shot_sniper, shot_shotgun, footstep_1..4, land, reload_out,

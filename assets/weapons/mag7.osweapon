@@ -1,0 +1,64 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "mag7",
+  "name": "MAG-7",
+  "category": 3,
+  "slot": 0,
+  "team": 2,
+  "price": 1300,
+  "kill_reward": 900,
+  "move_speed": 225,
+  "zoom_fov": 0,
+  "melee": false,
+  "viewmodel_origin": [2.6, 8.0, -2.2],
+  "damage": 30,
+  "rpm": 71,
+  "magazine": 5,
+  "reserve": 32,
+  "reload_seconds": 2.4,
+  "deploy_seconds": 1.0,
+  "range": 1400,
+  "armor_penetration": 0.75,
+  "first_shot_spread": 3.0,
+  "spread_per_shot": 0.6,
+  "max_spread": 4.0,
+  "spread_recovery_per_second": 6.0,
+  "moving_inaccuracy": 1.2,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 1.0,
+  "pellets": 8,
+  "viewmodel": "assets/models/weapons/mag7.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    2.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": 0.4250000,
+      "pitch": 3.0000000
+    },
+    {
+      "yaw": -0.8500000,
+      "pitch": 3.0000000
+    },
+    {
+      "yaw": 0.8500000,
+      "pitch": 3.0000000
+    },
+    {
+      "yaw": -0.8500000,
+      "pitch": 3.0000000
+    }
+  ]
+}

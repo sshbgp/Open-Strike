@@ -1,0 +1,124 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "g3sg1",
+  "name": "G3SG1",
+  "category": 6,
+  "slot": 0,
+  "team": 1,
+  "price": 5000,
+  "kill_reward": 300,
+  "move_speed": 215,
+  "zoom_fov": 40,
+  "melee": false,
+  "viewmodel_origin": [4.1, 8.0, -2.0],
+  "damage": 80,
+  "rpm": 240,
+  "magazine": 20,
+  "reserve": 90,
+  "reload_seconds": 4.7,
+  "deploy_seconds": 1.25,
+  "range": 8192,
+  "armor_penetration": 0.825,
+  "first_shot_spread": 0.06,
+  "spread_per_shot": 2.0,
+  "max_spread": 5.0,
+  "spread_recovery_per_second": 4.0,
+  "moving_inaccuracy": 6.0,
+  "jumping_inaccuracy": 12.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 2.5,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/g3sg1.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": -0.0183271,
+      "pitch": 0.4509694
+    },
+    {
+      "yaw": -0.0183271,
+      "pitch": 0.4265931
+    },
+    {
+      "yaw": -0.0183271,
+      "pitch": 0.4022157
+    },
+    {
+      "yaw": -0.0183271,
+      "pitch": 0.3778397
+    },
+    {
+      "yaw": -0.0183271,
+      "pitch": 0.3534626
+    },
+    {
+      "yaw": -0.0640225,
+      "pitch": 0.3290856
+    },
+    {
+      "yaw": -0.0855263,
+      "pitch": 0.3047094
+    },
+    {
+      "yaw": -0.0855263,
+      "pitch": 0.2803323
+    },
+    {
+      "yaw": -0.0855263,
+      "pitch": 0.2559557
+    },
+    {
+      "yaw": -0.0855263,
+      "pitch": 0.2315791
+    },
+    {
+      "yaw": -0.0855263,
+      "pitch": 0.2072022
+    },
+    {
+      "yaw": -0.0350209,
+      "pitch": 0.1828253
+    },
+    {
+      "yaw": 0.1440444,
+      "pitch": 0.1584489
+    },
+    {
+      "yaw": 0.1440443,
+      "pitch": 0.1340721
+    },
+    {
+      "yaw": 0.1440444,
+      "pitch": 0.1096954
+    },
+    {
+      "yaw": 0.1440443,
+      "pitch": 0.0853186
+    },
+    {
+      "yaw": 0.1440443,
+      "pitch": 0.0609417
+    },
+    {
+      "yaw": 0.1440444,
+      "pitch": 0.0365648
+    },
+    {
+      "yaw": 0.1440442,
+      "pitch": 0.0121884
+    }
+  ]
+}

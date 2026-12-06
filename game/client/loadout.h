@@ -41,8 +41,8 @@ class LocalLoadout {
         }
     }
 
-    // Removes the held gun (the knife and equipment stay) and switches to the best remaining slot. Returns the
-    // dropped weapon with its ammo, or kNoWeapon when nothing can be dropped.
+    // Removes the held gun (the knife and equipment stay) and switches to the best remaining slot.
+    // Returns the dropped weapon with its ammo, or kNoWeapon when nothing can be dropped.
     WeaponId drop_active(WeaponState& dropped) {
         const WeaponId id = slots_[index(active_)];
         if (!is_valid_weapon(id) || active_ == WeaponSlot::melee ||
@@ -189,8 +189,8 @@ class LocalLoadout {
     }
 
     std::vector<Weapon> arsenal_;
-    std::array<WeaponId, static_cast<std::size_t>(WeaponSlot::count)> slots_{
-        kNoWeapon, kNoWeapon, kNoWeapon, kNoWeapon};
+    std::array<WeaponId, static_cast<std::size_t>(WeaponSlot::count)> slots_{kNoWeapon, kNoWeapon,
+                                                                             kNoWeapon, kNoWeapon};
     std::array<WeaponState, static_cast<std::size_t>(WeaponSlot::count)> states_{};
     uint8_t team_ = 2;
     WeaponSlot active_ = WeaponSlot::secondary;

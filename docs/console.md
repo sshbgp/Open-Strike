@@ -69,7 +69,7 @@ and reports the line of any failing command.
   connected to a server, as in CS2.
 - `fps_max_ui` caps menus, settings and the console.
 - `vsync 1` syncs to the display; leave it `0` for the lowest latency and use `fps_max`.
-- `cl_showfps 1` shows FPS and frame time; `net_graph 1` adds tick, ping and prediction data.
+- `cl_showfps 1` draws a green `299 fps on maps/name.bsp` line at the top left (yellow under 60, red under 50). `2` adds a smoothed value and the low and high. `net_graph 1` is the readout at the bottom of the screen (right by default; `net_graphpos` 0/1/2 is left/right/center, `net_graphheight` is pixels up from the bottom).
 
 ## Launch options
 

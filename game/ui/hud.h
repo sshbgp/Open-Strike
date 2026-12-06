@@ -96,6 +96,10 @@ struct HudState {
     bool alive = true;
     bool reloading = false;
     bool buy_menu_open = false;
+    bool inventory_open = false; // pick which gun each exclusive slot sells
+    std::string loadout_pistol = "usp_s";
+    std::string loadout_rifle = "rifle";
+    std::string loadout_heavy = "deagle";
     bool free_buy = false; // practice: everything is free
     bool show_scoreboard = false;
     float safezone_x = 1.0f;
@@ -145,6 +149,8 @@ struct HudState {
 struct HudActions {
     int buy_item = -1; // weapon catalog id or net::kBuyBodyArmor (254); -1 none
     bool close_buy_menu = false;
+    bool toggle_inventory = false;
+    const char* equip_loadout = nullptr; // weapon id to put in its loadout slot
 };
 
 inline constexpr int kHudBuyBodyArmor = 254;

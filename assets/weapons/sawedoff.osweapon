@@ -1,0 +1,72 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "sawedoff",
+  "name": "Sawed-Off",
+  "category": 3,
+  "slot": 0,
+  "team": 1,
+  "price": 1100,
+  "kill_reward": 900,
+  "move_speed": 210,
+  "zoom_fov": 0,
+  "melee": false,
+  "viewmodel_origin": [1.9, 8.0, -1.0],
+  "damage": 32,
+  "rpm": 71,
+  "magazine": 7,
+  "reserve": 32,
+  "reload_seconds": 3.0,
+  "deploy_seconds": 1.0,
+  "range": 700,
+  "armor_penetration": 0.75,
+  "first_shot_spread": 6.0,
+  "spread_per_shot": 1.0,
+  "max_spread": 8.0,
+  "spread_recovery_per_second": 4.0,
+  "moving_inaccuracy": 2.0,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 1.0,
+  "pellets": 8,
+  "viewmodel": "assets/models/weapons/sawedoff.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    2.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": -0.6500000,
+      "pitch": 2.5000000
+    },
+    {
+      "yaw": 1.3000000,
+      "pitch": 2.5000000
+    },
+    {
+      "yaw": -1.3000000,
+      "pitch": 2.5000000
+    },
+    {
+      "yaw": 1.3000000,
+      "pitch": 2.5000000
+    },
+    {
+      "yaw": -1.3000000,
+      "pitch": 2.5000000
+    },
+    {
+      "yaw": 1.3000000,
+      "pitch": 2.5000000
+    }
+  ]
+}

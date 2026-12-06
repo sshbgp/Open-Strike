@@ -1,8 +1,15 @@
+#include "engine/weapons/weapon_file.h"
 #include "game/client/impacts.h"
+#include "game/maps/skinned_gltf.h"
+#include "game/maps/viewmodel_animator.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <string_view>
 
 namespace {
 
@@ -137,3 +144,74 @@ TEST(Viewmodel, WorldPointLandsOnTheSamePixel) {
 }
 
 } // namespace
+
+#ifdef OS_SOURCE_DIR
+namespace {
+
+using namespace ose;
+using namespace ose::client;
+
+// Every shipped viewmodel, placed by its weapon file at the CS2 default offsets, must put its
+// barrel tip in the lower-right of a 16:9 screen. A badly authored weapon fails here instead of
+// looking wrong in game.
+TEST(Viewmodel, EveryWeaponMuzzleSitsLowerRight) {
+    const std::filesystem::path root{OS_SOURCE_DIR};
+    int checked = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(root / "assets/weapons")) {
+        if (entry.path().extension() != ".osweapon") {
+            continue;
+        }
+        WeaponDef def;
+        std::string error;
+        ASSERT_TRUE(load_weapon(entry.path().string(), def, error)) << entry.path() << error;
+        if (def.melee) {
+            continue; // blades have no muzzle
+        }
+        const std::string stem = def.model.empty() ? def.id : def.model;
+        const auto glb = root / "assets/models/viewmodels" / (stem + ".glb");
+        maps::SkinnedModel rig;
+        if (!std::filesystem::exists(glb) || !maps::load_skinned_gltf(glb.string(), rig, error)) {
+            continue; // static fallback mesh: placed by the generic path
+        }
+        const auto clips = maps::find_viewmodel_clips(rig);
+        auto palette = maps::sample_skin_palette(rig, clips[maps::ViewmodelAction::idle], 0.0f);
+        maps::to_first_person_view(palette);
+        RenderViewmodel vm;
+        const auto& o = def.viewmodel_origin; // same mapping as main.cpp at default offsets
+        vm.position = {o[0], o[2], -o[1]};
+        vm.fov_degrees = source_vertical_fov(68.0f);
+        std::vector<Vec3> points;
+        for (const maps::SkinVertex& s : rig.vertices) {
+            const std::size_t k = static_cast<std::size_t>(
+                std::max_element(s.weights.begin(), s.weights.end()) - s.weights.begin());
+            const std::string_view joint = s.joints[k] < rig.joints.size()
+                                               ? std::string_view{rig.joints[s.joints[k]].name}
+                                               : "";
+            if (joint.ends_with("_l") || joint.ends_with("_r")) {
+                continue; // arms
+            }
+            RenderSkinnedVertex v;
+            v.position = s.vertex.position;
+            v.joints = s.joints;
+            v.weights = s.weights;
+            points.push_back(viewmodel_point(vm, skin_point(v, palette)));
+        }
+        ASSERT_FALSE(points.empty()) << def.id;
+        const Vec3 m = viewmodel_muzzle(points);
+        const float t = std::tan(vm.fov_degrees * kPi / 360.0f);
+        const float sx = m.x / (-m.z * t * (16.0f / 9.0f));
+        const float sy = m.y / (-m.z * t);
+        std::printf("%-14s muzzle screen %.2f %.2f depth %.2f\n", def.id.c_str(), sx, sy, -m.z);
+        EXPECT_LT(m.z, 0.0f) << def.id << " muzzle behind the eye";
+        // CS-style: barrel tip right of and below the crosshair, never on it.
+        EXPECT_GT(sx, 0.10f) << def.id << " muzzle too close to the centre";
+        EXPECT_LT(sx, 0.40f) << def.id << " muzzle too far right";
+        EXPECT_LT(sy, -0.15f) << def.id << " muzzle too high";
+        EXPECT_GT(sy, -0.45f) << def.id << " muzzle too low";
+        ++checked;
+    }
+    EXPECT_GT(checked, 10);
+}
+
+} // namespace
+#endif
