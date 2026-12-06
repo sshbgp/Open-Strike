@@ -14,7 +14,7 @@ Priorities:
 
 ## Stage 1: Trustworthy shooting and netcode correctness (P0/P1)
 
-> **Progress, 2026-12-06** (uncommitted; [report](implementation/STAGE_1_SHOT_SECURITY.md), [tests](implementation/STAGE_1_TEST_REPORT.md)).
+> **Progress, 2026-12-06** (commit `c298553`, CI passed; **Stage 1 not complete**; checklist in [report §9](implementation/STAGE_1_SHOT_SECURITY.md); [report](implementation/STAGE_1_SHOT_SECURITY.md), [tests](implementation/STAGE_1_TEST_REPORT.md)).
 >
 > **Done:**
 > - item 1 (server seed);
@@ -33,7 +33,8 @@ Priorities:
 > - item 9 (convex bullet tracing);
 > - map hash;
 > - randomized protocol fuzz test;
-> - per-client position culling (needs PVS, Stage 7).
+> - integration tests against the real server under latency, loss and jitter;
+> - per-client position culling: **deferred to Stage 7** (needs PVS), not a Stage 1 blocker.
 
 **Objectives:** the server, not the client, decides every random and state-dependent part of a shot. Prediction matches the real server.
 
@@ -203,15 +204,15 @@ Then optimise:
 
 | # | Task | Priority | Stage |
 |---|---|---|---|
-| 1 | Server-derived spread seed | P0 | 1 |
-| 2 | Server-side scope state | P0 | 1 |
-| 3 | Shot origin from the server eye; reject non-finite vectors | P1 | 1 |
-| 4 | Welcome carries tick rate, catalog hash and map hash | P1 | 1 |
-| 5 | `GameServer` + `PredictingClient` integration tests (latency, loss) | P1 | 1 |
+| 1 | ~~Server-derived spread seed~~ (done, `c298553`) | P0 | 1 |
+| 2 | ~~Server-side scope state~~ (done) | P0 | 1 |
+| 3 | ~~Shot origin from the server eye; reject non-finite vectors~~ (done) | P1 | 1 |
+| 4 | Welcome carries ~~tick rate, catalog hash~~ (done) and map hash (open) | P1 | 1 |
+| 5 | `GameServer` + `PredictingClient` integration tests (loopback done; latency, loss open) | P1 | 1 |
 | 6 | Player boxes in prediction | P1 | 1 |
 | 7 | Bullet tracing against convex brushes | P1 | 1 |
 | 8 | High-resolution server timer plus tick histogram | P1 | 1/9 |
-| 9 | Remove the per-tick collision-world copy | P1 | 1 |
+| 9 | ~~Remove the per-tick collision-world copy~~ (done) | P1 | 1 |
 | 10 | Input queue depth control | P1 | 1 |
 | 11 | Bomb entity (carry, drop, pick up) | P1 | 2 |
 | 12 | Timed plant, timed defuse, defuse kit | P1 | 2 |
@@ -220,7 +221,7 @@ Then optimise:
 | 15 | Server-side grenades (HE, flash, smoke) | P1 | 3 |
 | 16 | Authored spray patterns plus pattern editor | P1 | 4 |
 | 17 | Client smoke test and asset validator in CI | P1 | 9/6 |
-| 18 | Per-client snapshot filtering (enemy money; later PVS) | P2 | 1/7 |
+| 18 | Per-client snapshot filtering (enemy money done; positions need PVS) | P2 | 1/7 |
 | 19 | Point lights plus lightmap bake | P2 | 7 |
 | 20 | Team character variants | P2 | 5 |
 

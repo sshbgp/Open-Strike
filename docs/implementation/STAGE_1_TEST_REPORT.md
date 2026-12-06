@@ -1,12 +1,22 @@
 # Stage 1 test report
 
-Date: 2026-12-06. Build: `windows-gcc-release` (MSYS2 GCC 16.2, `-Werror`). Working tree based on `9e085c0`, not committed.
+Date: 2026-12-06. Code: commit `c298553` on `main`.
+
+## Verification levels
+
+| Level | Status |
+|---|---|
+| Locally verified | Yes: `windows-gcc-release`, MSYS2 GCC 16.2, `-Werror`; results in §1 |
+| Verified by GitHub CI | Yes: run 47622806140 on `c298553`: `format`, `windows-msys2` (debug build + `ctest`), `cppcheck` all succeeded |
+| Scripted runtime tests | Yes, localhost only: §1 process-level runs 1 and 2 (scripted clients and the game driven through the control port) |
+| Real human multiplayer | **No** |
+| Not yet verified | Latency, loss and jitter against the real server; five-minute stability; tick lateness; map mismatch; fuzzing; bandwidth. See [STAGE_1_SHOT_SECURITY.md §9](STAGE_1_SHOT_SECURITY.md) |
 
 ## 1. Results
 
 | Check | Command | Result |
 |---|---|---|
-| Unit and integration tests | `ai-test` | **300/300 passed** (274 before `shot_security_tests.cpp` was added) |
+| Unit and integration tests | `ai-test` | **300/300 passed** (274 before `shot_security_tests.cpp` was added; that file holds 27) |
 | Formatting | `git ls-files '*.cpp' '*.h' \| xargs clang-format --dry-run --Werror` (19.1.7, as CI) | 0 violations |
 | Static analysis | the CI `cppcheck --enable=warning,portability …` command | 0 errors or warnings |
 | Asset validator | `openstrike_asset_validator.exe assets` | 177 files, 0 errors, 0 warnings |
@@ -14,7 +24,7 @@ Date: 2026-12-06. Build: `windows-gcc-release` (MSYS2 GCC 16.2, `-Werror`). Work
 | Dedicated server tick | 12 s idle run plus two loaded runs | 128–130 ticks per logged second (same as the audit baseline) |
 | Process-level run 1 | `openstrike_server` + 2 × `net_client` (attacker fires at tick 500) | Server log: `player 1 hit player 2 head for 120.0`; round won 1:0; attacker money $4,350 |
 | Process-level run 2 | `openstrike_server` + **game client** (`--control --connect`) + `net_client` defender; `setang 0 0`, `+attack` 0.5 s | Game reports `glock17`, ammo 20 → 16. Server `shots4/1/3`: the first shot was accepted and killed (`head for 120.0`); the other 3 were rejected because the round had ended. The dropped USP-S reached the game. The user config was backed up and restored. |
-| CI (GitHub Actions) | not run: nothing pushed | **unverified** |
+| CI (GitHub Actions) | run 47622806140 on `c298553` | format, windows-msys2, cppcheck: success |
 
 ## 2. Proof that the tests reproduce the original vulnerabilities
 
@@ -70,7 +80,6 @@ No assertion was removed or weakened. The tests now send input and the weapon id
 - A match with several human players.
 - Behaviour on a real network with loss and reordering (only localhost).
 - Bandwidth.
-- GitHub CI.
 - The menu's Connect button path; the game was started with `--connect`.
 
 **Unit tests do not prove online competitive security.** They prove the server rejects the specific manipulations above.

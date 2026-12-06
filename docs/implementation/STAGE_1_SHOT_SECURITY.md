@@ -1,6 +1,7 @@
 # Stage 1: server-authoritative shooting
 
-- **Implemented:** 2026-12-06, on top of `9e085c0`. Not committed.
+- **Implemented:** 2026-12-06 in commit `c298553` on `main`; GitHub Actions run 47622806140 passed (format, windows-msys2 build + tests, cppcheck).
+- **Status:** implemented and tested; **Stage 1 is not complete**: see §8.
 - **Protocol:** v9 → **v10**. Old clients and servers can't connect to new ones: version mismatches are rejected by every deserializer.
 - **Related:** audit findings F-1 … F-5, F-9, F-11, F-12 in [MASTER_TECHNICAL_AUDIT.md](../MASTER_TECHNICAL_AUDIT.md). Test evidence: [STAGE_1_TEST_REPORT.md](STAGE_1_TEST_REPORT.md).
 
@@ -123,7 +124,7 @@ Remaining disclosure, documented rather than fixed:
 | `game/ui/hud.cpp` | Hidden money shows "-" |
 | `server/dedicated/main.cpp` | Stats line: shots received/accepted/rejected and input queue depth |
 | `tools/net_client/main.cpp` | New `send_shot` signature |
-| `tests/…` | New `shot_security_tests.cpp` (26 tests); updated server and protocol tests |
+| `tests/…` | New `shot_security_tests.cpp` (27 tests: 24 `ShotSecurity`, 2 `ShotSecurityLoopback`, 1 `GameServerPerf`); updated server and protocol tests |
 
 ## 6. Performance
 
@@ -146,3 +147,44 @@ Remaining disclosure, documented rather than fixed:
 7. **Late shots:** if a shot arrives after later inputs, its origin is still correct (history), but the target rewind uses the existing RTT clamp (≤ 200 ms). Sub-tick timestamps remain roadmap M7.3.
 8. **Scope-in time 0.1 s is a new balance rule.** Quick-scopes faster than that are no-scope shots (the client shows the same). Tune `kScopeInSeconds` if it feels wrong.
 9. **Not verified:** a real match with several human players, packet loss and reordering on a real network, and bandwidth.
+
+## 8. Remaining Stage 1 work (reassessed after `c298553`)
+
+Checked against the code at `c298553`.
+
+| Item | Code today | Classification | Reason |
+|---|---|---|---|
+| Player collision in prediction | `PredictingClient` predicts against the map only; `GameServer::tick` adds other players' boxes | **Required** | Stage 1's goal is "prediction matches the server". Every body-block causes a correction (seen up to 9.6 units). |
+| Input queue jitter | `tick()` pops one command per tick; stats showed `q1`/`q2` standing queues | **Required** | Adds 8–16 ms to movement *and* shot resolution, which waits for its input tick. Fix must stay speed-hack safe (inputs processed ≤ ticks elapsed). |
+| Server tick pacing | `server/dedicated/main.cpp` loops on `sleep_for(1 ms)`; no timer-resolution request, no lateness metric | **Required: measurement**; the timer fix itself is deferrable if p99 lateness is under 1 ms | Average rate is right (128–130 ticks/s logged) but per-tick lateness has never been measured. |
+| Convex bullet collision | Bullets trace brush bounding boxes (audit F-8) | **Required** | Shooting correctness is the Stage 1 objective. Wrong only on non-axis-aligned brushes (ramps, angled walls); the default box map is unaffected, so it is invisible today. |
+| Map fingerprint in the welcome | Absent: only `tick_rate` and `catalog_hash` | **Required** | Small. A client with a different map predicts different walls and its shot origins drift from the server's eye. |
+| Protocol fuzz test | Absent; malformed, truncated, replayed, old-version and non-finite cases are tested one by one | **Required** | Cheap, and it covers the trust boundary for every packet type, not only shots. |
+| Enemy position filtering | All positions sent to everyone | **Defer** to Stage 7 | Needs PVS from the map compiler and an audible-range rule; positional audio uses the data. Documented in §4. |
+| `GameServer` + client under latency/loss | Loopback UDP test exists (no latency, no loss); `SimulatedNetwork` is only used by lab tests | **Required** (it is the test for most rows above) | No test runs the real server through delay or loss. |
+
+Nothing listed as open was found to be already solved.
+
+## 9. Stage 1 completion checklist
+
+Each line is a pass/fail check. None of the unchecked items has been run.
+
+**Automated (`ai-test` and CI)**
+- [x] Shot authority, scope, validation, weapon state, ordering, replay tests (`ShotSecurity.*`), all passing at `c298553`.
+- [x] Tests fail when the v9 seed, origin and scope behaviour is restored (done once, locally).
+- [ ] Map hash mismatch is refused (a loopback test like `ClientRefusesServerWithDifferentWeapons`).
+- [ ] Fuzz test: at least 100,000 random and mutated packets of every type through `GameServer::handle_datagram`; no crash, no state change for invalid packets, no NaN in any session.
+- [ ] Convex tracing: a shot over a ramp's empty bounding-box corner hits the target; a shot into the ramp face is stopped.
+
+**Client/server integration (real `GameServer` + `NetworkClient` or `PredictingClient`)**
+- [ ] Through `SimulatedNetwork` at 0, 50 and 100 ms with 0% and 2% loss: walking into another player keeps the prediction error under 0.1 unit after each acknowledgement.
+- [ ] Same conditions with ±10 ms jitter: the server input queue returns to 0 within 1 s after each burst, and inputs processed never exceed ticks elapsed.
+- [ ] Same conditions: 100 legitimate shots at a stationary target are all accepted (0 rejected); 100 shots with each forged field are all rejected.
+
+**Runtime (dedicated server + two clients on localhost; scripted through `net_client` and the control port)**
+- [ ] Five minutes, two clients moving and shooting: no crash, no disconnect, `vf0` throughout, average prediction correction under 0.1 unit when not touching another player.
+- [ ] Shots: accepted / rejected counts logged; every rejection has a known reason (round over, dead, rate); 0 legitimate rejections.
+- [ ] Tick pacing: a per-tick lateness histogram over the five minutes at 128 Hz, then at 64 Hz; p99 lateness under 1 ms, rate within ±1 tick/s.
+- [ ] Input queue depth reported per second stays at 0–1, with no standing value.
+
+**Out of Stage 1:** real human multiplayer over the internet (a release check), and enemy position filtering (Stage 7).
