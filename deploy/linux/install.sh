@@ -18,12 +18,14 @@ cmake --build "$repo/build/linux-server-release" --target openstrike_server os_t
 (cd "$repo" && build/linux-server-release/tests/os_tests --gtest_brief=1)
 
 id openstrike >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin openstrike
-install -d -o root -g root "$prefix" "$prefix/assets/maps" "$prefix/assets/weapons"
-install -m 0755 "$repo/build/linux-server-release/server/dedicated/openstrike_server" "$prefix/"
+# Each install is a release folder; /opt/openstrike/current points at the live one.
+release="$prefix/releases/$(date +%Y%m%d-%H%M%S)"
+install -d "$release/assets/maps" "$release/assets/weapons"
+install -m 0755 "$repo/build/linux-server-release/server/dedicated/openstrike_server" "$release/"
 # Weapon files are part of the catalog hash: they must match what players have.
-find "$prefix/assets/weapons" -name '*.osweapon' -delete
-cp "$repo"/assets/weapons/*.osweapon "$prefix/assets/weapons/" 2>/dev/null || true
-cp "$repo"/assets/maps/*.bsp "$repo"/assets/maps/*.wmap "$prefix/assets/maps/" 2>/dev/null || true
+cp "$repo"/assets/weapons/*.osweapon "$release/assets/weapons/" 2>/dev/null || true
+cp "$repo"/assets/maps/*.bsp "$repo"/assets/maps/*.wmap "$release/assets/maps/" 2>/dev/null || true
+ln -sfn "$release" "$prefix/current"
 
 install -m 0644 "$repo/deploy/linux/openstrike-server.service" /etc/systemd/system/
 if [[ ! -f /etc/default/openstrike-server ]]; then

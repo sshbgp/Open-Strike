@@ -9,10 +9,10 @@ Wants=network-online.target
 Type=simple
 User=openstrike
 Group=openstrike
-WorkingDirectory=/opt/openstrike
+WorkingDirectory=/opt/openstrike/current
 Environment="OPENSTRIKE_ARGS=--port 27015 --map assets/maps/default.bsp"
 EnvironmentFile=-/etc/default/openstrike-server
-ExecStart=/opt/openstrike/openstrike_server $OPENSTRIKE_ARGS
+ExecStart=/opt/openstrike/current/openstrike_server $OPENSTRIKE_ARGS
 Restart=on-failure
 RestartSec=3
 # The simulation is 128 Hz: give it CPU priority over background jobs.

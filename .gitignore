@@ -85,3 +85,4 @@ wrench_recent.txt
 
 # Blender auto-backups
 *.blend1
+deploy/vps.env
