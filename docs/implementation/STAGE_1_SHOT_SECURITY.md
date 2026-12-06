@@ -141,7 +141,7 @@ Remaining disclosure, documented rather than fixed:
 1. **Input queue after jitter** (remaining part of F-11). A burst of packets can leave 1–2 inputs queued, adding 8–16 ms of input and shot latency until a gap; this was seen as `q1`/`q2` in the runtime log. Fix with bounded catch-up, processing extra inputs only while total processed ≤ ticks elapsed, which keeps it speed-hack safe.
 2. **Prediction ignores other players' bodies** (F-4 remainder). This produces corrections when players touch; seen as an error of up to 9.6 units in the two-client run.
 3. **Server tick pacing** (F-10): no high-resolution timer yet.
-4. **Bullets use brush bounding boxes** (F-8).
+4. ~~Bullets use brush bounding boxes~~ (F-8): **fixed** after `5078c6d`. Server walls carry the brush's planes (`maps::combat_wall`, `ray_vs_convex`); slope brushes now also block above their base box, which they did not before.
 5. **Enemy positions always sent** (see §4). Needs PVS.
 6. **Aim is the client's** (inherent to FPS). Aimbots need statistical detection, not protocol checks.
 7. **Late shots:** if a shot arrives after later inputs, its origin is still correct (history), but the target rewind uses the existing RTT clamp (≤ 200 ms). Sub-tick timestamps remain roadmap M7.3.
@@ -157,7 +157,7 @@ Checked against the code at `c298553`.
 | Player collision in prediction | `PredictingClient` predicts against the map only; `GameServer::tick` adds other players' boxes | **Required** | Stage 1's goal is "prediction matches the server". Every body-block causes a correction (seen up to 9.6 units). |
 | Input queue jitter | `tick()` pops one command per tick; stats showed `q1`/`q2` standing queues | **Required** | Adds 8–16 ms to movement *and* shot resolution, which waits for its input tick. Fix must stay speed-hack safe (inputs processed ≤ ticks elapsed). |
 | Server tick pacing | `server/dedicated/main.cpp` loops on `sleep_for(1 ms)`; no timer-resolution request, no lateness metric | **Required: measurement**; the timer fix itself is deferrable if p99 lateness is under 1 ms | Average rate is right (128–130 ticks/s logged) but per-tick lateness has never been measured. |
-| Convex bullet collision | Bullets trace brush bounding boxes (audit F-8) | **Required** | Shooting correctness is the Stage 1 objective. Wrong only on non-axis-aligned brushes (ramps, angled walls); the default box map is unaffected, so it is invisible today. |
+| Convex bullet collision | **Implemented and tested**: `ray_vs_convex` in `engine/weapons/combat.cpp`, `maps::combat_wall` in `game/maps/map_geometry.cpp`; map walls are no longer copied per shot (`CombatWorld::shared_walls`) | Was required | Shooting correctness is the Stage 1 objective. Wrong only on non-axis-aligned brushes (ramps, angled walls); the default box map is unaffected, so it is invisible today. |
 | Map fingerprint in the welcome | Absent: only `tick_rate` and `catalog_hash` | **Required** | Small. A client with a different map predicts different walls and its shot origins drift from the server's eye. |
 | Protocol fuzz test | Absent; malformed, truncated, replayed, old-version and non-finite cases are tested one by one | **Required** | Cheap, and it covers the trust boundary for every packet type, not only shots. |
 | Enemy position filtering | All positions sent to everyone | **Defer** to Stage 7 | Needs PVS from the map compiler and an audible-range rule; positional audio uses the data. Documented in §4. |
@@ -174,7 +174,7 @@ Each line is a pass/fail check. None of the unchecked items has been run.
 - [x] Tests fail when the v9 seed, origin and scope behaviour is restored (done once, locally).
 - [ ] Map hash mismatch is refused (a loopback test like `ClientRefusesServerWithDifferentWeapons`).
 - [ ] Fuzz test: at least 100,000 random and mutated packets of every type through `GameServer::handle_datagram`; no crash, no state change for invalid packets, no NaN in any session.
-- [ ] Convex tracing: a shot over a ramp's empty bounding-box corner hits the target; a shot into the ramp face is stopped.
+- [x] Convex tracing (`ConvexBullets.*`): a shot through an angled pillar's empty bounding-box corner hits; the pillar face and a ramp face above its base box stop the bullet; box brushes unchanged. Two of the four tests fail with the old bounding-box code.
 
 **Client/server integration (real `GameServer` + `NetworkClient` or `PredictingClient`)**
 - [ ] Through `SimulatedNetwork` at 0, 50 and 100 ms with 0% and 2% loss: walking into another player keeps the prediction error under 0.1 unit after each acknowledgement.

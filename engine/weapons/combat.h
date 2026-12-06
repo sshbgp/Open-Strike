@@ -10,8 +10,9 @@
 namespace ose {
 
 struct StaticMaterialBox {
-    Aabb box;
-    float resistance = 1.0f; // 0 = paper, higher = stops bullets faster
+    Aabb box;                  // bounds; the solid itself when `planes` is empty
+    std::vector<Plane> planes; // convex solid (outward normals, inside: dot(n, p) <= d)
+    float resistance = 1.0f;   // 0 = paper, higher = stops bullets faster
 };
 
 struct HitboxSet {
@@ -29,6 +30,8 @@ struct CombatTarget {
 
 struct CombatWorld {
     std::vector<StaticMaterialBox> walls;
+    // Map walls shared with the caller (not copied per shot); traced together with `walls`.
+    const std::vector<StaticMaterialBox>* shared_walls = nullptr;
     std::vector<CombatTarget> targets;
 };
 
@@ -43,6 +46,14 @@ struct RayHit {
 // units of the direction vector. Callers pass a normalized direction.
 [[nodiscard]] RayHit ray_vs_aabb(const Vec3& origin, const Vec3& direction, float max_distance,
                                  const Aabb& box);
+
+// Ray against a convex solid given by outward planes; `bounds` is the broad phase.
+[[nodiscard]] RayHit ray_vs_convex(const Vec3& origin, const Vec3& direction, float max_distance,
+                                   const Aabb& bounds, const std::vector<Plane>& planes);
+
+// Solid of a sloped box brush: the box with its top rising by `rise` along +X (same rule as
+// CollisionWorld slopes and the renderer).
+[[nodiscard]] std::vector<Plane> slope_planes(const Aabb& box, float rise);
 
 // Builds the standard head/chest/stomach/legs AABBs for a player standing at
 // `feet`, scaled down by ducking (0 = standing, 1 = fully crouched).

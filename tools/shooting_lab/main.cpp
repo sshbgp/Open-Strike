@@ -104,7 +104,7 @@ void run_hits() {
     // Large health so each case measures damage without killing the target.
     world.targets.push_back(make_target(200.0f, 100000.0f));
     world.walls.push_back(
-        StaticMaterialBox{Aabb{{100.0f, -20.0f, 0.0f}, {104.0f, 20.0f, 100.0f}}, 1.0f});
+        StaticMaterialBox{Aabb{{100.0f, -20.0f, 0.0f}, {104.0f, 20.0f, 100.0f}}, {}, 1.0f});
 
     std::printf("case,hit,group,damage,walls,distance\n");
     const float heights[] = {64.0f, 46.0f, 24.0f, 8.0f};

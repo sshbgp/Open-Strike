@@ -21,6 +21,7 @@ Priorities:
 > - item 2 (server scope with 0.1 s scope-in);
 > - item 3 (server eye origin, non-finite rejection, shots resolved at their input tick);
 > - item 4 (tick rate and weapon-catalog hash; **the map hash is still open**);
+> - item 9 (convex bullet tracing, after `5078c6d`);
 > - item 8 (no per-tick world copy: about 220 → about 30 µs per tick);
 > - enemy money hidden;
 > - inputs no longer sent before the welcome, which removes a permanent 1–3 tick input delay at connect;
@@ -30,7 +31,6 @@ Priorities:
 > - item 5 (player boxes in prediction);
 > - item 6, now narrowed to jitter catch-up: bounded so total inputs processed ≤ ticks elapsed;
 > - item 7 (high-resolution timer and tick histogram);
-> - item 9 (convex bullet tracing);
 > - map hash;
 > - randomized protocol fuzz test;
 > - integration tests against the real server under latency, loss and jitter;

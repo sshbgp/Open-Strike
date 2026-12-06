@@ -1,4 +1,5 @@
 #include "engine/weapons/combat.h"
+#include "game/maps/map_geometry.h"
 
 #include <gtest/gtest.h>
 
@@ -140,7 +141,7 @@ TEST(Combat, KilledFlagAndHealthFloor) {
 TEST(Combat, BulletPenetratesThinWallWithDamageLoss) {
     CombatWorld world;
     world.walls.push_back(
-        StaticMaterialBox{Aabb{{50.0f, -20.0f, 0.0f}, {54.0f, 20.0f, 100.0f}}, 1.0f});
+        StaticMaterialBox{Aabb{{50.0f, -20.0f, 0.0f}, {54.0f, 20.0f, 100.0f}}, {}, 1.0f});
     world.targets.push_back(make_target());
 
     const ResolvedShot result = resolve_shot(shot_at(46.0f), damage_weapon(), world);
@@ -154,7 +155,7 @@ TEST(Combat, BulletPenetratesThinWallWithDamageLoss) {
 TEST(Combat, StrongWallStopsBullet) {
     CombatWorld world;
     world.walls.push_back(
-        StaticMaterialBox{Aabb{{50.0f, -20.0f, 0.0f}, {54.0f, 20.0f, 100.0f}}, 1.0f});
+        StaticMaterialBox{Aabb{{50.0f, -20.0f, 0.0f}, {54.0f, 20.0f, 100.0f}}, {}, 1.0f});
     world.targets.push_back(make_target());
 
     WeaponDef def = damage_weapon();
@@ -167,7 +168,7 @@ TEST(Combat, StrongWallStopsBullet) {
 TEST(Combat, ZeroPenetrationStopsAtWall) {
     CombatWorld world;
     world.walls.push_back(
-        StaticMaterialBox{Aabb{{50.0f, -20.0f, 0.0f}, {54.0f, 20.0f, 100.0f}}, 1.0f});
+        StaticMaterialBox{Aabb{{50.0f, -20.0f, 0.0f}, {54.0f, 20.0f, 100.0f}}, {}, 1.0f});
     world.targets.push_back(make_target());
 
     WeaponDef def = damage_weapon();
@@ -190,4 +191,90 @@ TEST(Combat, PlayerHitboxesScaleWithCrouch) {
     const Aabb& crouched_head = crouched.boxes[hit_group_index(HitGroup::head)];
     EXPECT_NEAR(crouched_head.max.z, 54.0f, 1.0e-4f);
     EXPECT_LT(crouched_head.max.z, head.max.z);
+}
+
+namespace {
+
+// Pillar turned 45 degrees around (70, 0): |x - 70| + |y| <= 20. Its bounding box corners are
+// empty.
+[[nodiscard]] StaticMaterialBox diamond_pillar() {
+    const float d = 70.0f / std::sqrt(2.0f);
+    const float r = 20.0f / std::sqrt(2.0f);
+    const float s = 1.0f / std::sqrt(2.0f);
+    StaticMaterialBox wall;
+    wall.box = Aabb{{50.0f, -20.0f, 0.0f}, {90.0f, 20.0f, 100.0f}};
+    wall.planes = {{{s, s, 0.0f}, d + r},        {{s, -s, 0.0f}, d + r},
+                   {{-s, s, 0.0f}, r - d},       {{-s, -s, 0.0f}, r - d},
+                   {{0.0f, 0.0f, 1.0f}, 100.0f}, {{0.0f, 0.0f, -1.0f}, 0.0f}};
+    return wall;
+}
+
+[[nodiscard]] WeaponDef no_penetration_weapon() {
+    WeaponDef def = damage_weapon();
+    def.penetration_power = 0.0f;
+    return def;
+}
+
+} // namespace
+
+TEST(ConvexBullets, EmptyBoundingBoxCornerDoesNotBlock) {
+    CombatWorld world;
+    world.walls.push_back(diamond_pillar());
+    CombatTarget target = make_target();
+    for (Aabb& box : target.hitboxes.boxes) { // move the target to (108, -2)
+        box.min.y -= 2.0f;
+        box.max.y -= 2.0f;
+    }
+    world.targets.push_back(target);
+
+    ShotEvent shot; // along x + y = 106: crosses the box corner near (88, 18), misses the pillar
+    shot.origin = {66.0f, 40.0f, 46.0f};
+    shot.direction = normalized(Vec3{1.0f, -1.0f, 0.0f});
+    ASSERT_TRUE(ray_vs_aabb(shot.origin, shot.direction, 100.0f, world.walls[0].box).hit);
+    const ResolvedShot result = resolve_shot(shot, no_penetration_weapon(), world);
+    EXPECT_TRUE(result.hit_target);
+    EXPECT_EQ(result.walls_penetrated, 0);
+}
+
+TEST(ConvexBullets, AngledSolidStopsBulletAtItsFace) {
+    const StaticMaterialBox wall = diamond_pillar();
+    const RayHit hit =
+        ray_vs_convex({0.0f, 0.0f, 46.0f}, {1.0f, 0.0f, 0.0f}, 200.0f, wall.box, wall.planes);
+    ASSERT_TRUE(hit.hit);
+    EXPECT_NEAR(hit.t_enter, 50.0f, 1.0e-3f);
+    EXPECT_NEAR(hit.t_exit, 90.0f, 1.0e-3f);
+    EXPECT_NEAR(
+        ray_vs_convex({0.0f, 15.0f, 46.0f}, {1.0f, 0.0f, 0.0f}, 200.0f, wall.box, wall.planes)
+            .t_enter,
+        65.0f, 1.0e-3f); // face, not the box edge at x = 50
+
+    CombatWorld world;
+    world.walls.push_back(wall);
+    world.targets.push_back(make_target());
+    EXPECT_FALSE(resolve_shot(shot_at(46.0f), no_penetration_weapon(), world).hit_target);
+}
+
+TEST(ConvexBullets, RampFaceStopsBulletAboveItsBox) {
+    maps::MapBrush ramp; // 10 units thick, its top rising 40 units along +X
+    ramp.box = Aabb{{50.0f, -20.0f, 0.0f}, {90.0f, 20.0f, 10.0f}};
+    ramp.slope_height = 40.0f;
+    CombatWorld world;
+    world.walls.push_back(maps::combat_wall(ramp));
+    world.targets.push_back(make_target());
+
+    // At z = 30 the bullet meets the ramp surface at x = 70, above the brush's own box.
+    EXPECT_FALSE(resolve_shot(shot_at(30.0f), no_penetration_weapon(), world).hit_target);
+    // Above the ramp's highest point it flies over.
+    EXPECT_TRUE(resolve_shot(shot_at(60.0f), no_penetration_weapon(), world).hit_target);
+}
+
+TEST(ConvexBullets, BoxBrushStaysAxisAligned) {
+    maps::MapBrush box;
+    box.box = Aabb{{50.0f, -20.0f, 0.0f}, {54.0f, 20.0f, 100.0f}};
+    const StaticMaterialBox wall = maps::combat_wall(box);
+    EXPECT_TRUE(wall.planes.empty());
+    CombatWorld world;
+    world.walls.push_back(wall);
+    world.targets.push_back(make_target());
+    EXPECT_FALSE(resolve_shot(shot_at(46.0f), no_penetration_weapon(), world).hit_target);
 }

@@ -17,8 +17,9 @@ Detail files:
 
 > **Update 2026-12-06 (Stage 1 implemented in `c298553`; CI passed; not tested with real players):**
 > - **Fixed:** F-1, F-2, F-3, F-4 (tick rate and spread-size consistency), F-5 (weapon catalog; map hash still open), F-9, and part of F-12 (enemy money).
+> - **F-8 fixed** after `5078c6d` (convex and slope bullet tracing, `ConvexBullets.*`).
 > - **Root cause found and fixed** for the connect-time part of F-11.
-> - **Still open:** F-4 (player boxes in prediction), F-5 (map hash), F-8, F-10 (measurement), F-11 (jitter), F-12 (positions; deferred to Stage 7).
+> - **Still open:** F-4 (player boxes in prediction), F-5 (map hash), F-10 (measurement), F-11 (jitter), F-12 (positions; deferred to Stage 7).
 > - Stage 1 remaining work and completion checklist: [STAGE_1_SHOT_SECURITY.md §8–9](implementation/STAGE_1_SHOT_SECURITY.md).
 >
 > Evidence: [implementation/STAGE_1_TEST_REPORT.md](implementation/STAGE_1_TEST_REPORT.md). The findings below are kept as written at `9e085c0`; the status table in section 3 is updated.

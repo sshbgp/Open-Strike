@@ -1,0 +1,17 @@
+# Technical decisions
+
+Short record of decisions that shape the code. Add an entry when a change alters one of these; do not reverse one silently.
+
+Format: **Decision** - reason - where it lives.
+
+1. **Own engine (Briscard), no Unreal/Unity/Godot.** Full control of the simulation, netcode and file formats. `engine/`, `docs/architecture.md`.
+2. **Windows only, Direct3D 11, SDL3 for window/input/audio.** One target platform keeps the renderer small. WSL is used only to edit and sync. `engine/renderer`, `engine/platform`, `docs/building.md`.
+3. **GCC (MSYS2 UCRT64) + CMake + Ninja presets.** `CMakePresets.json`, `scripts/build_windows*.{sh,ps1}`.
+4. **Server-authoritative 128 Hz simulation.** `tick_seconds = 1.0 / 128.0` in `server/simulation/game_server.h`; the dedicated server takes `--tick` (default 128) in `server/dedicated/main.cpp`.
+5. **Deterministic, headless gameplay code.** Movement, weapons and rules run identically on client (prediction) and server; rendering never owns gameplay state. `docs/architecture.md`.
+6. **Client prediction + server reconciliation, interpolation and lag compensation** in `engine/networking`; the server rewinds player history to the shot's input tick (`history_.rewind` in `game_server.cpp`).
+7. **Server decides every random and state-dependent part of a shot** (seed, scope, eye origin, active weapon). Client values are only compared and rejected on mismatch. `docs/implementation/STAGE_1_SHOT_SECURITY.md`.
+8. **Protocol is versioned; handshake checks tick rate and weapon-catalog hash** (map hash still open). `engine/networking`, roadmap Stage 1.
+9. **GoogleTest suite `os_tests` must pass before a change is done.** `tests/`, `ai-test`.
+10. **Design target is CS:GO/CS2 feel; no Valve code or assets, and CS 1.6 / CS:Source are not design references.** `AGENTS.md`, `NOTICE`.
+11. **Bullets trace the real brush shape** (planes for convex and slope brushes, AABB for box brushes); movement and bullets share the same plane data. `maps::combat_wall`, `ray_vs_convex`.

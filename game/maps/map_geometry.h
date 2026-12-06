@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/math.h"
+#include "engine/weapons/combat.h"
 #include "game/maps/wmap_loader.h"
 
 #include <cstdint>
@@ -46,6 +47,8 @@ struct MaterialInfo {
 // Bullet resistance used by the authoritative combat wall set. Higher values
 // absorb more penetration energy per unit of thickness.
 [[nodiscard]] float combat_resistance(std::string_view name);
+// Bullet-blocking solid for a brush: its real convex or slope shape, not the bounding box.
+[[nodiscard]] StaticMaterialBox combat_wall(const MapBrush& brush);
 [[nodiscard]] GeometryMesh build_map_geometry(const RuntimeMap& map);
 [[nodiscard]] std::vector<GeometryChunk> build_map_chunks(const RuntimeMap& map);
 

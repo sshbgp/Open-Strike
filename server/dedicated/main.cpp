@@ -192,10 +192,7 @@ int main(int argc, char** argv) {
             config.buyzones.push_back(std::move(buyzone));
         }
         for (const maps::MapBrush& brush : runtime_map.brushes) {
-            ose::StaticMaterialBox wall;
-            wall.box = brush.box;
-            wall.resistance = maps::combat_resistance(brush.material);
-            config.combat_walls.push_back(std::move(wall));
+            config.combat_walls.push_back(maps::combat_wall(brush));
         }
     }
 

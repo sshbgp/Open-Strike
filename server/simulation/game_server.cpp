@@ -822,7 +822,7 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
     rewind_tick = std::clamp(rewind_tick, min_tick, server_tick_);
 
     CombatWorld world;
-    world.walls = config_.combat_walls;
+    world.shared_walls = &config_.combat_walls;
     for (const ClientSession& other : sessions_) {
         if (other.player_id == shooter.player_id || !other.alive) {
             continue;

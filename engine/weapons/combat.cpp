@@ -55,12 +55,15 @@ struct WallHit {
                                        float max_distance,
                                        const std::vector<StaticMaterialBox>& walls) {
     WallHit result;
-    float nearest = std::numeric_limits<float>::max();
+    float nearest = max_distance + 1.0f;
     for (const StaticMaterialBox& wall : walls) {
         if (!valid_box(wall.box)) {
             continue;
         }
-        const RayHit hit = ray_vs_aabb(origin, direction, max_distance, wall.box);
+        const RayHit hit =
+            wall.planes.empty()
+                ? ray_vs_aabb(origin, direction, max_distance, wall.box)
+                : ray_vs_convex(origin, direction, max_distance, wall.box, wall.planes);
         if (hit.hit && hit.t_enter < nearest) {
             nearest = hit.t_enter;
             result.hit = true;
@@ -128,6 +131,52 @@ RayHit ray_vs_aabb(const Vec3& origin, const Vec3& direction, float max_distance
     return result;
 }
 
+RayHit ray_vs_convex(const Vec3& origin, const Vec3& direction, float max_distance,
+                     const Aabb& bounds, const std::vector<Plane>& planes) {
+    RayHit result;
+    if (!ray_vs_aabb(origin, direction, max_distance, bounds).hit) {
+        return result;
+    }
+    float t_min = 0.0f;
+    float t_max = max_distance;
+    Vec3 normal{};
+    for (const Plane& plane : planes) {
+        const float denom = dot(plane.normal, direction);
+        const float dist = plane.distance - dot(plane.normal, origin); // > 0: origin inside
+        if (std::abs(denom) < 1.0e-8f) {
+            if (dist < 0.0f) {
+                return result; // parallel and outside
+            }
+            continue;
+        }
+        const float t = dist / denom;
+        if (denom < 0.0f) { // entering through this plane
+            if (t > t_min) {
+                t_min = t;
+                normal = plane.normal;
+            }
+        } else {
+            t_max = std::min(t_max, t);
+        }
+        if (t_min > t_max) {
+            return result;
+        }
+    }
+    result.hit = true;
+    result.t_enter = t_min;
+    result.t_exit = t_max;
+    result.normal = normal;
+    return result;
+}
+
+std::vector<Plane> slope_planes(const Aabb& box, float rise) {
+    const float width = box.max.x - box.min.x;
+    const Vec3 top = normalized(Vec3{-rise, 0.0f, width});
+    return {{{-1.0f, 0.0f, 0.0f}, -box.min.x}, {{1.0f, 0.0f, 0.0f}, box.max.x},
+            {{0.0f, -1.0f, 0.0f}, -box.min.y}, {{0.0f, 1.0f, 0.0f}, box.max.y},
+            {{0.0f, 0.0f, -1.0f}, -box.min.z}, {top, dot(top, Vec3{box.min.x, 0.0f, box.max.z})}};
+}
+
 HitboxSet make_player_hitboxes(const Vec3& feet, float ducking) {
     const float clamped_duck = std::clamp(ducking, 0.0f, 1.0f);
     const float height = 72.0f + (54.0f - 72.0f) * clamped_duck;
@@ -168,7 +217,14 @@ ResolvedShot resolve_shot(const ShotEvent& shot, const WeaponDef& weapon, Combat
     for (int pass = 0; pass < 4; ++pass) {
         const TargetHit target_hit =
             nearest_target_hit(origin, direction, remaining, world.targets);
-        const WallHit wall_hit = nearest_wall_hit(origin, direction, remaining, world.walls);
+        WallHit wall_hit = nearest_wall_hit(origin, direction, remaining, world.walls);
+        if (world.shared_walls != nullptr) {
+            const WallHit shared =
+                nearest_wall_hit(origin, direction, remaining, *world.shared_walls);
+            if (shared.hit && (!wall_hit.hit || shared.t_enter < wall_hit.t_enter)) {
+                wall_hit = shared;
+            }
+        }
 
         // A target in front of the wall (or with no wall) takes the shot.
         if (target_hit.hit && (!wall_hit.hit || target_hit.t <= wall_hit.t_enter)) {

@@ -277,6 +277,19 @@ MaterialInfo material_info(std::string_view name) {
     return {{0.52f, 0.53f, 0.55f}, 1.0f};
 }
 
+StaticMaterialBox combat_wall(const MapBrush& brush) {
+    StaticMaterialBox wall;
+    wall.box = brush.box;
+    wall.resistance = combat_resistance(brush.material);
+    if (brush.planes.size() >= 4) {
+        wall.planes = brush.planes;
+    } else if (brush.slope_height != 0.0f) {
+        wall.planes = slope_planes(brush.box, brush.slope_height);
+        wall.box.max.z += std::max(brush.slope_height, 0.0f); // bounds cover the wedge
+    }
+    return wall;
+}
+
 float combat_resistance(std::string_view name) {
     const std::string key = lower_copy(name);
     if (key == "metal" || key == "trim") {
