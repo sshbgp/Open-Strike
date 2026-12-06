@@ -52,6 +52,20 @@ git-ignored: the repository is public, so the server address must never be commi
 Layout on the server: `/opt/openstrike/releases/<date>-<commit>/` and the symlink
 `/opt/openstrike/current`, used by the unit. Options are in `/etc/default/openstrike-server`.
 
+## Match rules: cfg files (like CS)
+
+Match rules are cvars in `cfg/`, loaded at startup in this order (later wins):
+
+1. `cfg/gamemode_competitive.cfg`: CS2 competitive (MR12): `mp_maxrounds 24`, `mp_freezetime 15`,
+   `mp_roundtime 1.92` (minutes), `mp_buytime 20`, `mp_c4timer 40`, `mp_round_restart_delay 5`,
+   `mp_startmoney 800`, `mp_maxmoney 16000`.
+2. `cfg/server.cfg`, or another file given with `--cfg PATH`: this server's own changes and
+   `hostname`.
+3. Launch options: `--freeze-time 0`, or any cvar as `+mp_freezetime 0`.
+
+Values are clamped to sane ranges. Unknown names are logged and ignored. The first log line
+prints the rules in force. To change rules on the VPS, edit `cfg/` and run `deploy/vps.sh deploy`.
+
 ## Configure
 
 Edit `/etc/default/openstrike-server`, then run `sudo systemctl restart openstrike-server`. For

@@ -9,6 +9,7 @@
 #include "game/maps/map_geometry.h"
 #include "game/maps/wmap_loader.h"
 #include "server/simulation/game_server.h"
+#include "server/simulation/server_cfg.h"
 
 #include <algorithm>
 #include <atomic>
@@ -20,6 +21,8 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -55,11 +58,9 @@ int main(int argc, char** argv) {
     int snapshot_rate = 128;
     int max_clients = 16;
     std::string map_path;
-    double freeze_time = 15.0;
-    double round_time = 115.0;
-    double bomb_timer = 40.0;
-    double round_end_delay = 5.0;
-    int starting_money = 800;
+    // Match rules come from cfg files; launch options and "+cvar value" pairs override them.
+    std::string cfg_path = "cfg/server.cfg";
+    std::vector<std::pair<std::string, std::string>> cvar_overrides;
     MovementProfile movement_profile = MovementProfile::csgo_inspired;
 
     for (int i = 1; i < argc; ++i) {
@@ -73,17 +74,22 @@ int main(int argc, char** argv) {
         } else if (arg == "--max-clients" && i + 1 < argc) {
             max_clients = parse_int(argv[++i], 16, 1, 64);
         } else if (arg == "--freeze-time" && i + 1 < argc) {
-            freeze_time = std::atof(argv[++i]);
+            cvar_overrides.emplace_back("mp_freezetime", argv[++i]);
         } else if (arg == "--round-time" && i + 1 < argc) {
-            round_time = std::atof(argv[++i]);
+            cvar_overrides.emplace_back("mp_roundtime",
+                                        std::format("{}", std::atof(argv[++i]) / 60.0));
         } else if (arg == "--bomb-timer" && i + 1 < argc) {
-            bomb_timer = std::atof(argv[++i]);
+            cvar_overrides.emplace_back("mp_c4timer", argv[++i]);
         } else if (arg == "--round-end-delay" && i + 1 < argc) {
-            round_end_delay = std::atof(argv[++i]);
+            cvar_overrides.emplace_back("mp_round_restart_delay", argv[++i]);
         } else if (arg == "--map" && i + 1 < argc) {
             map_path = argv[++i];
         } else if (arg == "--starting-money" && i + 1 < argc) {
-            starting_money = std::atoi(argv[++i]);
+            cvar_overrides.emplace_back("mp_startmoney", argv[++i]);
+        } else if (arg == "--cfg" && i + 1 < argc) {
+            cfg_path = argv[++i];
+        } else if (arg.size() > 1 && arg.front() == '+' && i + 1 < argc) {
+            cvar_overrides.emplace_back(std::string{arg.substr(1)}, argv[++i]);
         } else if (arg == "--profile" && i + 1 < argc) {
             const std::string_view name{argv[++i]};
             if (!movement_profile_from_name(name, movement_profile)) {
@@ -93,7 +99,8 @@ int main(int argc, char** argv) {
             log::info("usage: openstrike_server [--port N] [--tick N] "
                       "[--snapshot-rate N] [--max-clients N] [--freeze-time S] "
                       "[--round-time S] [--bomb-timer S] [--round-end-delay S] "
-                      "[--starting-money N] [--profile csgo|cs2|openstrike] [--map PATH]");
+                      "[--starting-money N] [--profile csgo|cs2|openstrike] [--map PATH] "
+                      "[--cfg PATH] [+cvar value ...]");
             return 0;
         }
     }
@@ -150,11 +157,34 @@ int main(int argc, char** argv) {
     config.tick_seconds = 1.0 / static_cast<double>(tick_rate);
     config.client_timeout_seconds = 10.0;
     config.history_ticks = static_cast<std::size_t>(tick_rate * 2);
-    config.match_config.freeze_time = freeze_time;
-    config.match_config.round_time = round_time;
-    config.match_config.bomb_timer = bomb_timer;
-    config.match_config.round_end_delay = round_end_delay;
-    config.match_config.starting_money = starting_money;
+    // Like Source: the game mode file sets the rules, server.cfg customises them, then the
+    // command line wins. Missing files are fine (built-in defaults are CS2 competitive).
+    Console cvars;
+    server::register_match_cvars(cvars);
+    cvars.register_command("exec", "Execute a cfg file: exec <path>",
+                           [](Console& c, const std::vector<std::string>& args) {
+                               std::string exec_error;
+                               if (args.size() > 1 && !c.exec_file(args[1], exec_error)) {
+                                   log::warn("exec {}: {}", args[1], exec_error);
+                               }
+                           });
+    for (const std::string& path : {std::string{"cfg/gamemode_competitive.cfg"}, cfg_path}) {
+        std::string cfg_error;
+        if (!cvars.exec_file(path, cfg_error, true)) {
+            log::warn("Config {}: {}", path, cfg_error);
+        }
+    }
+    for (const auto& [name, value] : cvar_overrides) {
+        if (!cvars.set_cvar(name, value)) {
+            log::warn("Unknown or invalid setting: {} {}", name, value);
+        }
+    }
+    config.match_config = server::match_config_from_cvars(cvars, config.match_config);
+    log::info("Match rules ({}): freeze {}s, round {:.1f}s, buy {}s, c4 {}s, {} rounds, ${} start",
+              cvars.get_cvar("hostname"), config.match_config.freeze_time,
+              config.match_config.round_time, config.match_config.buy_time,
+              config.match_config.bomb_timer, config.match_config.max_rounds,
+              config.match_config.starting_money);
 
     if (has_map) {
         for (const maps::MapSpawn& spawn : runtime_map.terrorist_spawns) {

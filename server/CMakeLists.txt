@@ -1,5 +1,6 @@
 add_library(os_server STATIC
     simulation/game_server.cpp
+    simulation/server_cfg.cpp
 )
 
 target_include_directories(os_server PUBLIC ${PROJECT_SOURCE_DIR})

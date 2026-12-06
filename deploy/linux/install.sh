@@ -20,7 +20,8 @@ cmake --build "$repo/build/linux-server-release" --target openstrike_server os_t
 id openstrike >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin openstrike
 # Each install is a release folder; /opt/openstrike/current points at the live one.
 release="$prefix/releases/$(date +%Y%m%d-%H%M%S)"
-install -d "$release/assets/maps" "$release/assets/weapons"
+install -d "$release/assets/maps" "$release/assets/weapons" "$release/cfg"
+cp "$repo"/cfg/*.cfg "$release/cfg/"
 install -m 0755 "$repo/build/linux-server-release/server/dedicated/openstrike_server" "$release/"
 # Weapon files are part of the catalog hash: they must match what players have.
 cp "$repo"/assets/weapons/*.osweapon "$release/assets/weapons/" 2>/dev/null || true

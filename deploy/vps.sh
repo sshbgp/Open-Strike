@@ -61,7 +61,8 @@ deploy() {
     echo "== package $name"
     mkdir -p "$stage_wsl"
     local pkg="$repo/build/openstrike-$name"
-    rm -rf "$pkg" && mkdir -p "$pkg/assets/maps" "$pkg/assets/weapons"
+    rm -rf "$pkg" && mkdir -p "$pkg/assets/maps" "$pkg/assets/weapons" "$pkg/cfg"
+    cp cfg/*.cfg "$pkg/cfg/"
     cp build/linux-server-release/server/dedicated/openstrike_server "$pkg/"
     cp assets/weapons/*.osweapon "$pkg/assets/weapons/" 2>/dev/null || true
     cp assets/maps/*.bsp assets/maps/*.wmap "$pkg/assets/maps/" 2>/dev/null || true
