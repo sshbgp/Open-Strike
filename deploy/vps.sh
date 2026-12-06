@@ -42,7 +42,7 @@ verify() {
         echo "VERIFY FAILED: the client did not get its inputs acknowledged" >&2
         return 1
     fi
-    remote "journalctl -u openstrike-server -n 3 --no-pager -o cat | grep -E 'clients|connected' | tail -2"
+    remote "sudo journalctl -u openstrike-server -n 3 --no-pager -o cat | grep -E 'clients|connected' | tail -2"
 }
 
 deploy() {
@@ -96,9 +96,9 @@ deploy) deploy ;;
 verify) verify ;;
 status)
     remote "systemctl is-active openstrike-server; readlink /opt/openstrike/current; cat /etc/default/openstrike-server;
-            journalctl -u openstrike-server -n 20 --no-pager -o cat | grep -E '^.*clients' | tail -1" ;;
-logs) remote "journalctl -u openstrike-server -n ${2:-60} --no-pager -o cat" ;;
-follow) ssh.exe -i "$VPS_KEY" -t "$VPS" "journalctl -u openstrike-server -f -o cat" ;;
+            sudo journalctl -u openstrike-server -n 20 --no-pager -o cat | grep -E '^.*clients' | tail -1" ;;
+logs) remote "sudo journalctl -u openstrike-server -n ${2:-60} --no-pager -o cat" ;;
+follow) ssh.exe -i "$VPS_KEY" -t "$VPS" "sudo journalctl -u openstrike-server -f -o cat" ;;
 releases) remote "ls -1t /opt/openstrike/releases; echo live: \$(readlink /opt/openstrike/current)" ;;
 rollback)
     remote "set -e; live=\$(readlink /opt/openstrike/current)
