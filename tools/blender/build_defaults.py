@@ -1070,7 +1070,7 @@ def skin_rigid(obj, bone):
 
 
 def build_rifle_viewmodel_rig():
-    build_viewmodel_rig("rifle", rifle_parts, {"magazine": "magazine", "bolt": "bolt"},
+    build_viewmodel_rig("rifle", traced_or(rifle_parts, "rifle"), {"magazine": "magazine", "bolt": "bolt"},
                         grip_r=(0.02, 0.0, -0.02), grip_l=(-0.42, 0.0, 0.0),
                         bones={"magazine": (-0.19, 0.0, 0.01), "bolt": (-0.02, 0.04, 0.075)},
                         clips=rifle_viewmodel_clips(), fp_hands=fp_hold("handguard"))
@@ -1575,7 +1575,63 @@ def family_parts(m, p):
     return parts
 
 
-def bind_parts(profile):
+def traced_blend(weapon_id):
+    """assets/source/weapons/<id>.blend when it was built by trace_weapon.py from a reference."""
+    path = os.path.join(ROOT, "assets", "source", "weapons", weapon_id + ".blend")
+    return path if os.path.exists(path) and os.path.exists(path[:-6] + ".json") else None
+
+
+def blend_parts(m, weapon_id):
+    """Parts of a traced weapon with their cuts and bevels applied (evaluated meshes), each given
+    the material its 'os_material' property names. Same convention: barrel -X, grip at origin."""
+    path = traced_blend(weapon_id)
+    with bpy.data.libraries.load(path, link=False) as (src, dst):
+        dst.objects = list(src.objects)
+    sources = [o for o in dst.objects if o is not None]
+    cutters = bpy.data.collections.new("os_traced_cutters")
+    bpy.context.scene.collection.children.link(cutters)
+    for o in sources:
+        (cutters if o.get("os_material") is None else bpy.context.scene.collection).objects.link(o)
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    parts = []
+    for o in sources:
+        if o.type != 'MESH' or o.get("os_material") is None:
+            continue
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(depsgraph))
+        part = bpy.data.objects.new(o.name, me)
+        part.matrix_world = o.matrix_world
+        bpy.context.scene.collection.objects.link(part)
+        me.materials.clear()
+        me.materials.append(m.get(o["os_material"], m["metal"]))
+        parts.append(part)
+    for o in sources:
+        bpy.data.objects.remove(o, do_unlink=True)
+    bpy.data.collections.remove(cutters)
+    return parts
+
+
+def traced_or(parts_fn, weapon_id):
+    """parts_fn, replaced by the traced reference model when assets/source/weapons/<id>.blend exists."""
+    return (lambda m: blend_parts(m, weapon_id)) if traced_blend(weapon_id) else parts_fn
+
+
+def dual_blend_parts(m, weapon_id):
+    """Two traced pistols side by side (parts suffixed _a/_b), like the procedural 'dual' kind."""
+    parts = []
+    for side, y in (("a", -0.03), ("b", 0.03)):
+        for o in blend_parts(m, weapon_id):
+            o.name = f"{o.name}_{side}"
+            o.location.y += y
+            parts.append(o)
+    return parts
+
+
+def bind_parts(profile, weapon_id=None):
+    if weapon_id and traced_blend(weapon_id):
+        if profile.get("kind") == "dual":
+            return lambda m: dual_blend_parts(m, weapon_id)
+        return lambda m: blend_parts(m, weapon_id)
     return lambda m: family_parts(m, profile)
 
 
@@ -1590,12 +1646,12 @@ def build_weapons():
                            ("butterfly", butterfly_parts), ("smg", smg_parts), ("lmg", lmg_parts),
                            ("zeus", zeus_parts)):
         reset()
-        w = join(parts_fn(textured_weapon_materials()), name)
+        w = join(traced_or(parts_fn, name)(textured_weapon_materials()), name)
         unwrap(w)
         print("wrote", os.path.relpath(addon.export_glb([w], "weapon", name, assets), ROOT))
     for name, profile in GUNS.items():
         reset()
-        w = join(family_parts(textured_weapon_materials(), profile), name)
+        w = join(bind_parts(profile, name)(textured_weapon_materials()), name)
         unwrap(w)
         print("wrote", os.path.relpath(addon.export_glb([w], "weapon", name, assets), ROOT))
     build_viewmodels()
@@ -1618,8 +1674,8 @@ def build_viewmodels(only=None):
     knife_rig = lambda wid, fn: lambda: build_viewmodel_rig(  # noqa: E731
         wid, fn, {}, grip_r=(0.04, 0.0, 0.0), grip_l=(0.10, -0.30, -0.45), bones={}, clips=knife_viewmodel_clips(),
         offset=(0.15, 0.32, -0.16), fp_hands=fp_hold("away"))
-    rigs["usp_s"] = pistol_rig("usp_s", usp_s_parts)
-    rigs["glock17"] = pistol_rig("glock17", glock17_parts)
+    rigs["usp_s"] = pistol_rig("usp_s", traced_or(usp_s_parts, "usp_s"))
+    rigs["glock17"] = pistol_rig("glock17", traced_or(glock17_parts, "glock17"))
     rigs["m9_bayonet"] = knife_rig("m9_bayonet", m9_bayonet_parts)
     rigs["butterfly"] = knife_rig("butterfly", butterfly_parts)
     rigs["zeus"] = lambda: build_viewmodel_rig(
@@ -1637,7 +1693,7 @@ def build_viewmodels(only=None):
         grip_r=(0.02, 0.0, -0.02), grip_l=(-0.42, 0.0, 0.03),
         bones={"magazine": (-0.10, 0.065, 0.03), "bolt": (0.04, 0.045, 0.07)},
         clips=lmg_viewmodel_clips(), offset=(0.14, 0.34, -0.19), fp_hands=fp_hold("handguard"))
-    rigs["awp"] = lambda: build_viewmodel_rig("awp", awp_parts, {"bolt": "bolt", "magazine": "magazine"},
+    rigs["awp"] = lambda: build_viewmodel_rig("awp", traced_or(awp_parts, "awp"), {"bolt": "bolt", "magazine": "magazine"},
                                               grip_r=(0.03, 0.0, -0.02), grip_l=(-0.45, 0.0, 0.0),
                                               bones={"bolt": (0.02, 0.02, 0.072), "magazine": (-0.12, 0.0, 0.02)},
                                               clips=sniper_viewmodel_clips(), offset=(0.13, 0.31, -0.21),
@@ -1674,7 +1730,7 @@ def build_viewmodels(only=None):
             clips=rifle_viewmodel_clips(), offset=(0.12, 0.32, -0.16), fp_hands=fp_hold("handguard"))
 
     for wid, profile in GUNS.items():
-        fn = bind_parts(profile)
+        fn = bind_parts(profile, wid)
         kind = profile["kind"]
         if kind in ("pistol", "revolver", "dual"):
             rigs[wid] = pistol_rig(wid, fn)
@@ -1694,10 +1750,12 @@ if __name__ == "__main__":
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import openstrike_addon as addon
         assets = os.path.join(ROOT, "assets")
-        fns = {"smg": smg_parts, "lmg": lmg_parts, "zeus": zeus_parts, "rifle": rifle_parts}
+        fns = {"smg": smg_parts, "lmg": lmg_parts, "zeus": zeus_parts}
+        for name, fn in (("rifle", rifle_parts), ("glock17", glock17_parts), ("usp_s", usp_s_parts), ("awp", awp_parts)):
+            fns[name] = traced_or(fn, name)
         for name, profile in GUNS.items():
-            fns[name] = bind_parts(profile)
-        names = list(GUNS) + ["rifle"] if only[1:] == ["roster"] else only[1:]
+            fns[name] = bind_parts(profile, name)
+        names = list(GUNS) + ["rifle", "glock17", "usp_s", "awp"] if only[1:] == ["roster"] else only[1:]
         for name in names:
             reset()
             mesh = join(fns[name](textured_weapon_materials()), name)

@@ -1,0 +1,250 @@
+{
+ "id": "mac10",
+ "reference": "wikipedia:File:Mac_10_Sideimage.jpg (photo tilted ~17 deg, levelled by tilt_deg)",
+ "notes": "Ingram MAC-10, 295 mm stock retracted (Wikipedia).",
+ "scale": {
+  "length_m": 0.295,
+  "px_from": 38,
+  "px_to": 415
+ },
+ "tilt_deg": 17,
+ "origin_px": [
+  280,
+  170
+ ],
+ "muzzle": "left",
+ "parts": {
+  "receiver": {
+   "profile": [
+    [
+     85,
+     150
+    ],
+    [
+     305,
+     82
+    ],
+    [
+     340,
+     155
+    ],
+    [
+     105,
+     225
+    ]
+   ],
+   "width": 0.05,
+   "round": 0.003,
+   "mat": "metal"
+  },
+  "barrel": {
+   "tube": [
+    38,
+    98
+   ],
+   "y": 203,
+   "diameter": 0.028,
+   "mat": "metal"
+  },
+  "grip": {
+   "profile": [
+    [
+     240,
+     175
+    ],
+    [
+     325,
+     150
+    ],
+    [
+     355,
+     250
+    ],
+    [
+     330,
+     265
+    ],
+    [
+     262,
+     272
+    ]
+   ],
+   "width": 0.04,
+   "round": 0.006,
+   "mat": "polymer"
+  },
+  "magazine": {
+   "profile": [
+    [
+     290,
+     268
+    ],
+    [
+     345,
+     258
+    ],
+    [
+     395,
+     418
+    ],
+    [
+     335,
+     425
+    ]
+   ],
+   "width": 0.024,
+   "round": 0.002,
+   "mat": "metal"
+  },
+  "trigger_guard": {
+   "profile": [
+    [
+     185,
+     205
+    ],
+    [
+     245,
+     188
+    ],
+    [
+     250,
+     203
+    ],
+    [
+     195,
+     232
+    ]
+   ],
+   "width": 0.014,
+   "mat": "metal"
+  },
+  "trigger": {
+   "profile": [
+    [
+     225,
+     200
+    ],
+    [
+     240,
+     195
+    ],
+    [
+     235,
+     220
+    ],
+    [
+     225,
+     222
+    ]
+   ],
+   "width": 0.006,
+   "mat": "metal"
+  },
+  "stock": {
+   "profile": [
+    [
+     250,
+     70
+    ],
+    [
+     335,
+     25
+    ],
+    [
+     385,
+     80
+    ],
+    [
+     410,
+     130
+    ],
+    [
+     395,
+     138
+    ],
+    [
+     370,
+     90
+    ],
+    [
+     330,
+     45
+    ],
+    [
+     260,
+     80
+    ]
+   ],
+   "width": 0.012,
+   "mat": "metal"
+  },
+  "butt_plate": {
+   "profile": [
+    [
+     365,
+     95
+    ],
+    [
+     405,
+     85
+    ],
+    [
+     415,
+     135
+    ],
+    [
+     380,
+     140
+    ]
+   ],
+   "width": 0.03,
+   "round": 0.003,
+   "mat": "metal"
+  },
+  "bolt": {
+   "profile": [
+    [
+     120,
+     126
+    ],
+    [
+     140,
+     118
+    ],
+    [
+     146,
+     134
+    ],
+    [
+     126,
+     141
+    ]
+   ],
+   "width": 0.012,
+   "y": 0.0,
+   "mat": "metal"
+  },
+  "front_sight": {
+   "profile": [
+    [
+     75,
+     146
+    ],
+    [
+     95,
+     138
+    ],
+    [
+     100,
+     152
+    ],
+    [
+     80,
+     158
+    ]
+   ],
+   "width": 0.014,
+   "mat": "metal"
+  }
+ }
+}

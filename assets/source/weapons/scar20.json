@@ -1,0 +1,245 @@
+{
+ "id": "scar20",
+ "reference": "wikipedia:File:FN_SCAR-L_and_SCAR-H.png (SCAR-H, lower) + scope",
+ "notes": "FN SCAR-H based marksman rifle, ~1000 mm.",
+ "scale": {
+  "length_m": 1.0,
+  "px_from": 18,
+  "px_to": 408
+ },
+ "origin_px": [
+  140,
+  205
+ ],
+ "muzzle": "right",
+ "parts": {
+  "stock": {
+   "profile": [
+    [
+     18,
+     180
+    ],
+    [
+     120,
+     172
+    ],
+    [
+     122,
+     215
+    ],
+    [
+     60,
+     215
+    ],
+    [
+     30,
+     245
+    ],
+    [
+     20,
+     240
+    ]
+   ],
+   "width": 0.045,
+   "round": 0.005,
+   "mat": "polymer"
+  },
+  "upper": {
+   "profile": [
+    [
+     120,
+     160
+    ],
+    [
+     305,
+     158
+    ],
+    [
+     305,
+     195
+    ],
+    [
+     120,
+     198
+    ]
+   ],
+   "width": 0.045,
+   "round": 0.003,
+   "mat": "polymer"
+  },
+  "lower": {
+   "profile": [
+    [
+     120,
+     195
+    ],
+    [
+     230,
+     195
+    ],
+    [
+     220,
+     212
+    ],
+    [
+     150,
+     215
+    ],
+    [
+     140,
+     205
+    ],
+    [
+     120,
+     210
+    ]
+   ],
+   "width": 0.04,
+   "round": 0.003,
+   "mat": "polymer"
+  },
+  "rail": {
+   "profile": [
+    [
+     125,
+     154
+    ],
+    [
+     305,
+     152
+    ],
+    [
+     305,
+     160
+    ],
+    [
+     125,
+     162
+    ]
+   ],
+   "width": 0.02,
+   "picatinny": true,
+   "mat": "metal"
+  },
+  "grip": {
+   "profile": [
+    [
+     130,
+     205
+    ],
+    [
+     152,
+     205
+    ],
+    [
+     142,
+     250
+    ],
+    [
+     115,
+     250
+    ]
+   ],
+   "width": 0.032,
+   "round": 0.008,
+   "mat": "polymer"
+  },
+  "magazine": {
+   "profile": [
+    [
+     180,
+     205
+    ],
+    [
+     212,
+     205
+    ],
+    [
+     214,
+     258
+    ],
+    [
+     182,
+     258
+    ]
+   ],
+   "width": 0.028,
+   "round": 0.002,
+   "mat": "metal"
+  },
+  "barrel": {
+   "tube": [
+    305,
+    400
+   ],
+   "y": 188,
+   "diameter": 0.02,
+   "mat": "metal"
+  },
+  "muzzle_brake": {
+   "tube": [
+    392,
+    408
+   ],
+   "y": 188,
+   "diameter": 0.028,
+   "mat": "metal"
+  },
+  "front_sight": {
+   "profile": [
+    [
+     298,
+     142
+    ],
+    [
+     308,
+     142
+    ],
+    [
+     310,
+     155
+    ],
+    [
+     298,
+     155
+    ]
+   ],
+   "width": 0.016,
+   "mat": "metal"
+  },
+  "scope": {
+   "tube": [
+    150,
+    270
+   ],
+   "y": 138,
+   "diameter": 0.038,
+   "diameter_end": 0.05,
+   "segments": 32,
+   "mat": "metal"
+  },
+  "bolt": {
+   "profile": [
+    [
+     175,
+     168
+    ],
+    [
+     195,
+     168
+    ],
+    [
+     195,
+     176
+    ],
+    [
+     175,
+     176
+    ]
+   ],
+   "width": 0.01,
+   "y": -0.028,
+   "mat": "metal"
+  }
+ }
+}

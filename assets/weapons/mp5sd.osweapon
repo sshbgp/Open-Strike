@@ -11,7 +11,7 @@
   "move_speed": 235,
   "zoom_fov": 0,
   "melee": false,
-  "viewmodel_origin": [3.6, 8.0, -2.6],
+  "viewmodel_origin": [4.0, 8.0, -2.0],
   "damage": 27,
   "rpm": 750,
   "magazine": 30,

@@ -1,0 +1,250 @@
+{
+ "id": "mag7",
+ "reference": "drawn in millimetres from Techno Arms MAG-7 published dimensions (~550 mm, box magazine in pistol grip, pump)",
+ "notes": "1 px = 1 mm.",
+ "scale": {
+  "length_m": 0.56,
+  "px_from": 0,
+  "px_to": 560
+ },
+ "origin_px": [
+  350,
+  90
+ ],
+ "muzzle": "left",
+ "parts": {
+  "barrel": {
+   "tube": [
+    0,
+    330
+   ],
+   "y": 30,
+   "diameter": 0.026,
+   "mat": "metal"
+  },
+  "pump": {
+   "profile": [
+    [
+     60,
+     35
+    ],
+    [
+     260,
+     35
+    ],
+    [
+     260,
+     88
+    ],
+    [
+     60,
+     88
+    ]
+   ],
+   "width": 0.05,
+   "round": 0.008,
+   "mat": "polymer"
+  },
+  "receiver": {
+   "profile": [
+    [
+     230,
+     8
+    ],
+    [
+     480,
+     8
+    ],
+    [
+     480,
+     70
+    ],
+    [
+     440,
+     82
+    ],
+    [
+     230,
+     82
+    ]
+   ],
+   "width": 0.05,
+   "round": 0.004,
+   "mat": "metal"
+  },
+  "grip": {
+   "profile": [
+    [
+     300,
+     80
+    ],
+    [
+     400,
+     80
+    ],
+    [
+     420,
+     230
+    ],
+    [
+     330,
+     235
+    ]
+   ],
+   "width": 0.05,
+   "round": 0.008,
+   "mat": "polymer"
+  },
+  "magazine": {
+   "profile": [
+    [
+     322,
+     225
+    ],
+    [
+     422,
+     222
+    ],
+    [
+     424,
+     252
+    ],
+    [
+     324,
+     254
+    ]
+   ],
+   "width": 0.045,
+   "round": 0.002,
+   "mat": "metal"
+  },
+  "trigger_guard": {
+   "profile": [
+    [
+     225,
+     80
+    ],
+    [
+     235,
+     80
+    ],
+    [
+     240,
+     105
+    ],
+    [
+     292,
+     105
+    ],
+    [
+     295,
+     80
+    ],
+    [
+     303,
+     80
+    ],
+    [
+     300,
+     115
+    ],
+    [
+     230,
+     115
+    ]
+   ],
+   "width": 0.014,
+   "mat": "metal"
+  },
+  "trigger": {
+   "profile": [
+    [
+     262,
+     80
+    ],
+    [
+     272,
+     80
+    ],
+    [
+     268,
+     100
+    ],
+    [
+     258,
+     100
+    ]
+   ],
+   "width": 0.006,
+   "mat": "metal"
+  },
+  "stock": {
+   "profile": [
+    [
+     260,
+     -10
+    ],
+    [
+     540,
+     -10
+    ],
+    [
+     540,
+     8
+    ],
+    [
+     260,
+     8
+    ]
+   ],
+   "width": 0.03,
+   "round": 0.003,
+   "mat": "metal"
+  },
+  "butt": {
+   "profile": [
+    [
+     480,
+     -10
+    ],
+    [
+     560,
+     -10
+    ],
+    [
+     560,
+     90
+    ],
+    [
+     540,
+     90
+    ]
+   ],
+   "width": 0.04,
+   "round": 0.006,
+   "mat": "polymer"
+  },
+  "front_sight": {
+   "profile": [
+    [
+     5,
+     17
+    ],
+    [
+     10,
+     4
+    ],
+    [
+     25,
+     4
+    ],
+    [
+     28,
+     17
+    ]
+   ],
+   "width": 0.01,
+   "mat": "metal"
+  }
+ }
+}

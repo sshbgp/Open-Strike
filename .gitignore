@@ -86,3 +86,8 @@ wrench_recent.txt
 # Blender auto-backups
 *.blend1
 deploy/vps.env
+
+# Blender working files and modelling references stay local (private, large).
+# The JSON traces in assets/source/weapons/ are committed; the exported glb models are too.
+*.blend
+assets/source/references/

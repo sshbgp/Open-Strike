@@ -1,0 +1,159 @@
+"""Build a weapon .blend from a traced reference spec (assets/source/weapons/<id>.json).
+
+The spec is authored by hand from a public reference photo or drawing at real scale:
+  {
+    "id": "m4a1s",
+    "reference": "references/m4a1_side_PD-USArmy.jpg",   # under assets/source
+    "scale": {"length_m": 0.838, "px_from": 30, "px_to": 1008},  # known length between two x pixels
+    "origin_px": [375, 160],          # grip/trigger x and bore line y: becomes (0, 0)
+    "muzzle": "right",                # side of the photo the muzzle points to
+    "parts": {
+      "upper": {"profile": [[262,135], ...], "width": 0.029, "round": 0.0015, "mat": "metal"},
+      "barrel": {"tube": [755, 960], "y": 158, "diameter": 0.0165, "mat": "metal"},
+      "handguard": {..., "slots": {"x": [553, 721], "count": 7, "rows_y": [140, 180], "size": [0.02, 0.008]}},
+      "rail": {..., "picatinny": true}
+    }
+  }
+Profiles are side outlines (pixel coordinates), extruded to `width` metres across Y. `round` is
+the edge rounding radius (design bevel); every part also gets a 0.6 mm micro bevel and custom
+normals. Output: barrel -X, up +Z, origin at the grip, metres (the build_defaults convention).
+
+Run inside Blender: build(spec_path, out_blend). Uses the hard-surface toolkit (bx_hardsurface).
+"""
+import json
+import math
+import os
+import sys
+
+import bmesh
+import bpy
+from mathutils import Vector
+
+TOOLKIT = os.environ.get("OS_HS_TOOLKIT", r"C:\Users\siR\OpenStrikeBuild\skills")
+if TOOLKIT not in sys.path:
+    sys.path.append(TOOLKIT)
+import bx_hardsurface as HS  # noqa: E402
+
+
+def _mapper(spec):
+    sc = spec["scale"]
+    # tilt_deg: photo bore axis rises this much toward +px; pixels are rotated back so the gun is level.
+    t = math.radians(spec.get("tilt_deg", 0.0))
+    s = sc["length_m"] * math.cos(t) / abs(sc["px_to"] - sc["px_from"])
+    ox, oy = spec["origin_px"]
+    sign = -1.0 if spec.get("muzzle", "right") == "right" else 1.0  # muzzle must end up at -X
+    c, n = math.cos(t), math.sin(t)
+    zs = spec.get("z_scale", 1.0)  # undo perspective that shortened the length relative to the height
+
+    def P(px, py):
+        dx, dy = px - ox, oy - py
+        return ((dx * c + dy * n) * s * sign, (-dx * n + dy * c) * s * zs)
+    P.tilt = t
+    return s, P
+
+
+def _link(name, bm, col):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    col.objects.link(ob)
+    return ob
+
+
+def _profile(name, pts, width, P, col, y=0.0):
+    bm = bmesh.new()
+    vs = [bm.verts.new((x, y - width / 2, z)) for x, z in (P(*p) for p in pts)]
+    f = bm.faces.new(vs)
+    r = bmesh.ops.extrude_face_region(bm, geom=[f])
+    for v in (g for g in r["geom"] if isinstance(g, bmesh.types.BMVert)):
+        v.co.y += width
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return _link(name, bm, col)
+
+
+def _tube(name, x0, x1, py, diameter, P, col, segments=32, diameter_end=None):
+    bm = bmesh.new()
+    k = math.tan(getattr(P, "tilt", 0.0)) * 0.5  # py is the axis height at the tube's middle
+    (xa, za), (xb, zb) = P(x0, py + (x1 - x0) * k), P(x1, py - (x1 - x0) * k)
+    z = (za + zb) / 2
+    r1, r2 = diameter / 2, (diameter_end or diameter) / 2
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=segments, radius1=r1, radius2=r2,
+                          depth=abs(xb - xa))
+    ob = _link(name, bm, col)
+    ob.location = ((xa + xb) / 2, 0, z)
+    ob.rotation_euler = (0, math.radians(90), 0)
+    HS.apply_scale(ob, rotation=True)
+    return ob
+
+
+def _picatinny(ob):
+    """MIL-STD-1913 slots on a rail part: 5.23 mm wide at a 10.01 mm pitch, 3 mm deep."""
+    bb = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+    x0, x1 = min(v.x for v in bb), max(v.x for v in bb)
+    zt = max(v.z for v in bb)
+    w = max(v.y for v in bb) - min(v.y for v in bb)
+    count = max(1, int((x1 - x0 - 0.006) / 0.01001))
+    start = (x0 + x1) / 2 - (count - 1) * 0.01001 / 2
+    for i in range(count):
+        HS.make_cutter(ob, "BOX", size=(0.00523, w * 1.4, 0.006), location=(start + i * 0.01001, 0, zt),
+                       name=f"{ob.name}_slot_{i}")
+
+
+def build(spec_path, out_blend=None):
+    with open(spec_path, encoding="utf-8") as f:
+        spec = json.load(f)
+    bpy.ops.wm.read_homefile(use_empty=True)
+    col = bpy.context.scene.collection
+    s, P = _mapper(spec)
+    made = {}
+    for name, part in spec["parts"].items():
+        if "profile" in part:
+            ob = _profile(name, part["profile"], part["width"], P, col, part.get("y", 0.0))
+        else:
+            x0, x1 = part["tube"]
+            ob = _tube(name, x0, x1, part["y"], part["diameter"], P, col, part.get("segments", 32),
+                       part.get("diameter_end"))
+        ob.data.name = name
+        ob["os_material"] = part.get("mat", "metal")
+        if part.get("rotate_deg"):  # small tilt about the part's own centre (magazines, grips)
+            ob.rotation_euler.y += math.radians(part["rotate_deg"])
+            HS.apply_scale(ob, rotation=True)
+        made[name] = ob
+    for name, part in spec["parts"].items():
+        ob = made[name]
+        if part.get("picatinny"):
+            _picatinny(ob)
+        slots = part.get("slots")
+        if slots:
+            xa, xb = slots["x"]
+            n = slots["count"]
+            for i in range(n):
+                px = xa + (xb - xa) * (i / max(1, n - 1))
+                for j, py in enumerate(slots["rows_y"]):
+                    x, z = P(px, py)
+                    HS.make_cutter(ob, "SLOT", size=(slots["size"][0], slots["size"][1], 0.2),
+                                   location=(x, 0, z), rotation_deg=(90, 0, 0), name=f"{name}_slot_{i}_{j}")
+        for k, cut in enumerate(part.get("cuts", [])):  # boxes in pixel space: [x0, y0, x1, y1, depth_m, side]
+            x0, y0, x1, y1, depth, side = cut
+            (ax, az), (bx, bz) = P(x0, y0), P(x1, y1)
+            wy = (part.get("width", 0.03)) / 2
+            HS.make_cutter(ob, "BOX", size=(abs(bx - ax), depth * 2, abs(bz - az)),
+                           location=((ax + bx) / 2, side * wy, (az + bz) / 2), name=f"{name}_cut_{k}")
+        rnd = part.get("round", 0.0)
+        micro = part.get("micro", 0.0006)
+        if rnd > 0 and "profile" in part:
+            HS.set_edge_attr(ob, HS.find_edges(ob, min_angle=80), 1.0)
+            HS.hard_surface_stack(ob, micro_width=micro, micro_segments=2, design_width=rnd, design_segments=6)
+        else:
+            HS.hard_surface_stack(ob, micro_width=micro, micro_segments=2)
+    bpy.context.view_layer.update()
+    meshes = [o for o in col.objects if o.type == 'MESH']
+    xs = [(o.matrix_world @ Vector(c)).x for o in meshes for c in o.bound_box]
+    zs = [(o.matrix_world @ Vector(c)).z for o in meshes for c in o.bound_box]
+    bpy.context.scene["os_weapon_id"] = spec["id"]
+    bpy.context.scene["os_traced"] = True
+    if out_blend:
+        bpy.ops.wm.save_as_mainfile(filepath=out_blend)
+    return {"id": spec["id"], "parts": len(made), "length_m": round(max(xs) - min(xs), 3),
+            "height_m": round(max(zs) - min(zs), 3)}

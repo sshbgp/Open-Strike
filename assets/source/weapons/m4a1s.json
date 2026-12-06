@@ -1,0 +1,27 @@
+{
+  "id": "m4a1s",
+  "reference": "references/m4a1_side_PD-USArmy.jpg",
+  "notes": "M4A1 (TM 9-1005-319 figures for part split). 838 mm stock extended; suppressor added for the -S.",
+  "scale": {"length_m": 0.838, "px_from": 30, "px_to": 1008},
+  "origin_px": [375, 160],
+  "muzzle": "right",
+  "parts": {
+    "upper": {"profile": [[262,135],[525,135],[525,200],[262,200]], "width": 0.029, "round": 0.0015, "mat": "metal",
+              "cuts": [[420,150,500,172,0.006,1]]},
+    "rail": {"profile": [[275,124],[525,124],[525,135],[275,135]], "width": 0.0212, "mat": "metal", "picatinny": true, "micro": 0.0004},
+    "lower": {"profile": [[262,195],[520,195],[515,262],[415,262],[405,232],[350,232],[335,248],[292,244],[262,215]], "width": 0.027, "round": 0.002, "mat": "metal"},
+    "magazine": {"profile": [[420,262],[495,262],[532,388],[460,402]], "width": 0.023, "round": 0.0035, "mat": "metal"},
+    "grip": {"profile": [[280,244],[345,252],[338,272],[326,335],[300,352],[262,350],[232,338],[262,290]], "width": 0.026, "round": 0.008, "mat": "polymer"},
+    "trigger_guard": {"profile": [[345,252],[412,252],[412,268],[345,268]], "width": 0.012, "round": 0.0028, "mat": "metal"},
+    "handguard": {"profile": [[525,122],[755,122],[755,202],[525,202]], "width": 0.058, "round": 0.004, "mat": "polymer",
+                  "slots": {"x": [553, 721], "count": 7, "rows_y": [140, 180], "size": [0.02, 0.008]}},
+    "front_sight": {"profile": [[758,186],[808,186],[808,150],[798,82],[786,82],[764,150]], "width": 0.016, "round": 0.0015, "mat": "metal"},
+    "stock": {"profile": [[32,140],[248,140],[248,190],[205,195],[140,250],[78,295],[45,300],[32,282]], "width": 0.040, "round": 0.007, "mat": "polymer"},
+    "charging_handle": {"profile": [[250,148],[300,148],[300,160],[250,160]], "width": 0.024, "mat": "metal"},
+    "rear_sight": {"profile": [[280,105],[330,105],[335,124],[275,124]], "width": 0.020, "round": 0.001, "mat": "metal"},
+    "bolt": {"profile": [[400,150],[470,150],[470,172],[400,172]], "width": 0.004, "y": 0.0135, "mat": "metal"},
+    "barrel": {"tube": [755, 960], "y": 158, "diameter": 0.0165, "mat": "metal"},
+    "suppressor": {"tube": [935, 1135], "y": 158, "diameter": 0.036, "segments": 40, "mat": "metal"},
+    "buffer_tube": {"tube": [200, 262], "y": 158, "diameter": 0.030, "mat": "metal"}
+  }
+}
