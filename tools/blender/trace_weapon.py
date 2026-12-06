@@ -110,6 +110,13 @@ def build(spec_path, out_blend=None):
     for name, part in spec["parts"].items():
         if "profile" in part:
             ob = _profile(name, part["profile"], part["width"], P, col, part.get("y", 0.0))
+            if part.get("taper"):  # [[px, width], [px, width]]: width changes linearly along the gun
+                (pa, wa), (pb, wb) = part["taper"]
+                xa, xb = P(pa, 0)[0], P(pb, 0)[0]
+                yc = part.get("y", 0.0)
+                for v in ob.data.vertices:
+                    t = min(1.0, max(0.0, (v.co.x - xa) / (xb - xa)))
+                    v.co.y = yc + (v.co.y - yc) * (wa + (wb - wa) * t) / part["width"]
         else:
             x0, x1 = part["tube"]
             ob = _tube(name, x0, x1, part["y"], part["diameter"], P, col, part.get("segments", 32),
@@ -120,7 +127,24 @@ def build(spec_path, out_blend=None):
             ob.rotation_euler.y += math.radians(part["rotate_deg"])
             HS.apply_scale(ob, rotation=True)
         made[name] = ob
+        if part.get("mirror"):  # same part on the other side (ribs, levers seen on both faces)
+            m = _profile(name + "_m", part["profile"], part["width"], P, col, -part.get("y", 0.0))
+            m["os_material"] = ob["os_material"]
+            made[name + "_m"] = m
+        for i, (px, py, dpx) in enumerate(part.get("studs", [])):  # rivet / pin heads, both sides
+            x, z = P(px, py)
+            for side in (1, -1):
+                bm = bmesh.new()
+                bmesh.ops.create_cone(bm, cap_ends=True, segments=16, radius1=dpx * s / 2,
+                                      radius2=dpx * s / 2 * 0.8, depth=0.0014)
+                st = _link(f"{name}_stud_{i}_{'l' if side > 0 else 'r'}", bm, col)
+                st.location = (x, part.get("y", 0.0) + side * (part["width"] / 2 + 0.0005), z)
+                st.rotation_euler = (math.radians(-90 * side), 0, 0)
+                HS.apply_scale(st, rotation=True)
+                st["os_material"] = ob["os_material"]
     for name, part in spec["parts"].items():
+        if name not in made:
+            continue
         ob = made[name]
         if part.get("picatinny"):
             _picatinny(ob)

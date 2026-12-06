@@ -32,20 +32,20 @@ ASSETS = os.path.join(ROOT, "assets")
 SOURCE = os.path.join(ROOT, "assets_src", "weapons", "rifles", "ak47", "source", "ak47.blend")
 
 # Where the hands hold it (weapon space) and the moving parts' pivots.
-GRIP_R = (0.019, 0.0, -0.052)
-GRIP_L = (-0.352, 0.0, 0.009)
+GRIP_R = (0.012, 0.0, -0.048)   # pistol grip centre, from assets/source/weapons/ak47.json
+GRIP_L = (-0.300, 0.0, 0.005)   # lower handguard
 BONES = {
-    "magazine": (-0.252, 0.0, 0.028),     # front top of the magazine: it rocks about this lug
-    "bolt": (-0.150, 0.023, 0.052),       # bolt carrier + charging handle
-    "trigger": (-0.033, 0.0, -0.019),
-    "selector": (-0.100, 0.020, 0.040),
-    "magrelease": (-0.103, 0.0, -0.009),
+    "magazine": (-0.168, 0.0, 0.006),     # front top of the magazine: it rocks about this lug
+    "bolt": (-0.166, 0.023, 0.060),       # bolt carrier + charging handle
+    "trigger": (-0.054, 0.0, -0.002),
+    "selector": (-0.020, -0.020, 0.027),
+    "magrelease": (-0.099, 0.0, -0.007),
 }
 ROLES = {"magazine": "magazine", "bolt": "bolt"}
 SOCKETS = {
-    "socket_muzzle": (-0.619, 0.0, 0.033),
-    "socket_eject": (-0.150, 0.025, 0.052),
-    "socket_magazine": (-0.240, 0.0, 0.0),
+    "socket_muzzle": (-0.606, 0.0, 0.031),
+    "socket_eject": (-0.129, 0.025, 0.052),
+    "socket_magazine": (-0.175, 0.0, -0.045),
     "socket_hand_r": GRIP_R,
     "socket_hand_l": GRIP_L,
 }
@@ -70,6 +70,11 @@ def ak47_parts(_materials=None, detail="view"):
     """Imports the source model and returns one object per role: receiver, magazine, bolt
     (named so the viewmodel rig skins them to their bones). Keeps the author's UVs and PBR
     material; the spare reload magazine and loose cartridges are left out."""
+    if bd.traced_blend("ak47"):  # our own model, traced from the AKM reference photo
+        parts = bd.blend_parts(bd.finish_materials(), "ak47")
+        for o in parts:
+            bd.unwrap(o)
+        return parts
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=SRC)
     imported = [o for o in bpy.data.objects if o not in before]

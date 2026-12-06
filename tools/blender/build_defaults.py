@@ -578,6 +578,70 @@ def textured_material(name, base_rgb, metallic, rough_base, seed, wear=0.0):
     return m
 
 
+def finish_material(name, kind, base_rgb, metallic, rough_base, seed):
+    """Gold-standard weapon finish (512 px base/roughness/normal), by surface kind:
+    'blued' polished steel with lengthwise polish lines, 'wood' varnished grain with growth rings,
+    'checkered' moulded bakelite/polymer with a diamond grip pattern, 'matte' stamped/moulded."""
+    import numpy as np
+    size = 512
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    n1, n2 = noise(size, 64, seed), noise(size, 16, seed + 1)
+    if kind == "blued":
+        streak = np.repeat(noise(size, 4, seed + 2)[:1], size, 0)  # polish lines run along U
+        height = 0.15 * n1 + 0.1 * streak
+        shade = 0.92 + 0.16 * streak + 0.06 * (n1 - 0.5)
+        rough = rough_base + 0.12 * (n2 - 0.5) - 0.08 * streak
+    elif kind == "wood":
+        warp = 0.08 * noise(size, 128, seed + 3) + 0.02 * n2
+        rings = 0.5 + 0.5 * np.sin(2 * np.pi * (y * 9.0 + warp * 6.0))
+        fibre = np.repeat(noise(size, 3, seed + 4)[:1], size, 0)  # fine pores along the grain
+        grain = np.clip(0.6 * rings ** 3 + 0.4 * fibre, 0, 1)
+        height = 0.25 * grain
+        shade = 1.12 - 0.42 * grain + 0.08 * (n1 - 0.5)
+        rough = rough_base + 0.15 * grain
+    elif kind == "checkered":
+        d = 0.5 + 0.25 * (np.abs(((x + y) * 48) % 1 - 0.5) + np.abs(((x - y) * 48) % 1 - 0.5))
+        height = 0.6 * d + 0.05 * n1
+        shade = 0.95 + 0.1 * (d - 0.75) + 0.05 * (n1 - 0.5)
+        rough = rough_base + 0.15 * (d - 0.75)
+    else:
+        height = 0.2 * n1 + 0.1 * n2
+        shade = 0.95 + 0.1 * (n1 - 0.5)
+        rough = rough_base + 0.1 * (n2 - 0.5)
+    base = np.clip(np.array(base_rgb, dtype=np.float32)[None, None, :] * shade[:, :, None], 0, 1)
+    rough = np.clip(rough, 0.05, 1.0)
+    gy, gx = np.gradient(height)
+    nrm = np.stack([-gx * 4, gy * 4, np.ones_like(gx)], axis=2)
+    nrm /= np.linalg.norm(nrm, axis=2, keepdims=True)
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nodes, links = m.node_tree.nodes, m.node_tree.links
+    bsdf = nodes.get("Principled BSDF")
+    tex = nodes.new("ShaderNodeTexImage"); tex.image = image_from(name + "_base", base)
+    links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    rtex = nodes.new("ShaderNodeTexImage"); rtex.image = image_from(name + "_rough", np.repeat(rough[:, :, None], 3, 2), True)
+    links.new(rtex.outputs["Color"], bsdf.inputs["Roughness"])
+    ntex = nodes.new("ShaderNodeTexImage"); ntex.image = image_from(name + "_normal", nrm * 0.5 + 0.5, True)
+    nmap = nodes.new("ShaderNodeNormalMap")
+    links.new(ntex.outputs["Color"], nmap.inputs["Color"])
+    links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+    bsdf.inputs["Metallic"].default_value = metallic
+    m.diffuse_color = (*base_rgb, 1.0)
+    return m
+
+
+def finish_materials():
+    """Material set for traced (gold-standard) weapons; keys are the specs' 'mat' names."""
+    return {"metal": finish_material("os_blued", "blued", (0.045, 0.048, 0.056), 1.0, 0.38, 11),
+            "steel": finish_material("os_steel_grey", "matte", (0.09, 0.095, 0.10), 0.9, 0.55, 13),
+            "wood": finish_material("os_wood", "wood", (0.40, 0.14, 0.05), 0.0, 0.38, 37),
+            "bakelite": finish_material("os_bakelite", "checkered", (0.36, 0.11, 0.04), 0.0, 0.42, 29),
+            "polymer": finish_material("os_polymer", "matte", (0.06, 0.058, 0.055), 0.0, 0.72, 23),
+            "green": finish_material("os_green_polymer", "matte", (0.10, 0.13, 0.07), 0.0, 0.7, 41),
+            "accent": material("os_weapon_accent", (0.55, 0.36, 0.12), 0.5),
+            "blade": material("os_weapon_blade", (0.6, 0.62, 0.65), 0.25, 1.0)}
+
+
 def textured_weapon_materials():
     return {"metal": textured_material("metal", (0.05, 0.052, 0.056), 1.0, 0.38, 11, wear=0.6),
             "wood": textured_material("wood", (0.30, 0.14, 0.06), 0.0, 0.55, 37),
@@ -1613,7 +1677,7 @@ def blend_parts(m, weapon_id):
 
 def traced_or(parts_fn, weapon_id):
     """parts_fn, replaced by the traced reference model when assets/source/weapons/<id>.blend exists."""
-    return (lambda m: blend_parts(m, weapon_id)) if traced_blend(weapon_id) else parts_fn
+    return (lambda m: blend_parts(finish_materials(), weapon_id)) if traced_blend(weapon_id) else parts_fn
 
 
 def dual_blend_parts(m, weapon_id):
@@ -1630,8 +1694,8 @@ def dual_blend_parts(m, weapon_id):
 def bind_parts(profile, weapon_id=None):
     if weapon_id and traced_blend(weapon_id):
         if profile.get("kind") == "dual":
-            return lambda m: dual_blend_parts(m, weapon_id)
-        return lambda m: blend_parts(m, weapon_id)
+            return lambda m: dual_blend_parts(finish_materials(), weapon_id)
+        return lambda m: blend_parts(finish_materials(), weapon_id)
     return lambda m: family_parts(m, profile)
 
 
