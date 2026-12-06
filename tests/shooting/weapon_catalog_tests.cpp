@@ -75,8 +75,9 @@ TEST(WeaponCatalog, IdsAreUniqueAndDefinitionsAreSane) {
             EXPECT_GT(def.price, 0) << def.id;
             EXPECT_GT(def.magazine, 0) << def.id;
             EXPECT_EQ(def.recoil_pattern.size(), static_cast<std::size_t>(def.magazine)) << def.id;
-            EXPECT_EQ(def.slot, def.category == WeaponCategory::pistol ? WeaponSlot::secondary
-                                                                       : WeaponSlot::primary)
+            EXPECT_EQ(def.slot, def.category == WeaponCategory::pistol      ? WeaponSlot::secondary
+                                : def.category == WeaponCategory::equipment ? WeaponSlot::equipment
+                                                                            : WeaponSlot::primary)
                 << def.id;
         }
     }
@@ -157,6 +158,35 @@ TEST(WeaponCatalog, KnifeNeverRunsOutAndShotgunsFirePellets) {
 
 } // namespace
 
+TEST(WeaponCatalog, RiflesDifferByTeamAndOpenCategoriesHaveATemplate) {
+    const WeaponDef& ak = weapon_def(*find_weapon("ak47"));
+    const WeaponDef& defender = weapon_def(*find_weapon("rifle"));
+    EXPECT_EQ(ak.team, WeaponTeam::attackers);
+    EXPECT_EQ(defender.team, WeaponTeam::defenders);
+    EXPECT_NE(ak.damage, defender.damage);
+    EXPECT_NE(ak.rpm, defender.rpm);
+    EXPECT_TRUE(weapon_available_to(*find_weapon("ak47"), 1));
+    EXPECT_FALSE(weapon_available_to(*find_weapon("ak47"), 2));
+    EXPECT_TRUE(weapon_available_to(*find_weapon("rifle"), 2));
+    EXPECT_FALSE(weapon_available_to(*find_weapon("rifle"), 1));
+
+    const WeaponDef& smg = weapon_def(*find_weapon("smg"));
+    const WeaponDef& lmg = weapon_def(*find_weapon("lmg"));
+    EXPECT_EQ(smg.category, WeaponCategory::smg);
+    EXPECT_EQ(lmg.category, WeaponCategory::heavy);
+    EXPECT_EQ(smg.team, WeaponTeam::both);
+    EXPECT_EQ(lmg.team, WeaponTeam::both);
+    EXPECT_EQ(smg.model, "smg");
+    EXPECT_EQ(lmg.model, "lmg");
+    EXPECT_EQ(smg.viewmodel, "assets/models/weapons/smg.glb");
+    EXPECT_EQ(lmg.viewmodel, "assets/models/weapons/lmg.glb");
+    EXPECT_EQ(weapon_def(*find_weapon("zeus")).model, "zeus");
+    EXPECT_EQ(weapon_def(*find_weapon("zeus")).viewmodel, "assets/models/weapons/zeus.glb");
+    EXPECT_EQ(smg.recoil_pattern.size(), static_cast<std::size_t>(smg.magazine));
+    EXPECT_EQ(lmg.recoil_pattern.size(), static_cast<std::size_t>(lmg.magazine));
+    EXPECT_GT(lmg.magazine, smg.magazine);
+}
+
 TEST(WeaponCatalog, PumpShotgunFiresPellets) {
     const auto id = find_weapon("shotgun");
     ASSERT_TRUE(id.has_value());
@@ -219,7 +249,9 @@ TEST(Scope, UnscopedSniperShotsAreInaccurate) {
 
 TEST(WeaponCatalog, PistolsAreSemiAutoTapOnly) {
     for (const ose::WeaponDef& def : ose::weapon_catalog()) {
-        EXPECT_EQ(def.automatic, def.category != ose::WeaponCategory::pistol) << def.id;
+        const bool tap_only = def.category == ose::WeaponCategory::pistol ||
+                              def.category == ose::WeaponCategory::equipment;
+        EXPECT_EQ(def.automatic, !tap_only) << def.id;
     }
     ose::Weapon glock(ose::weapon_def(*ose::find_weapon("glock17")));
     ose::WeaponState state;

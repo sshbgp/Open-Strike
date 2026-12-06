@@ -31,6 +31,16 @@ TEST(Spatial, FadesWithDistanceAndSilencesPastMax) {
     EXPECT_EQ(far, 0.0f);
 }
 
+TEST(SoundSynth, WeaponShotsDifferById) {
+    const std::vector<float> ak = ose::audio::synthesize_weapon_shot("ak47");
+    const std::vector<float> rifle = ose::audio::synthesize_weapon_shot("rifle");
+    const std::vector<float> again = ose::audio::synthesize_weapon_shot("ak47");
+    ASSERT_FALSE(ak.empty());
+    ASSERT_EQ(ak.size(), again.size());
+    EXPECT_EQ(ak, again);
+    EXPECT_NE(ak, rifle);
+}
+
 TEST(SoundSynth, ProducesBoundedNonSilentClips) {
     const auto clips = ose::audio::synthesize_default_sounds();
     EXPECT_GE(clips.size(), 15u);

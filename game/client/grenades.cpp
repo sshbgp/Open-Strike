@@ -66,12 +66,15 @@ void GrenadeSystem::sync_network(const std::vector<net::GrenadeSnapshot>& snapsh
     std::erase_if(announced_, [&listed](uint16_t id) { return !listed(id); });
     for (const net::GrenadeSnapshot& g : snapshot) {
         const auto type = static_cast<GrenadeType>(g.type);
-        if (g.state == net::GrenadeState::flying) {
+        if (g.state == net::GrenadeState::flying || g.state == net::GrenadeState::burning ||
+            g.state == net::GrenadeState::decoying) {
             Grenade shown;
             shown.type = type;
             shown.position = g.position;
             flying_.push_back(shown);
-            continue;
+            if (g.state == net::GrenadeState::flying) {
+                continue;
+            }
         }
         if (std::ranges::find(announced_, g.id) != announced_.end()) {
             continue;
@@ -88,6 +91,13 @@ void GrenadeSystem::sync_network(const std::vector<net::GrenadeSnapshot>& snapsh
         case GrenadeType::smoke:
             audio.play_at("smoke_pop", g.position, 0.8f, 2500.0f);
             clouds_.push_back({g.position + Vec3{0.0f, 0.0f, 40.0f}, 0.0f, g.id});
+            break;
+        case GrenadeType::molotov:
+        case GrenadeType::incendiary:
+            audio.play_at("he_explode", g.position, 0.7f, 2500.0f);
+            break;
+        case GrenadeType::decoy:
+            audio.play_at("shot_pistol", g.position, 0.5f, 1800.0f);
             break;
         case GrenadeType::count:
             break;
@@ -118,6 +128,13 @@ std::vector<Detonation> GrenadeSystem::update(float dt, const CollisionWorld& wo
                 case GrenadeType::smoke:
                     audio.play_at("smoke_pop", grenade.position, 0.8f, 2500.0f);
                     clouds_.push_back({grenade.position + Vec3{0.0f, 0.0f, 40.0f}});
+                    break;
+                case GrenadeType::molotov:
+                case GrenadeType::incendiary:
+                    audio.play_at("he_explode", grenade.position, 0.7f, 2500.0f);
+                    break;
+                case GrenadeType::decoy:
+                    audio.play_at("shot_pistol", grenade.position, 0.5f, 1800.0f);
                     break;
                 case GrenadeType::count:
                     break;
@@ -166,7 +183,7 @@ std::vector<Vec3> GrenadeSystem::smoke_centres() const {
     std::vector<Vec3> centres;
     for (const Cloud& cloud : clouds_) {
         // Still blooming or dissipating clouds do not fully block sight yet/any more.
-        if (cloud.age > 0.6f && cloud.age < kSmokeDuration - 1.5f) {
+        if (cloud.age > kSmokeBloomSeconds && cloud.age < kSmokeDuration - kSmokeFadeSeconds) {
             centres.push_back(cloud.position);
         }
     }
@@ -175,8 +192,12 @@ std::vector<Vec3> GrenadeSystem::smoke_centres() const {
 
 void GrenadeSystem::append_render(RenderMesh& mesh, const Vec3& right, const Vec3& up) const {
     for (const Grenade& grenade : flying_) {
+        const bool fire_grenade = grenade.type == GrenadeType::molotov ||
+                                   grenade.type == GrenadeType::incendiary;
         const Vec3 color = grenade.type == GrenadeType::he      ? Vec3{0.22f, 0.30f, 0.16f}
                            : grenade.type == GrenadeType::flash ? Vec3{0.55f, 0.58f, 0.62f}
+                           : fire_grenade                       ? Vec3{0.85f, 0.28f, 0.08f}
+                           : grenade.type == GrenadeType::decoy ? Vec3{0.75f, 0.65f, 0.15f}
                                                                 : Vec3{0.30f, 0.34f, 0.40f};
         append_effect_quad(mesh, grenade.position, right, up, color, 2.6f);
     }

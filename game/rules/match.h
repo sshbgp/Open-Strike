@@ -38,6 +38,10 @@ struct MatchConfig {
     double freeze_time = 15.0;
     double round_time = 115.0;
     double bomb_timer = 40.0;
+    // CS2 plant is 200 ticks at 64 Hz (3.125 s). That is 400 ticks at 128 Hz.
+    double plant_time = 3.125;
+    double defuse_time = 10.0;     // hold use, still, within reach of the planted bomb
+    double defuse_time_kit = 5.0;  // same hold with a defuse kit
     double round_end_delay = 5.0;
     double halftime_delay = 5.0;
     double buy_time = 20.0;
@@ -79,14 +83,19 @@ struct MatchPlayer {
     uint16_t deaths = 0;
 };
 
+// A dropped bomb is picked up by a living terrorist inside this distance of its position.
+inline constexpr float kBombPickupRadius = 48.0f;
+
 struct BombState {
     bool planted = false;
     bool defused = false;
     bool exploded = false;
+    bool dropped = false; // on the ground; position is where it lies
     Vec3 position{};
     double timer = 0.0;
     uint32_t planter_id = 0;
     uint32_t defuser_id = 0;
+    uint32_t dropped_by = 0; // that player must leave the pickup radius before taking it back
 };
 
 class Match {
@@ -106,8 +115,18 @@ class Match {
 
     bool plant_bomb(uint32_t player_id, const Vec3& position);
     bool defuse_bomb(uint32_t player_id);
+    // Living carrier, freeze or live, bomb not planted. Puts it at `position`.
+    bool drop_bomb(uint32_t player_id, const Vec3& position);
+    // Living terrorist near a dropped bomb. The player who just dropped it must step outside
+    // `kBombPickupRadius` first. Counter-terrorists cannot carry it.
+    bool try_pickup_bomb(uint32_t player_id, const Vec3& feet);
     // `kill_reward` < 0 uses MatchConfig::kill_reward (weapon-specific rewards otherwise).
-    void on_player_killed(uint32_t killer_id, uint32_t victim_id, int kill_reward = -1);
+    // A live carrier drops the bomb at `position`.
+    void on_player_killed(uint32_t killer_id, uint32_t victim_id, int kill_reward = -1,
+                          Vec3 position = {});
+    // Leaves the round without a death or a kill. Drops the bomb if the caller has not already.
+    // During a live round, an empty team loses the same way a wipe does.
+    void retire_from_round(uint32_t player_id);
 
     [[nodiscard]] RoundPhase phase() const {
         return phase_;

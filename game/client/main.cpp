@@ -35,6 +35,10 @@
 #include "game/maps/viewmodel_animator.h"
 #include "game/maps/wmap_loader.h"
 #include "game/ui/front_end.h"
+#include "server/simulation/listen_server.h"
+
+#include <cctype>
+#include <cmath>
 #include "game/ui/hud.h"
 #include "game/ui/training.h"
 
@@ -387,11 +391,21 @@ int main(int argc, char** argv) {
     }
 
     std::unique_ptr<net::NetworkClient> network;
+    std::unique_ptr<server::ListenServer> listen;
+    const auto stop_listen = [&]() {
+        if (listen) {
+            listen->stop();
+            listen.reset();
+        }
+    };
+    // Assigned after start_network exists. Empty until then; only competitive uses it.
+    std::function<bool(std::string&)> host_competitive;
     if (!connect_address.empty()) {
         network = std::make_unique<net::NetworkClient>(
             rules, world, parse_endpoint(connect_address), rules.fixed_dt);
         network->set_player_name(player_name);
         network->set_expected_catalog_hash(weapon_catalog_hash());
+        network->set_expected_map_hash(collision_fingerprint(world));
         std::string net_error;
         if (!network->open(net_error)) {
             log::error("Network client failed: {}", net_error);
@@ -918,6 +932,8 @@ int main(int argc, char** argv) {
             return "SURF";
         case SessionMode::kz:
             return "KZ";
+        case SessionMode::competitive:
+            return "COMPETITIVE";
         case SessionMode::none:
             break;
         }
@@ -945,11 +961,17 @@ int main(int argc, char** argv) {
     float local_health = 100.0f;
     float local_armor = 0.0f;
     bool local_alive = true;
+    int spec_mode = 0; // 0 first person, 1 free camera, 2 overview
+    bool spec_free_ready = false;
+    Vec3 spec_free{};
+    Vec3 spec_wish{};
     bool scoped = false;
     WeaponId scoped_weapon = kNoWeapon;
     // First input tick that carried the zoom; kNoScopeTick = not scoped (scope_settled is false).
     constexpr uint32_t kNoScopeTick = UINT32_MAX;
     uint32_t scope_start_tick = kNoScopeTick;
+    bool was_grounded = true;
+    double last_land_time = -1.0;
     double local_respawn_at = 0.0;
     int local_kills = 0;
     int local_deaths = 0;
@@ -1148,9 +1170,11 @@ int main(int argc, char** argv) {
         grenades.clear();
         last_flash_serial = -1;
         if (network) {
+            (void)network->send_disconnect();
             network->close();
             network.reset();
         }
+        stop_listen();
         if (path.empty()) {
             path = default_map_for(mode);
         }
@@ -1186,6 +1210,16 @@ int main(int argc, char** argv) {
             (void)loadout.select(WeaponSlot::melee);
         }
         configure_bots();
+        if (mode == SessionMode::competitive) {
+            std::string error;
+            if (!host_competitive || !host_competitive(error)) {
+                log::error("Competitive: {}", error.empty() ? "not ready" : error);
+                stop_listen();
+                session = SessionMode::none;
+                main_menu_open = true;
+                return false;
+            }
+        }
         log::info("Session: {} on {}", session_name(mode), runtime_map.name);
         return true;
     };
@@ -1196,9 +1230,11 @@ int main(int argc, char** argv) {
         grenades.clear();
         last_flash_serial = -1;
         if (network) {
+            (void)network->send_disconnect();
             network->close();
             network.reset();
         }
+        stop_listen();
         session = SessionMode::none;
         practice_mode = false;
         bot_manager.clear();
@@ -1229,7 +1265,9 @@ int main(int argc, char** argv) {
         training_open = false;
     }
     const auto start_network = [&](const std::string& address, std::string& error_out) {
+        stop_listen();
         if (network) {
+            (void)network->send_disconnect();
             network->close();
             network.reset();
         }
@@ -1237,6 +1275,7 @@ int main(int argc, char** argv) {
                                                        rules.fixed_dt);
         network->set_player_name(player_name);
         network->set_expected_catalog_hash(weapon_catalog_hash());
+        network->set_expected_map_hash(collision_fingerprint(world));
         if (!network->open(error_out)) {
             network.reset();
             return false;
@@ -1254,6 +1293,90 @@ int main(int argc, char** argv) {
         training_open = false;
         main_menu_open = false;
         pause_open = false;
+        return true;
+    };
+    host_competitive = [&](std::string& error) {
+        server::GameServerConfig config;
+        const int quota = std::clamp(console.get_int("bot_quota", 7), 2, 10);
+        config.max_clients = static_cast<uint32_t>(quota) + 1;
+        config.tick_seconds = static_cast<double>(rules.fixed_dt);
+        config.client_timeout_seconds = 10.0;
+        config.history_ticks =
+            static_cast<std::size_t>(std::lround(1.0 / config.tick_seconds)) * 2;
+        for (const maps::MapSpawn& spawn : runtime_map.terrorist_spawns) {
+            config.terrorist_spawns.push_back({spawn.position, spawn.angle});
+        }
+        for (const maps::MapSpawn& spawn : runtime_map.counter_terrorist_spawns) {
+            config.counter_terrorist_spawns.push_back({spawn.position, spawn.angle});
+        }
+        if (!config.terrorist_spawns.empty()) {
+            config.terrorist_spawn = config.terrorist_spawns.front().position;
+        }
+        if (!config.counter_terrorist_spawns.empty()) {
+            config.counter_terrorist_spawn = config.counter_terrorist_spawns.front().position;
+        }
+        for (const maps::MapZone& site : runtime_map.bombsites) {
+            config.bombsites.push_back({site.box, site.name.empty() ? site.property : site.name});
+        }
+        if (!config.bombsites.empty()) {
+            config.bombsite = config.bombsites.front().box;
+        }
+        for (const maps::MapZone& zone : runtime_map.buyzones) {
+            std::string team_name = zone.property;
+            for (char& character : team_name) {
+                character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+            }
+            server::BuyZone buyzone;
+            buyzone.box = zone.box;
+            buyzone.team = team_name == "t" || team_name == "terrorist" || team_name == "terrorists"
+                               ? game::Team::terrorists
+                           : team_name == "ct" || team_name == "counter-terrorist" ||
+                                   team_name == "counter_terrorists"
+                               ? game::Team::counter_terrorists
+                               : game::Team::none;
+            config.buyzones.push_back(std::move(buyzone));
+        }
+        for (const maps::MapBrush& brush : runtime_map.brushes) {
+            config.combat_walls.push_back(maps::combat_wall(brush));
+        }
+
+        listen = std::make_unique<server::ListenServer>(std::move(config), rules, world);
+        const auto& names = bots::bot_names();
+        const int defenders = quota / 2;
+        const int attackers = quota - defenders;
+        for (int i = 0; i < attackers; ++i) {
+            (void)listen->add_bot(game::Team::terrorists,
+                                  names[static_cast<std::size_t>(i) % names.size()], true);
+        }
+        for (int i = 0; i < defenders; ++i) {
+            (void)listen->add_bot(
+                game::Team::counter_terrorists,
+                names[static_cast<std::size_t>(attackers + i) % names.size()], true);
+        }
+        if (!listen->start(error)) {
+            listen.reset();
+            return false;
+        }
+        network = std::make_unique<net::NetworkClient>(
+            rules, world, parse_endpoint("127.0.0.1:" + std::to_string(listen->port())),
+            rules.fixed_dt);
+        network->set_player_name(player_name);
+        network->set_expected_catalog_hash(weapon_catalog_hash());
+        network->set_expected_map_hash(collision_fingerprint(world));
+        if (!network->open(error)) {
+            network.reset();
+            stop_listen();
+            return false;
+        }
+        logged_welcome = false;
+        previous_alive.clear();
+        previous_names.clear();
+        kill_feed.clear();
+        practice_mode = false;
+        bot_manager.clear();
+        bot_animations.clear();
+        movement = base_movement;
+        session = SessionMode::competitive;
         return true;
     };
 
@@ -1792,9 +1915,10 @@ int main(int argc, char** argv) {
     };
     console.register_command(
         "start_mode",
-        "Start a mode: start_mode <deathmatch|tdm|duel|practice|freeplay|surf|kz> [map]",
+        "Start a mode: start_mode <competitive|deathmatch|tdm|duel|practice|freeplay|surf|kz> [map]",
         [&, map_path_for](Console& c, const std::vector<std::string>& args) {
             static const std::map<std::string, SessionMode> kModes{
+                {"competitive", SessionMode::competitive},
                 {"deathmatch", SessionMode::deathmatch},
                 {"tdm", SessionMode::team_deathmatch},
                 {"duel", SessionMode::duel},
@@ -1804,7 +1928,7 @@ int main(int argc, char** argv) {
                 {"kz", SessionMode::kz}};
             const auto it = args.size() > 1 ? kModes.find(args[1]) : kModes.end();
             if (it == kModes.end()) {
-                c.print("usage: start_mode <deathmatch|tdm|duel|practice|freeplay|surf|kz> [map]");
+                c.print("usage: start_mode <competitive|deathmatch|tdm|duel|practice|freeplay|surf|kz> [map]");
                 return;
             }
             const std::string path = args.size() > 2 ? map_path_for(args[2]) : current_map_path;
@@ -2065,16 +2189,19 @@ int main(int argc, char** argv) {
                                  }
                              });
     console.register_command(
-        "throw", "Throw a grenade: throw <he|flash|smoke>",
+        "throw", "Throw a grenade: throw <he|flash|smoke|molotov|incendiary|decoy>",
         [&](Console& c, const std::vector<std::string>& args) {
             if (!local_alive) {
                 c.print("throw: dead");
                 return;
             }
             const std::string kind = args.size() < 2 ? "he" : args[1];
-            grenades.selected = kind == "smoke"   ? GrenadeType::smoke
-                                : kind == "flash" ? GrenadeType::flash
-                                                  : GrenadeType::he;
+            grenades.selected = kind == "smoke"        ? GrenadeType::smoke
+                                : kind == "flash"       ? GrenadeType::flash
+                                : kind == "molotov"     ? GrenadeType::molotov
+                                : kind == "incendiary"  ? GrenadeType::incendiary
+                                : kind == "decoy"       ? GrenadeType::decoy
+                                                        : GrenadeType::he;
             grenades.equipped = true;
             if (network) {
                 throw_requested = true; // the frame loop sends it with the current input tick
@@ -2089,6 +2216,9 @@ int main(int argc, char** argv) {
         });
     console.register_command("slot3", "Knife", [&](Console&, const std::vector<std::string>&) {
         select_slot(WeaponSlot::melee);
+    });
+    console.register_command("slot5", "Equipment", [&](Console&, const std::vector<std::string>&) {
+        select_slot(WeaponSlot::equipment);
     });
     console.register_command("use", "Equip a weapon by id: use <weapon>",
                              [&](Console& c, const std::vector<std::string>& args) {
@@ -2113,7 +2243,26 @@ int main(int argc, char** argv) {
     console.register_command(
         "drop", "Drop the current weapon",
         [&](Console&, const std::vector<std::string>&) { drop_requested = true; });
-    console.register_command("buy", "Buy online: buy <weapon id|armor|he|flash|smoke>",
+    console.register_command(
+        "team", "Online: team <t|ct|spec>",
+        [&](Console& c, const std::vector<std::string>& args) {
+            if (!network || args.size() < 2) {
+                c.print("team: online only (t, ct or spec)");
+                return;
+            }
+            const std::string& name = args[1];
+            const int code = name == "t" || name == "terrorist" ? net::kTeamTerrorist
+                             : name == "ct" || name == "counter" ? net::kTeamCounterTerrorist
+                             : name == "spec" || name == "spectator" ? net::kTeamSpectate
+                                                                     : -1;
+            if (code < 0) {
+                c.print("team: t, ct or spec", ConsoleColor::warning);
+                return;
+            }
+            (void)network->send_team(static_cast<uint8_t>(code));
+        });
+    console.register_command(
+        "buy", "Buy online: buy <weapon id|armor|helmet|kit|he|flash|smoke|molotov|incendiary|decoy>",
                              [&](Console& c, const std::vector<std::string>& args) {
                                  if (!network || args.size() < 2) {
                                      c.print("buy: online only (offline use give)");
@@ -2121,11 +2270,17 @@ int main(int argc, char** argv) {
                                  }
                                  const std::string& item = args[1];
                                  int code =
-                                     item == "armor" ? net::kBuyBodyArmor
-                                     : item == "he"  ? net::kBuyGrenadeFirst
-                                     : item == "flash"
-                                         ? net::kBuyGrenadeFirst + 1
-                                         : (item == "smoke" ? net::kBuyGrenadeFirst + 2 : -1);
+                                     item == "armor"    ? net::kBuyBodyArmor
+                                     : item == "helmet" ? net::kBuyKevlarHelmet
+                                     : item == "kit"    ? net::kBuyDefuseKit
+                                     : item == "he"     ? grenade_buy_code(GrenadeType::he)
+                                     : item == "flash"  ? grenade_buy_code(GrenadeType::flash)
+                                     : item == "smoke"  ? grenade_buy_code(GrenadeType::smoke)
+                                     : item == "molotov" ? grenade_buy_code(GrenadeType::molotov)
+                                     : item == "incendiary"
+                                         ? grenade_buy_code(GrenadeType::incendiary)
+                                     : item == "decoy" ? grenade_buy_code(GrenadeType::decoy)
+                                                       : -1;
                                  if (code < 0) {
                                      const auto weapon = find_weapon(item);
                                      if (!weapon) {
@@ -2289,14 +2444,15 @@ int main(int argc, char** argv) {
                     ? rig->clips[static_cast<std::size_t>(clip)].name
                     : "";
             return std::format(
-                R"({{"ok":true,"map":{},"pos":[{:.2f},{:.2f},{:.2f}],"vel":[{:.2f},{:.2f},{:.2f}],"grounded":{},"yaw":{:.2f},"pitch":{:.2f},"health":{:.0f},"weapon":{},"ammo":{},"reserve":{},"viewmodel_clip":{},"viewmodel_time":{:.3f},"dropped":[{}],"grenades":[{},{},{}],"server_grenades":{},"flash":{:.2f},"armor":{:.0f},"money":{}}})",
+                R"({{"ok":true,"map":{},"pos":[{:.2f},{:.2f},{:.2f}],"vel":[{:.2f},{:.2f},{:.2f}],"grounded":{},"yaw":{:.2f},"pitch":{:.2f},"health":{:.0f},"weapon":{},"ammo":{},"reserve":{},"viewmodel_clip":{},"viewmodel_time":{:.3f},"dropped":[{}],"grenades":[{},{},{},{},{},{}],"server_grenades":{},"flash":{:.2f},"armor":{:.0f},"money":{}}})",
                 net::json_quote(map_path), state.position.x, state.position.y, state.position.z,
                 state.velocity.x, state.velocity.y, state.velocity.z,
                 state.grounded ? "true" : "false", yaw_degrees, pitch_degrees, local_health,
                 net::json_quote(weapon_def(loadout.active_id()).id), w.ammo_in_mag, w.reserve_ammo,
                 net::json_quote(clip_name), viewmodel_animator.time(), dropped_json(),
                 me != nullptr ? me->grenades[0] : 0, me != nullptr ? me->grenades[1] : 0,
-                me != nullptr ? me->grenades[2] : 0,
+                me != nullptr ? me->grenades[2] : 0, me != nullptr ? me->grenades[3] : 0,
+                me != nullptr ? me->grenades[4] : 0, me != nullptr ? me->grenades[5] : 0,
                 network ? network->latest_grenades().size() : 0, grenades.flash,
                 network ? network->armor() : 0.0f, network ? network->money() : 0);
         }
@@ -2474,6 +2630,7 @@ int main(int argc, char** argv) {
             input.max_speed = std::min(weapon_def(loadout.active_id()).move_speed,
                                        console.get_float("sv_maxspeed", 320.0f));
 
+            spec_wish = input.wish_dir;
             if (network && (network->round_phase() != 2 || !network->alive())) {
                 // Freeze time / round end / dead: do not predict movement.
                 input = MovementInput{};
@@ -2481,12 +2638,17 @@ int main(int argc, char** argv) {
 
             if (network) {
                 const net::InputCommand command =
-                    network->send_input(input, wish_yaw, pitch_degrees, now, scoped);
+                    network->send_input(input, wish_yaw, pitch_degrees, now, scoped,
+                                        frame.use.down);
                 last_client_tick = command.client_tick;
                 if (scoped && scope_start_tick == kNoScopeTick) {
                     scope_start_tick = command.client_tick;
                 }
                 state = network->predicted_state();
+                if (!was_grounded && state.grounded) {
+                    last_land_time = now;
+                }
+                was_grounded = state.grounded;
                 debug_step.stuck = false;
                 debug_step.ground_normal =
                     state.grounded ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{0.0f, 0.0f, 0.0f};
@@ -2509,6 +2671,10 @@ int main(int argc, char** argv) {
                     state = step.state;
                     debug_step = step;
                 }
+                if (!was_grounded && state.grounded) {
+                    last_land_time = now;
+                }
+                was_grounded = state.grounded;
                 if (practice_mode && !main_menu_open && !pause_open &&
                     !console.get_bool("bot_stop")) {
                     bots::TickContext bot_context;
@@ -2557,9 +2723,8 @@ int main(int argc, char** argv) {
                             const WeaponId bot_weapon =
                                 bot_manager.bots()[static_cast<std::size_t>(shot.shooter)]
                                     .weapon_id;
-                            game_audio.shot(is_valid_weapon(bot_weapon)
-                                                ? weapon_def(bot_weapon).category
-                                                : WeaponCategory::rifle,
+                            game_audio.shot(is_valid_weapon(bot_weapon) ? weapon_def(bot_weapon)
+                                                                                : weapon_def(*find_weapon("rifle")),
                                             shot.origin, false);
                         }
                         if (shot.victim == -1 && local_alive) {
@@ -2747,13 +2912,6 @@ int main(int argc, char** argv) {
                 logged_welcome = true;
             }
 
-            if (frame.use.pressed) {
-                if (network->team() == 1) {
-                    (void)network->send_plant(state.position);
-                } else if (network->team() == 2) {
-                    (void)network->send_defuse();
-                }
-            }
             if (frame.buy.pressed) {
                 buy_menu_open = !buy_menu_open;
             }
@@ -2773,7 +2931,7 @@ int main(int argc, char** argv) {
                 (void)console.execute("lastinv");
             }
             loadout.sync_from_server(network->active_weapon(), network->primary_weapon(),
-                                     network->secondary_weapon());
+                                     network->secondary_weapon(), network->equipment_weapon());
             const float health_now = network->health();
             if (health_now < last_network_health - 0.5f) {
                 damage_flash_until = now + 0.45;
@@ -2837,9 +2995,17 @@ int main(int argc, char** argv) {
         if (frame.reload.pressed && weapon.start_reload(weapon_state, now)) {
             game_audio.play("reload_out", 0.6f);
         }
+        const bool server_playing = !network || (network->alive() && network->team() != 0);
+        if (network && frame.fire.pressed && !server_playing) {
+            (void)network->send_team(net::kTeamSpectateNext);
+        }
+        if (network && frame.zoom.pressed && !server_playing) {
+            spec_mode = (spec_mode + 1) % 3;
+            spec_free_ready = false;
+        }
         if (grenades.equipped && !buy_menu_open) {
             if ((frame.fire.pressed || std::exchange(throw_requested, false)) && local_alive &&
-                !main_menu_open) {
+                server_playing && !main_menu_open) {
                 const float yaw_rad = yaw_degrees * (kPi / 180.0f);
                 const float pitch_rad = pitch_degrees * (kPi / 180.0f);
                 const Vec3 forward{std::cos(pitch_rad) * std::cos(yaw_rad),
@@ -2859,7 +3025,8 @@ int main(int argc, char** argv) {
                         state.velocity, game_audio);
                 }
             }
-        } else if (!buy_menu_open && frame.fire.down && grenades.attack_ready(now)) {
+        } else if (!buy_menu_open && server_playing && frame.fire.down &&
+                   grenades.attack_ready(now)) {
             const float yaw_rad = yaw_degrees * (kPi / 180.0f);
             const float pitch_rad = pitch_degrees * (kPi / 180.0f);
             const float cp = std::cos(pitch_rad);
@@ -2870,6 +3037,10 @@ int main(int argc, char** argv) {
             fire.horizontal_speed = length_2d(state.velocity);
             fire.grounded = state.grounded;
             fire.crouched = state.ducking > 0.5f;
+            if (state.grounded && last_land_time >= 0.0 &&
+                now - last_land_time < static_cast<double>(kLandingPenaltySeconds)) {
+                fire.seconds_since_land = static_cast<float>(now - last_land_time);
+            }
             // Same rule as the server: scoped accuracy only after kScopeInSeconds in the scope.
             const uint32_t input_tick =
                 network ? last_client_tick : static_cast<uint32_t>(sim_tick);
@@ -2982,7 +3153,7 @@ int main(int argc, char** argv) {
             }
             if (shot_fired) {
                 viewmodel_last_fire = now;
-                game_audio.shot(weapon.def().category, fire.origin, true);
+                game_audio.shot(weapon.def(), fire.origin, true);
                 // Draw effects along the spread/recoil-adjusted direction, not the raw view ray.
                 fire.direction = shot.direction;
                 const SurfaceHit surface =
@@ -3066,11 +3237,47 @@ int main(int argc, char** argv) {
             // Death cam: pull back and look down at where we died.
             camera.position = camera.position + Vec3{0.0f, 0.0f, 48.0f};
             camera.pitch_degrees = -35.0f;
+        } else if (network && (!network->alive() || network->team() == 0)) {
+            const net::PlayerSnapshot* watched = nullptr;
+            for (const net::PlayerSnapshot& player : network->latest_players()) {
+                if (player.player_id == network->spectate_target()) {
+                    watched = &player;
+                    break;
+                }
+            }
+            if (spec_mode == 0 && watched != nullptr) {
+                const float eye = 64.0f - 18.0f * watched->ducking;
+                camera.position = watched->position + Vec3{0.0f, 0.0f, eye};
+                camera.yaw_degrees = watched->yaw_degrees;
+                camera.pitch_degrees = watched->pitch_degrees;
+            } else if (spec_mode == 2) {
+                const Vec3 focus = watched != nullptr ? watched->position : state.position;
+                camera.position = focus + Vec3{0.0f, 0.0f, 900.0f};
+                camera.yaw_degrees = 0.0f;
+                camera.pitch_degrees = -89.0f;
+                camera.fov_degrees = source_vertical_fov(90.0f);
+            } else {
+                if (!spec_free_ready) {
+                    spec_free = camera.position;
+                    spec_free_ready = true;
+                }
+                const float speed = 320.0f * static_cast<float>(frame_time);
+                spec_free = spec_free + spec_wish * speed;
+                if (frame.jump.down) {
+                    spec_free.z += speed;
+                }
+                if (frame.crouch.down) {
+                    spec_free.z -= speed;
+                }
+                camera.position = spec_free;
+                camera.yaw_degrees = yaw_degrees;
+                camera.pitch_degrees = pitch_degrees;
+            }
         }
         renderer.set_camera(camera);
         game_audio.set_volume(console.get_float("volume", 1.0f), console.get_bool("snd_mute"));
         game_audio.set_listener(camera.position, camera.yaw_degrees);
-        if (!main_menu_open && local_alive) {
+        if (!main_menu_open && local_alive && (!network || network->alive())) {
             game_audio.movement(GameAudio::kLocalId, state.position, state.velocity, state.grounded,
                                 state.ducking > 0.5f, static_cast<float>(frame_time));
         }
@@ -3469,6 +3676,10 @@ int main(int argc, char** argv) {
                 animation_context.ducking = interpolated.ducking;
                 animation_context.grounded = interpolated.grounded;
                 animation_context.health = player.health;
+                if (network && spec_mode == 0 && player.player_id == network->spectate_target() &&
+                    (!network->alive() || network->team() == 0)) {
+                    continue; // first-person spectate sits in their eyes
+                }
                 const std::size_t character_slot = player.team == 2 ? 1 : 0;
                 const uint8_t held = player.active_weapon;
                 RenderSkinnedPlayer render_player = pose_character(
@@ -3562,6 +3773,7 @@ int main(int argc, char** argv) {
         }
         // Dropped weapons: G (or "drop") throws the held gun; walking over one with a free slot
         // picks it up. Online the server does both and sends the list; offline we simulate here.
+        // With the knife out, that same drop drops the bomb when this player is carrying it.
         const bool want_drop =
             (frame.drop.pressed || std::exchange(drop_requested, false)) && local_alive;
         const auto draw_dropped = [&](WeaponId item_weapon, float x, float y, float z,
@@ -3601,7 +3813,8 @@ int main(int argc, char** argv) {
             for (std::size_t b = 0; b < bots_now.size(); ++b) {
                 const bots::Bot& bot = bots_now[b];
                 if (bot_was_alive[b] && !bot.alive && is_valid_weapon(bot.weapon_id) &&
-                    weapon_def(bot.weapon_id).slot != WeaponSlot::melee) {
+                    weapon_def(bot.weapon_id).slot != WeaponSlot::melee &&
+                    weapon_def(bot.weapon_id).slot != WeaponSlot::equipment) {
                     const WeaponDef& def = weapon_def(bot.weapon_id);
                     const Vec3& p = bot.move.position;
                     dropped_weapons.drop(bot.weapon_id, def.magazine, def.reserve,
@@ -3644,7 +3857,25 @@ int main(int argc, char** argv) {
                 hud.alive_ct = network->alive_counter_terrorists();
                 hud.phase_time_left = network->phase_time_left();
                 hud.bomb_planted = network->bomb().planted;
+                hud.bomb_dropped = network->bomb().dropped;
                 hud.bomb_timer = network->bomb().timer;
+                hud.plant_progress = network->bomb().plant_progress;
+                hud.defuse_progress = network->bomb().defuse_progress;
+                hud.bomb_x = network->bomb().position.x;
+                hud.bomb_y = network->bomb().position.y;
+                if (const net::PlayerSnapshot* local = network->local_player()) {
+                    hud.carrying_bomb = local->has_bomb;
+                    hud.has_defuse_kit = local->has_defuse_kit;
+                    hud.helmet = local->helmet;
+                    hud.spec_mode = spec_mode;
+                    hud.spectate_name.clear();
+                    for (const net::PlayerSnapshot& player : network->latest_players()) {
+                        if (player.player_id == local->spectate_target) {
+                            hud.spectate_name = player.name;
+                            break;
+                        }
+                    }
+                }
                 hud.team = network->team();
                 hud.alive = network->alive();
                 hud.reloading = network->reloading();
@@ -3653,8 +3884,8 @@ int main(int argc, char** argv) {
                         player.team != network->team()) {
                         continue; // radar shows teammates only
                     }
-                    hud.radar_blips.push_back(
-                        {player.position.x, player.position.y, player.team, player.alive});
+                    hud.radar_blips.push_back({player.position.x, player.position.y, player.team,
+                                               player.alive, player.has_bomb});
                 }
                 hud.show_scoreboard = frame.scoreboard.down;
                 for (const net::PlayerSnapshot& player : network->latest_players()) {
@@ -3762,7 +3993,7 @@ int main(int argc, char** argv) {
                 hud.reserve = network->reserve();
             }
             hud.loadout = {loadout.in(WeaponSlot::primary), loadout.in(WeaponSlot::secondary),
-                           loadout.in(WeaponSlot::melee)};
+                           loadout.in(WeaponSlot::melee), loadout.in(WeaponSlot::equipment)};
             hud.active_slot = static_cast<uint8_t>(loadout.active_slot());
             hud.player_x = state.position.x;
             hud.player_y = state.position.y;
@@ -3839,7 +4070,7 @@ int main(int argc, char** argv) {
                 if (actions.buy_item >= 0) {
                     if (network) {
                         (void)network->send_buy(static_cast<uint8_t>(actions.buy_item));
-                    } else if (actions.buy_item != ui::kHudBuyBodyArmor) {
+                    } else if (actions.buy_item < ui::kHudBuyDecoy) {
                         loadout.give(static_cast<WeaponId>(actions.buy_item), true);
                     }
                 }
@@ -4129,8 +4360,10 @@ int main(int argc, char** argv) {
 
     platform.set_relative_mouse(false);
     if (network) {
+        (void)network->send_disconnect();
         network->close();
     }
+    stop_listen();
     renderer.shutdown();
     platform.destroy();
     log::info("Client exited after {} simulation ticks and {} shots; frames {} "

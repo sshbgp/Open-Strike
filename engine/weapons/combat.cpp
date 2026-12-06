@@ -251,6 +251,9 @@ ResolvedShot resolve_shot(const ShotEvent& shot, const WeaponDef& weapon, Combat
                 damage -= absorbed;
                 armor_damage = absorbed * 0.5f;
                 target.armor = std::max(0.0f, target.armor - armor_damage);
+                if (target.armor <= 0.0f) {
+                    target.helmet = false; // a broken vest takes the helmet with it
+                }
             }
 
             target.health -= damage;

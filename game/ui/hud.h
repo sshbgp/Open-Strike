@@ -58,6 +58,7 @@ struct RadarBlip {
     float y = 0.0f;
     uint8_t team = 0; // 0 neutral/practice target, 1 attackers, 2 defenders
     bool alive = true;
+    bool has_bomb = false;
 };
 
 struct HudState {
@@ -79,7 +80,15 @@ struct HudState {
     float phase_time_left = 0.0f;
 
     bool bomb_planted = false;
+    bool bomb_dropped = false;
+    bool carrying_bomb = false;
     float bomb_timer = 0.0f;
+    float plant_progress = 0.0f;  // 0..1 while holding use to plant
+    float defuse_progress = 0.0f; // 0..1 while holding use to defuse
+    bool has_defuse_kit = false;
+    bool helmet = false;
+    int spec_mode = 0; // 0 first person, 1 free camera, 2 overview
+    std::string spectate_name;
     float bomb_x = 0.0f;
     float bomb_y = 0.0f;
 
@@ -93,15 +102,15 @@ struct HudState {
     float safezone_y = 1.0f;
     float hud_scale = 1.0f;
 
-    // Inventory (weapon catalog ids, 0xFF = empty) indexed by slot: primary, secondary, melee.
-    std::array<uint8_t, 3> loadout{0xFF, 0xFF, 0xFF};
+    // Inventory (weapon catalog ids, 0xFF = empty) indexed by WeaponSlot, including equipment.
+    std::array<uint8_t, 4> loadout{0xFF, 0xFF, 0xFF, 0xFF};
     uint8_t active_slot = 1;
 
     // Feedback timers, 1 -> 0 as they fade.
     float damage_flash = 0.0f;
     float flash = 0.0f;                // flashbang white-out, 0..1
     const char* grenade = nullptr;     // equipped grenade name (replaces the ammo readout)
-    std::array<uint8_t, 3> grenades{}; // carried per type (he, flash, smoke)
+    std::array<uint8_t, 6> grenades{}; // carried per type; matches GrenadeType::count
     bool buy_grenades = false;         // online: the server sells grenades
     float hit_marker = 0.0f;
     bool hit_marker_kill = false;
@@ -140,7 +149,13 @@ struct HudActions {
 
 inline constexpr int kHudBuyBodyArmor = 254;
 inline constexpr int kHudBodyArmorPrice = 650;
+inline constexpr int kHudBuyKevlarHelmet = 249;
+inline constexpr int kHudKevlarHelmetPrice = 1000;
+inline constexpr int kHudHelmetUpgradePrice = 350;
+inline constexpr int kHudBuyDefuseKit = 253;
+inline constexpr int kHudDefuseKitPrice = 400;
 inline constexpr int kHudBuyGrenadeFirst = 250; // + type (he, flash, smoke), net::kBuyGrenadeFirst
+inline constexpr int kHudBuyDecoy = 246;        // lowest server-only buy code (246–254)
 
 HudActions draw_hud(const HudState& state);
 

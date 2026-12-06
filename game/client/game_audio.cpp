@@ -34,6 +34,19 @@ void GameAudio::init() {
         }
         engine_.add_clip(clip.name, std::move(clip.samples));
     }
+    for (const WeaponDef& weapon : weapon_catalog()) {
+        if (weapon.melee) {
+            continue;
+        }
+        const std::string name = "shot_" + weapon.id;
+        const std::string wav = "assets/audio/" + name + ".wav";
+        std::error_code ec;
+        if (std::filesystem::exists(wav, ec) && engine_.load_clip(name, wav, error)) {
+            ++overrides;
+            continue;
+        }
+        engine_.add_clip(name, audio::synthesize_weapon_shot(weapon.id));
+    }
     ready_ = true;
     log::info("Audio: sounds ready ({} from assets/audio)", overrides);
 }
@@ -67,22 +80,37 @@ void GameAudio::play_at(const std::string& name, const Vec3& position, float gai
     }
 }
 
-void GameAudio::shot(WeaponCategory category, const Vec3& position, bool local) {
-    const char* name = "shot_rifle";
-    switch (category) {
-    case WeaponCategory::pistol:
-        name = "shot_pistol";
-        break;
-    case WeaponCategory::sniper:
-        name = "shot_sniper";
-        break;
-    case WeaponCategory::shotgun:
-        name = "shot_shotgun";
-        break;
-    case WeaponCategory::melee:
+void GameAudio::shot(const WeaponDef& weapon, const Vec3& position, bool local) {
+    if (weapon.melee) {
         return;
-    default:
-        break;
+    }
+    std::string name = "shot_" + weapon.id;
+    if (!engine_.has_clip(name)) {
+        switch (weapon.category) {
+        case WeaponCategory::pistol:
+            name = "shot_pistol";
+            break;
+        case WeaponCategory::smg:
+            name = "shot_smg";
+            break;
+        case WeaponCategory::shotgun:
+            name = "shot_shotgun";
+            break;
+        case WeaponCategory::heavy:
+            name = "shot_heavy";
+            break;
+        case WeaponCategory::sniper:
+            name = "shot_sniper";
+            break;
+        case WeaponCategory::equipment:
+            name = "shot_pistol";
+            break;
+        case WeaponCategory::rifle:
+        case WeaponCategory::melee:
+        case WeaponCategory::count:
+            name = "shot_rifle";
+            break;
+        }
     }
     if (local) {
         play(name, 0.55f);
@@ -124,7 +152,7 @@ bool GameAudio::remote_ammo(std::uint32_t id, std::uint8_t weapon, std::uint16_t
     Track& track = tracks_[id];
     const bool fired = weapon == track.weapon && ammo < track.ammo && is_valid_weapon(weapon);
     if (fired) {
-        shot(weapon_def(weapon).category, position, false);
+        shot(weapon_def(weapon), position, false);
     }
     track.weapon = weapon;
     track.ammo = ammo;

@@ -38,7 +38,7 @@ void NetworkClient::close() {
 }
 
 InputCommand NetworkClient::send_input(const MovementInput& input, float yaw_degrees,
-                                       float pitch_degrees, double now, bool zoom) {
+                                       float pitch_degrees, double now, bool zoom, bool use) {
     // Retry the handshake until the server assigns a player id.
     if (!welcome_received_ && !incompatible_ && now - last_hello_time_ >= 0.25) {
         ClientHello hello;
@@ -55,6 +55,7 @@ InputCommand NetworkClient::send_input(const MovementInput& input, float yaw_deg
 
     InputCommand command = predictor_.make_command(input, yaw_degrees, pitch_degrees);
     command.zoom = zoom;
+    command.use = use;
     predictor_.predict(command);
     // Before the welcome the server has no session and drops inputs. They must not be resent in
     // later batches either: queued together they would sit in the server's one-per-tick queue
@@ -163,6 +164,35 @@ uint32_t NetworkClient::send_defuse() {
     return request.sequence;
 }
 
+uint32_t NetworkClient::send_team(uint8_t team) {
+    if (!welcome_received_) {
+        return 0;
+    }
+    TeamRequest request;
+    request.sequence = next_action_sequence_++;
+    request.team = team;
+    std::string error;
+    if (!socket_.send_to(server_, serialize_team_request(request), error)) {
+        last_error_ = error;
+        return 0;
+    }
+    return request.sequence;
+}
+
+uint32_t NetworkClient::send_disconnect() {
+    if (!socket_.is_open()) {
+        return 0;
+    }
+    DisconnectRequest request;
+    request.sequence = next_action_sequence_++;
+    std::string error;
+    if (!socket_.send_to(server_, serialize_disconnect(request), error)) {
+        last_error_ = error;
+        return 0;
+    }
+    return request.sequence;
+}
+
 uint32_t NetworkClient::send_drop() {
     if (!welcome_received_) {
         return 0;
@@ -235,6 +265,11 @@ void NetworkClient::receive(double now) {
             if (expected_catalog_hash_ != 0 && welcome.catalog_hash != expected_catalog_hash_) {
                 incompatible_ = true;
                 last_error_ = "server has different weapon data (assets/weapons); update the game";
+                continue;
+            }
+            if (expected_map_hash_ != 0 && welcome.map_hash != expected_map_hash_) {
+                incompatible_ = true;
+                last_error_ = "server has a different map; update the game";
                 continue;
             }
             const double tick_seconds = 1.0 / static_cast<double>(welcome.tick_rate);
@@ -315,10 +350,12 @@ void NetworkClient::receive(double now) {
                 armor_ = player.armor;
                 team_ = player.team;
                 alive_ = player.alive;
+                spectate_target_ = player.spectate_target;
                 money_ = player.money;
                 active_weapon_ = player.active_weapon;
                 primary_weapon_ = player.primary_weapon;
                 secondary_weapon_ = player.secondary_weapon;
+                equipment_weapon_ = player.equipment_weapon;
                 ammo_ = player.ammo;
                 reserve_ = player.reserve;
                 reloading_ = player.reloading;

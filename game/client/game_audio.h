@@ -28,7 +28,8 @@ class GameAudio {
     void play_at(const std::string& name, const Vec3& position, float gain = 1.0f,
                  float max_distance = 3000.0f);
 
-    void shot(WeaponCategory category, const Vec3& position, bool local);
+    // Plays shot_<weapon id> when that clip is loaded, otherwise the category synth.
+    void shot(const WeaponDef& weapon, const Vec3& position, bool local);
     // Call every frame per moving character: footsteps when running (not walking/crouching),
     // a landing thud after a fall.
     void movement(std::uint32_t id, const Vec3& position, const Vec3& velocity, bool grounded,

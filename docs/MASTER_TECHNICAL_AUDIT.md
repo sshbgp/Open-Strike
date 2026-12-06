@@ -19,8 +19,31 @@ Detail files:
 > - **Fixed:** F-1, F-2, F-3, F-4 (tick rate and spread-size consistency), F-5 (weapon catalog; map hash still open), F-9, and part of F-12 (enemy money).
 > - **F-8 fixed** after `5078c6d` (convex and slope bullet tracing, `ConvexBullets.*`).
 > - **Root cause found and fixed** for the connect-time part of F-11.
-> - **Still open:** F-4 (player boxes in prediction), F-5 (map hash), F-10 (measurement), F-11 (jitter), F-12 (positions; deferred to Stage 7).
-> - Stage 1 remaining work and completion checklist: [STAGE_1_SHOT_SECURITY.md §8–9](implementation/STAGE_1_SHOT_SECURITY.md).
+> - **Still open at that commit:** F-4 (player boxes in prediction), F-5 (map hash), F-10 (measurement), F-11 (jitter), F-12 (positions; deferred to Stage 7).
+>
+> **Update later 2026-12-06 (uncommitted; Linux server suite 319/319; Windows `ai-test` not run):**
+> - **F-5 map hash:** welcome carries `collision_fingerprint` (protocol v12). A mismatch is refused.
+> - **F-4 player boxes:** `PredictingClient` steps against other players' hulls from the latest snapshot. Walking into a stationary player stays within 0.1 unit at 0/50/100 ms and 2% loss (`ShotSecurity.PredictionMatchesWhileWalkingIntoAnotherPlayer`).
+> - **F-11 catch-up:** one extra input only while `inputs_applied + 1 < ticks_simulated`. A gap holds `last_input` and a late command at or below `covered_client_tick` does not move again. A burst before the first wish drains to at most one queued command. Reordered commands are still rejected.
+> - **F-10 measurement:** `TickHistogram` plus, on Windows, `timeBeginPeriod(1)`. The dedicated-server stats line logs tick lateness p99 and max. A five-minute p99 under 1 ms has not been measured.
+> - **Fuzz:** `ShotSecurity.FuzzedPacketsDoNotCrashOrChangeState` (100,000 random packets plus one-byte mutations). Invalid packets do not change session state.
+> - **Still open:** F-12 positions (Stage 7), reorder under jitter, the forged-field shot batch, and the five-minute two-client runtime.
+>
+> **Update later 2026-12-06 (uncommitted; Linux server suite 324/324; Windows `ai-test` not run):**
+> - **Bomb entity (F-7, carry/drop/pick-up only):** the carrier is in the snapshot, death and timeout drop the bomb at the body, another terrorist picks it up inside 48 units, and G drops it when the knife is out. Protocol v13. A timeout does not end the round.
+> - **Plant hold (protocol v14):** 3.125 s of use, still, on a bombsite (CS2's 200 ticks at 64 Hz). Movement or release resets it. A `plant_request` cannot finish it.
+> - **Defuse hold (protocol v15):** 10 s, or 5 s with a $400 kit (CT only, kept on survival, cleared on death, not dropped). A `defuse_request` cannot finish it.
+> - **Kevlar versus helmet (protocol v16):** kevlar is $650 and does not cover the head. Kevlar + helmet is $1000, or $350 when kevlar is already worn. A broken vest removes the helmet.
+> - **Spectate (protocol v17):** `team_request` joins a team or spectator. Dead players follow a living teammate. The client has first person, free camera and overview.
+> - **Disconnect and offline competitive (protocol v18):** `disconnect` removes the player immediately and can end a live round. `start_mode competitive` hosts the same server locally. Objective bots plant and defuse; they do not shoot.
+> - **Smoke sight:** a bloomed smoke blocks `bot_can_see` and flashbangs. Bullets and HE pass through. Objective bots still walk and plant; they do not turn toward a goal they cannot see. Linux `os_tests` 335/335. Windows `ai-test` not run. The game client was not compiled here.
+> - **Molotov, incendiary and decoy (protocol v19):** fire lasts 7 s, ignores armor, and a smoke puts it out. A decoy turns an idle objective bot that can see it. Linux `os_tests` 341/341. Windows `ai-test` not run. The game client was not compiled here.
+> - **Roster:** the AK-47 is attackers only. The built-in rifle is the Defender Rifle and is defenders only, with different damage, rate, price and first-shot spread. Compact SMG and Squad Gun are catalog templates on the rifle mesh. Linux `os_tests` 348/348. Windows `ai-test` not run. The game client was not compiled here. Per-weapon `shot_<id>` synth clips are not in the Linux suite.
+> - **Zeus (protocol v20):** equipment slot, both teams, $200, one charge, 160-unit range, not dropped. A shot at 50 units hits; a shot at 400 units misses. Linux `os_tests` 349/349. Windows `ai-test` not run. The game client was not compiled here.
+> - **SMG and Squad Gun meshes:** each has its own world mesh and viewmodel rig. `shot_smg.wav` and `shot_lmg.wav` are authored samples. Linux `os_tests` 350/350. Windows `ai-test` not run. The game client was not compiled here, so those wavs were not played. The Zeus has its own short pronged mesh and `shot_zeus.wav`.
+> - **Windows release:** `windows-gcc-release` compiled the client and `ctest` passed 393/393, with the source tree as the working directory so file weapons load. Linux `os_tests` stayed 350/350. The new shot wavs were not played.
+> - **Reorder, spread and the shot batch:** a command that fills a hole within 4 ticks is inserted. Moving inaccuracy is 0 until 34% of the weapon's max speed. Landing adds the airborne penalty and fades it over 0.25 s; there is no ladder. A throw delayed 50 ms on `SimulatedNetwork` damages the other player only after the delay. 100 legitimate shots are accepted and forged origin, direction and weapon id are rejected. Linux `os_tests` 347/347. Windows `ai-test` not run. The game client was not compiled here. The five-minute two-client p99 is still unmeasured.
+> - Checklist: [STAGE_1_SHOT_SECURITY.md §8–9](implementation/STAGE_1_SHOT_SECURITY.md).
 >
 > Evidence: [implementation/STAGE_1_TEST_REPORT.md](implementation/STAGE_1_TEST_REPORT.md). The findings below are kept as written at `9e085c0`; the status table in section 3 is updated.
 
@@ -76,18 +99,18 @@ Assessment:
 
 | System | Status | Key evidence | Detail |
 |---|---|---|---|
-| Fixed 128 Hz simulation (client and server) | 1 VERIFIED (average) / 8 pacing | `main.cpp:290`; server 128 ticks/s [RUN]; no high-resolution timer | Engine §3 |
+| Fixed 128 Hz simulation (client and server) | 1 VERIFIED (average) / 8 pacing | Server 128 ticks/s [RUN]. Tick-lateness histogram is logged; Windows uses a 1 ms timer. Five-minute p99 not measured | Engine §3 |
 | Movement and collision | 1 VERIFIED | 52 tests | Gameplay §1 |
-| Client prediction and reconciliation | 3 PARTIAL | Now tested against the real `GameServer` over UDP (`ShotSecurityLoopback`); follows the server tick rate; player boxes still missing in prediction | Gameplay §1 |
+| Client prediction and reconciliation | 1 VERIFIED in tests | Follows the server tick rate. Other players' hulls are in the prediction step. Walking into a player stays within 0.1 unit at 0/50/100 ms and 2% loss (Linux). Reorder under jitter is still rejected | Gameplay §1 |
 | Shooting (fire rate, ammo, damage, lag compensation) | 1 VERIFIED | `handle_shot` | Gameplay §2 |
 | Shot validation | 2 IMPLEMENTED BUT NOT RUNTIME VERIFIED online (Stage 1; unit, loopback and local process tests pass) | Server seed, server scope, server eye origin, ordered actions | [Stage 1](implementation/STAGE_1_SHOT_SECURITY.md) |
 | Recoil | Authored | hand-authored aim-point tables per weapon (2026-12-06) | Gameplay §3 |
 | Hitboxes | 3 PARTIAL | Stacked boxes, not skeletal | Gameplay §2 |
 | Bullet penetration geometry | 8 NEEDS REFACTORING | Uses brush bounding boxes | Engine §5 |
 | Match flow, MR12, overtime, economy | 1 VERIFIED | 16 tests | Gameplay §4 |
-| Bomb plant/defuse | 4 PLACEHOLDER | Instant; no bomb entity; no kit | Gameplay §4 |
-| Grenades | 3 PARTIAL (offline) / 6 MISSING online; molotov and decoy 6 | No packet types; 0 server references | Gameplay §5 |
-| Weapon catalog | 3 PARTIAL | 8 entries; positional ids, no hash | Weapons |
+| Bomb plant/defuse | 3 PARTIAL | Carried, dropped, picked up. Plant is 3.125 s. Defuse is 10 s, or 5 s with a kit (protocol v15). The kit is not dropped | Gameplay §4 |
+| Grenades | 1 VERIFIED on the server (all six types, protocol v19) | HE, flash, smoke, molotov, incendiary, decoy. Offline practice still applies only HE and flash locally | Gameplay §5 |
+| Weapon catalog | 3 PARTIAL | Positional ids. Welcome carries the catalog hash and the map fingerprint (since protocol v12; current protocol is v20); a mismatch is refused | Weapons |
 | Weapon drop/pickup | 1 VERIFIED | Tests + online run | Weapons |
 | Weapon switch/deploy time | 6 MISSING | 0 references | Gameplay §2 |
 | Weapon Maker | 3 PARTIAL | No pattern editor or asset binding | Weapons §4 |
@@ -163,6 +186,7 @@ Assessment:
 
 **F-13 (P2) Offline play bypasses `game::Match`.**
 - Problem: there is no offline competitive mode, and the same rules are duplicated by hand.
+- Addressed 2026-12-06 for competitive: `start_mode competitive` hosts `GameServer` on localhost, so the round rules are the server's. Deathmatch, duel and the aim range still use the local bot loop. Objective bots plant and defuse; they do not shoot.
 
 **F-14 (P2) `game/client/main.cpp` is 3,904 lines.**
 
@@ -177,11 +201,11 @@ Assessment:
 
 ## 5. Coverage snapshots
 
-- **Weapons:** 8 roster roles of about 40 (2 pistols, 2 rifles, 1 shotgun, 1 sniper, 2 knives).
-  - 0 SMGs, 0 machine guns.
-  - 3 grenade types offline only; 0 molotov or decoy.
-  - No defuse kit or Zeus.
-  - All recoil generic. No per-weapon sounds.
+- **Weapons:** 11 catalog guns (2 pistols, 2 rifles, 1 SMG, 1 shotgun, 1 machine gun, 1 sniper, 2 knives, 1 Zeus).
+  - The SMG, the machine gun and the Zeus have their own meshes.
+  - 6 grenade types on the server (protocol v19). Offline practice still damages with HE and flash only.
+  - Defuse kit is buy item 253. The Zeus is the equipment slot (protocol v20) and is not dropped.
+  - Synthesized `shot_<id>` clips exist. `shot_smg.wav`, `shot_lmg.wav` and `shot_zeus.wav` are authored samples. The other guns have no wav yet.
   - Details: [WEAPON_AUDIT](audit/WEAPON_AUDIT.md).
 - **Characters:** 1 model for both teams, 41 third-person clips. Missing: plant, defuse, throw, team variants, IK, skeletal hitboxes.
 - **Viewmodels:** 11 rigs. Only the AK has holster, dry-fire and idle variations. No grenade or bomb viewmodels. Gloves are colours only.

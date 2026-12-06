@@ -24,7 +24,8 @@ class NetworkClient {
 
     // `zoom` is the scope the player wants; the server decides whether they are scoped.
     [[nodiscard]] InputCommand send_input(const MovementInput& input, float yaw_degrees,
-                                          float pitch_degrees, double now, bool zoom = false);
+                                          float pitch_degrees, double now, bool zoom = false,
+                                          bool use = false);
     // Sends a shot request; client_tick should be the tick of the command the shot
     // belongs to. Returns the shot sequence (0 if no welcome yet).
     uint32_t send_shot(const Vec3& origin, const Vec3& direction, uint32_t client_tick,
@@ -32,6 +33,10 @@ class NetworkClient {
     // The local weapon_catalog_hash(); a server with a different catalog is refused.
     void set_expected_catalog_hash(uint32_t hash) {
         expected_catalog_hash_ = hash;
+    }
+    // collision_fingerprint() of the map the client loaded. 0 skips the check.
+    void set_expected_map_hash(uint32_t hash) {
+        expected_map_hash_ = hash;
     }
     // True after a server refused (different weapon data); last_error() says why.
     [[nodiscard]] bool incompatible() const {
@@ -48,6 +53,11 @@ class NetworkClient {
     uint32_t send_defuse();
     uint32_t send_reload();
     uint32_t send_drop();
+    // team: kTeamSpectate, kTeamTerrorist, kTeamCounterTerrorist, or kTeamSpectateNext.
+    uint32_t send_team(uint8_t team);
+    // Tells the server to drop this player now. Safe to call when the socket is open and no
+    // welcome has arrived yet. Returns 0 when nothing was sent.
+    uint32_t send_disconnect();
     uint32_t send_select_weapon(uint8_t slot);
     void receive(double now);
 
@@ -109,6 +119,9 @@ class NetworkClient {
     [[nodiscard]] uint8_t team() const {
         return team_;
     }
+    [[nodiscard]] uint32_t spectate_target() const {
+        return spectate_target_;
+    }
     [[nodiscard]] bool alive() const {
         return alive_;
     }
@@ -164,6 +177,9 @@ class NetworkClient {
     [[nodiscard]] uint8_t secondary_weapon() const {
         return secondary_weapon_;
     }
+    [[nodiscard]] uint8_t equipment_weapon() const {
+        return equipment_weapon_;
+    }
     [[nodiscard]] uint16_t ammo() const {
         return ammo_;
     }
@@ -190,6 +206,7 @@ class NetworkClient {
     bool welcome_received_ = false;
     bool incompatible_ = false;
     uint32_t expected_catalog_hash_ = 0;
+    uint32_t expected_map_hash_ = 0;
     double server_tick_seconds_ = 1.0 / 128.0;
     double last_hello_time_ = -1.0e9;
     uint64_t cookie_ = 0; // handshake cookie from the server's challenge
@@ -203,6 +220,7 @@ class NetworkClient {
     float health_ = 100.0f;
     float armor_ = 0.0f;
     uint8_t team_ = 0;
+    uint32_t spectate_target_ = 0;
     bool alive_ = true;
     int32_t money_ = 0;
 
@@ -220,6 +238,7 @@ class NetworkClient {
     uint8_t active_weapon_ = 0xFF;
     uint8_t primary_weapon_ = 0xFF;
     uint8_t secondary_weapon_ = 0xFF;
+    uint8_t equipment_weapon_ = 0xFF;
     uint16_t ammo_ = 0;
     uint16_t reserve_ = 0;
     bool reloading_ = false;

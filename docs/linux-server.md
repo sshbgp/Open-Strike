@@ -82,7 +82,7 @@ Every option: `/opt/openstrike/openstrike_server --help`.
 | Task | Command |
 |---|---|
 | Status | `systemctl status openstrike-server` |
-| Live log (includes per-second stats) | `journalctl -u openstrike-server -f` |
+| Live log (per-second stats, including tick lateness p99 and max) | `journalctl -u openstrike-server -f` |
 | Stop / start | `sudo systemctl stop openstrike-server` / `start` |
 
 The service restarts on failure and stops cleanly on SIGTERM. It runs unprivileged with a
@@ -97,6 +97,42 @@ build, run `net_client --server <vps-ip>:27015 --ticks 384 --simple`.
 
 - On 2026-12-06 the server built under WSL (Debian, GCC 14) with warnings as errors and passed the
   server-side test suite.
+- Later the same day, protocol v12 (map fingerprint on the welcome), prediction against other
+  players, input hold/catch-up, and the tick-lateness histogram: `linux-server-release` again,
+  `os_tests` **319/319 passed**. That is the headless server suite. The Windows client suite
+  (`ai-test`) was not run for this change.
+- Later still, protocol v13 (bomb carrier and dropped bomb): `os_tests` **324/324 passed** on
+  `linux-server-release`. Windows `ai-test` was not run. The game client was not compiled here.
+- Protocol v14 (3.125 s plant hold): `os_tests` **325/325 passed** on `linux-server-release`.
+  Windows `ai-test` was not run. The game client was not compiled here.
+- Protocol v15 (10 s defuse, 5 s with a kit): `os_tests` **327/327 passed** on `linux-server-release`.
+  Windows `ai-test` was not run. The game client was not compiled here.
+- Protocol v16 (kevlar versus kevlar + helmet): `os_tests` **329/329 passed** on
+  `linux-server-release`. Windows `ai-test` was not run. The game client was not compiled here.
+- Protocol v17 (team and spectate): `os_tests` **330/330 passed** on `linux-server-release`.
+  Windows `ai-test` was not run. The game client was not compiled here.
+- Protocol v18 (disconnect packet, local competitive server with objective bots): `os_tests`
+  **333/333 passed** on `linux-server-release`. Windows `ai-test` was not run. The game client
+  was not compiled here.
+- Server smoke blocks bot sight and flashbangs (no protocol change): `os_tests` **335/335 passed**
+  on `linux-server-release`. Windows `ai-test` was not run. The game client was not compiled here.
+- Protocol v19 (molotov, incendiary and decoy): `os_tests` **341/341 passed** on
+  `linux-server-release`. Windows `ai-test` was not run. The game client was not compiled here.
+- Reordered commands within 4 ticks are kept, moving inaccuracy starts at 34% of max speed,
+  landing inaccuracy fades over 0.25 s, a delayed grenade throw is tested, and 100 forged-field
+  shots are rejected: `os_tests` **347/347 passed** on `linux-server-release`. Windows `ai-test`
+  was not run. The game client was not compiled here.
+- Attacker rifle versus defender rifle, plus an SMG and a machine-gun template: `os_tests`
+  **348/348 passed** on `linux-server-release`. Windows `ai-test` was not run. The game client
+  was not compiled here. The per-weapon shot synth is not in this suite.
+- Protocol v20 (Zeus equipment slot): `os_tests` **349/349 passed** on `linux-server-release`.
+  Windows `ai-test` was not run. The game client was not compiled here.
+- Compact SMG and Squad Gun world meshes, viewmodel rigs, and shot wavs: `os_tests`
+  **350/350 passed** on `linux-server-release`. Windows `ai-test` was not run. The game client
+  was not compiled here, so those wavs were not played.
+- Zeus world mesh, viewmodel rig, and `shot_zeus.wav`. `ctest` runs from the source tree so
+  `assets/weapons` loads. Linux `os_tests` **350/350 passed**. Windows `windows-gcc-release`
+  **393/393 passed** and `openstrike.exe` linked. The new wavs were not played.
 - A Linux `net_client` and the Windows `net_client.exe` both connected, moved and had a shot
   accepted. That confirms the same weapon catalog hash and physics on both compilers.
 - 2026-12-06: deployed to the OVH VPS (Debian 13) with `deploy/vps.sh deploy`. A client on the

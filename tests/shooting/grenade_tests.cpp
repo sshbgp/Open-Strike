@@ -56,6 +56,36 @@ TEST(Grenade, BouncesOffWalls) {
     EXPECT_LT(g.velocity.x, 0.0f + 1e-3f);
 }
 
+TEST(Grenade, FireDamageFallsOffAndStopsAtTheEdge) {
+    EXPECT_FLOAT_EQ(fire_damage_per_second(0.0f), kFireDamagePerSecond);
+    EXPECT_NEAR(fire_damage_per_second(kFireRadius * 0.5f), kFireDamagePerSecond * 0.5f, 0.01f);
+    EXPECT_EQ(fire_damage_per_second(kFireRadius), 0.0f);
+}
+
+TEST(Grenade, MolotovPopsOnLandingAndDecoyUsesTheFuse) {
+    const CollisionWorld world = make_world(false);
+    Grenade fire = throw_grenade(GrenadeType::molotov, {0, 0, 64}, {0.05f, 0, -1}, {});
+    float fire_age = -1.0f;
+    for (int i = 0; i < 128 * 3 && fire_age < 0.0f; ++i) {
+        if (step_grenade(fire, 1.0f / 128.0f, world)) {
+            fire_age = fire.age;
+        }
+    }
+    EXPECT_TRUE(fire.resting);
+    EXPECT_GT(fire_age, 0.05f);
+    EXPECT_LT(fire_age, kGrenadeFuse);
+
+    Grenade decoy = throw_grenade(GrenadeType::decoy, {0, 0, 64}, {1, 0, 0}, {});
+    float decoy_age = -1.0f;
+    for (int i = 0; i < 128 * 3; ++i) {
+        if (step_grenade(decoy, 1.0f / 128.0f, world)) {
+            decoy_age = decoy.age;
+            break;
+        }
+    }
+    EXPECT_NEAR(decoy_age, kGrenadeFuse, 0.01f);
+}
+
 TEST(Grenade, HeDamageFallsOff) {
     EXPECT_FLOAT_EQ(he_damage(0.0f), kHeMaxDamage);
     EXPECT_GT(he_damage(100.0f), he_damage(200.0f));

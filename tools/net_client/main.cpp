@@ -115,7 +115,16 @@ int main(int argc, char** argv) {
                 input.jump = (tick % 96 == 0);
                 input.crouch = (tick % 160 > 120);
             }
-            const net::InputCommand command = client.send_input(input, 0.0f, 0.0f, now);
+            // Plant is 3.125 s (400 ticks) and a bare defuse is 10 s (1280 ticks). Hold use still.
+            const bool planting = plant_tick >= 0 && client.team() == 1 && tick >= plant_tick &&
+                                  tick < plant_tick + 410;
+            const bool defusing = defuse_tick >= 0 && client.team() == 2 && tick >= defuse_tick &&
+                                  tick < defuse_tick + 1290;
+            if (planting || defusing) {
+                input = {};
+            }
+            const net::InputCommand command =
+                client.send_input(input, 0.0f, 0.0f, now, false, planting || defusing);
             if (fire_tick >= 0 && tick == fire_tick) {
                 const Vec3 origin = client.predicted_state().position + Vec3{0.0f, 0.0f, 64.0f};
                 client.send_shot(origin, {1.0f, 0.0f, 0.0f}, command.client_tick,
@@ -131,11 +140,8 @@ int main(int argc, char** argv) {
             if (buy_tick >= 0 && tick == buy_tick) {
                 client.send_buy(1); // armor
             }
-            if (plant_tick >= 0 && tick == plant_tick && client.team() == 1) {
-                client.send_plant(client.predicted_state().position);
-            }
-            if (defuse_tick >= 0 && tick == defuse_tick && client.team() == 2) {
-                client.send_defuse();
+            if (defuse_tick >= 128 && tick == defuse_tick - 128 && client.team() == 2) {
+                client.send_buy(net::kBuyDefuseKit);
             }
             accumulator -= tick_dt;
             ++tick;

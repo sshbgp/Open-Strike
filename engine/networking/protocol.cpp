@@ -1,4 +1,6 @@
 #include "engine/networking/protocol.h"
+#include "engine/weapons/weapon_def.h"
+
 #include <cmath>
 
 #include <algorithm>
@@ -10,10 +12,15 @@ constexpr uint8_t kFlagJump = 1u << 0;
 constexpr uint8_t kFlagCrouch = 1u << 1;
 constexpr uint8_t kFlagWalk = 1u << 2;
 constexpr uint8_t kFlagZoom = 1u << 3;
-constexpr uint8_t kInputFlagMask = kFlagJump | kFlagCrouch | kFlagWalk | kFlagZoom;
+constexpr uint8_t kFlagUse = 1u << 4;
+constexpr uint8_t kInputFlagMask = kFlagJump | kFlagCrouch | kFlagWalk | kFlagZoom | kFlagUse;
 
 constexpr uint8_t kFlagGrounded = 1u << 0;
 constexpr uint8_t kFlagJumpHeld = 1u << 1;
+constexpr uint8_t kFlagHasBomb = 1u << 2;
+constexpr uint8_t kFlagDefuseKit = 1u << 3;
+constexpr uint8_t kFlagHelmet = 1u << 4;
+constexpr uint8_t kBombDropped = 1u << 3;
 
 void write_input_body(ByteWriter& writer, const InputCommand& command) {
     writer.u32(command.sequence);
@@ -31,6 +38,9 @@ void write_input_body(ByteWriter& writer, const InputCommand& command) {
     }
     if (command.zoom) {
         flags |= kFlagZoom;
+    }
+    if (command.use) {
+        flags |= kFlagUse;
     }
     writer.u8(flags);
     writer.f32(command.yaw_degrees);
@@ -57,6 +67,7 @@ bool read_input_body(ByteReader& reader, InputCommand& command) {
     parsed.movement.crouch = (flags & kFlagCrouch) != 0;
     parsed.movement.walk = (flags & kFlagWalk) != 0;
     parsed.zoom = (flags & kFlagZoom) != 0;
+    parsed.use = (flags & kFlagUse) != 0;
     command = parsed;
     return true;
 }
@@ -210,9 +221,14 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
     if (snapshot.bomb.exploded) {
         bomb_flags |= 1u << 2;
     }
+    if (snapshot.bomb.dropped) {
+        bomb_flags |= kBombDropped;
+    }
     writer.u8(bomb_flags);
     writer.vec3(snapshot.bomb.position);
     writer.f32(snapshot.bomb.timer);
+    writer.f32(snapshot.bomb.plant_progress);
+    writer.f32(snapshot.bomb.defuse_progress);
     writer.u32(snapshot.bomb.planter_id);
     writer.u32(snapshot.bomb.defuser_id);
 
@@ -234,6 +250,7 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
         writer.u8(player.active_weapon);
         writer.u8(player.primary_weapon);
         writer.u8(player.secondary_weapon);
+        writer.u8(player.equipment_weapon);
         writer.u16(player.ammo);
         writer.u16(player.reserve);
         writer.boolean(player.reloading);
@@ -244,6 +261,15 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
         if (player.jump_held) {
             flags |= kFlagJumpHeld;
         }
+        if (player.has_bomb) {
+            flags |= kFlagHasBomb;
+        }
+        if (player.has_defuse_kit) {
+            flags |= kFlagDefuseKit;
+        }
+        if (player.helmet) {
+            flags |= kFlagHelmet;
+        }
         writer.u8(flags);
         writer.u32(player.last_processed_command);
         writer.f32(player.yaw_degrees);
@@ -252,10 +278,15 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
         writer.u16(player.deaths);
         writer.u16(player.ping_ms);
         writer.u32(player.last_killer_id);
-        writer.u8(static_cast<uint8_t>(player.grenades[0] | (player.grenades[1] << 2) |
-                                       (player.grenades[2] << 4)));
+        uint16_t packed_grenades = 0;
+        for (uint8_t slot = 0; slot < kGrenadeTypes; ++slot) {
+            packed_grenades |=
+                static_cast<uint16_t>((player.grenades[slot] & 0x3u) << (2 * slot));
+        }
+        writer.u16(packed_grenades);
         writer.u8(player.flash_serial);
         writer.u8(player.flash_amount);
+        writer.u32(player.spectate_target);
     }
     const auto dropped = static_cast<uint8_t>(
         std::min<std::size_t>(snapshot.dropped.size(), kMaxDroppedPerSnapshot));
@@ -305,7 +336,9 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
         !reader.u16(parsed.round_number) || !reader.u16(score_t) || !reader.u16(score_ct) ||
         !reader.f32(parsed.phase_time_left) || !reader.u8(bomb_flags) ||
         !reader.vec3(parsed.bomb.position) || !reader.f32(parsed.bomb.timer) ||
-        !reader.u32(parsed.bomb.planter_id) || !reader.u32(parsed.bomb.defuser_id) ||
+        !reader.f32(parsed.bomb.plant_progress) || !reader.f32(parsed.bomb.defuse_progress) ||
+        !reader.u32(parsed.bomb.planter_id) ||
+        !reader.u32(parsed.bomb.defuser_id) ||
         !reader.u16(count)) {
         return false;
     }
@@ -318,6 +351,7 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
     parsed.bomb.planted = (bomb_flags & (1u << 0)) != 0;
     parsed.bomb.defused = (bomb_flags & (1u << 1)) != 0;
     parsed.bomb.exploded = (bomb_flags & (1u << 2)) != 0;
+    parsed.bomb.dropped = (bomb_flags & kBombDropped) != 0;
 
     parsed.players.resize(count);
     for (PlayerSnapshot& player : parsed.players) {
@@ -330,16 +364,18 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
             !reader.f32(player.ducking) || !reader.u8(player.team) ||
             !reader.boolean(player.alive) || !reader.u32(money) ||
             !reader.u8(player.active_weapon) || !reader.u8(player.primary_weapon) ||
-            !reader.u8(player.secondary_weapon) || !reader.u16(player.ammo) ||
+            !reader.u8(player.secondary_weapon) || !reader.u8(player.equipment_weapon) ||
+            !reader.u16(player.ammo) ||
             !reader.u16(player.reserve) || !reader.boolean(player.reloading) || !reader.u8(flags) ||
             !reader.u32(player.last_processed_command) || !reader.f32(player.yaw_degrees) ||
             !reader.u8(pitch) || !reader.u16(player.kills) || !reader.u16(player.deaths) ||
             !reader.u16(player.ping_ms) || !reader.u32(player.last_killer_id)) {
             return false;
         }
-        uint8_t packed = 0;
-        if (!reader.u8(packed) || !reader.u8(player.flash_serial) ||
-            !reader.u8(player.flash_amount) || (packed & 0xC0u) != 0) {
+        uint16_t packed = 0;
+        if (!reader.u16(packed) || !reader.u8(player.flash_serial) ||
+            !reader.u8(player.flash_amount) || !reader.u32(player.spectate_target) ||
+            (packed & 0xF000u) != 0) {
             return false;
         }
         for (uint8_t i = 0; i < kGrenadeTypes; ++i) {
@@ -349,6 +385,9 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
         player.money = static_cast<int32_t>(money);
         player.grounded = (flags & kFlagGrounded) != 0;
         player.jump_held = (flags & kFlagJumpHeld) != 0;
+        player.has_bomb = (flags & kFlagHasBomb) != 0;
+        player.has_defuse_kit = (flags & kFlagDefuseKit) != 0;
+        player.helmet = (flags & kFlagHelmet) != 0;
     }
     uint8_t dropped = 0;
     if (!reader.u8(dropped) || dropped > kMaxDroppedPerSnapshot) {
@@ -370,7 +409,7 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
         uint8_t state = 0;
         if (!reader.u16(g.id) || !reader.u8(g.type) || !reader.u8(state) ||
             !reader.vec3(g.position) || !reader.u32(g.thrower_id) || g.type >= kGrenadeTypes ||
-            state > static_cast<uint8_t>(GrenadeState::smoking)) {
+            state > static_cast<uint8_t>(GrenadeState::decoying)) {
             return false;
         }
         g.state = static_cast<GrenadeState>(state);
@@ -450,6 +489,7 @@ std::vector<uint8_t> serialize_server_welcome(const ServerWelcome& welcome) {
     writer.f64(welcome.server_time);
     writer.u16(welcome.tick_rate);
     writer.u32(welcome.catalog_hash);
+    writer.u32(welcome.map_hash);
     return writer.take();
 }
 
@@ -461,8 +501,9 @@ bool deserialize_server_welcome(std::span<const uint8_t> data, ServerWelcome& we
     ServerWelcome parsed;
     if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) ||
         !reader.u32(parsed.player_id) || !reader.u32(parsed.server_tick) ||
-        !reader.f64(parsed.server_time) || !reader.u16(parsed.tick_rate) ||
-        !reader.u32(parsed.catalog_hash) || parsed.tick_rate < 16 || parsed.tick_rate > 512) {
+        !reader.f64(parsed.server_time) ||         !reader.u16(parsed.tick_rate) || !reader.u32(parsed.catalog_hash) ||
+        !reader.u32(parsed.map_hash) || !reader.at_end() || parsed.tick_rate < 16 ||
+        parsed.tick_rate > 512) {
         return false;
     }
     if (magic != kProtocolMagic || version != kProtocolVersion ||
@@ -634,6 +675,55 @@ std::vector<uint8_t> serialize_drop_request(const DropRequest& request) {
     return writer.take();
 }
 
+std::vector<uint8_t> serialize_team_request(const TeamRequest& request) {
+    ByteWriter writer;
+    writer.u32(kProtocolMagic);
+    writer.u8(kProtocolVersion);
+    writer.u8(static_cast<uint8_t>(PacketType::team_request));
+    writer.u32(request.sequence);
+    writer.u8(request.team);
+    return writer.take();
+}
+
+bool deserialize_team_request(std::span<const uint8_t> data, TeamRequest& request) {
+    ByteReader reader{data};
+    uint32_t magic = 0;
+    uint8_t version = 0;
+    uint8_t type = 0;
+    TeamRequest parsed;
+    if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) ||
+        !reader.u32(parsed.sequence) || !reader.u8(parsed.team) || magic != kProtocolMagic ||
+        version != kProtocolVersion || type != static_cast<uint8_t>(PacketType::team_request)) {
+        return false;
+    }
+    request = parsed;
+    return true;
+}
+
+std::vector<uint8_t> serialize_disconnect(const DisconnectRequest& request) {
+    ByteWriter writer;
+    writer.u32(kProtocolMagic);
+    writer.u8(kProtocolVersion);
+    writer.u8(static_cast<uint8_t>(PacketType::disconnect));
+    writer.u32(request.sequence);
+    return writer.take();
+}
+
+bool deserialize_disconnect(std::span<const uint8_t> data, DisconnectRequest& request) {
+    ByteReader reader{data};
+    uint32_t magic = 0;
+    uint8_t version = 0;
+    uint8_t type = 0;
+    DisconnectRequest parsed;
+    if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) ||
+        !reader.u32(parsed.sequence) || magic != kProtocolMagic || version != kProtocolVersion ||
+        type != static_cast<uint8_t>(PacketType::disconnect)) {
+        return false;
+    }
+    request = parsed;
+    return true;
+}
+
 bool deserialize_drop_request(std::span<const uint8_t> data, DropRequest& request) {
     ByteReader reader{data};
     uint32_t magic = 0;
@@ -697,7 +787,8 @@ bool deserialize_select_weapon(std::span<const uint8_t> data, SelectWeaponReques
         return false;
     }
     if (magic != kProtocolMagic || version != kProtocolVersion ||
-        type != static_cast<uint8_t>(PacketType::select_weapon) || parsed.slot > 2) {
+        type != static_cast<uint8_t>(PacketType::select_weapon) ||
+        parsed.slot >= static_cast<uint8_t>(ose::WeaponSlot::count)) {
         return false;
     }
     request = parsed;
@@ -735,6 +826,8 @@ std::optional<PacketType> peek_packet_type(std::span<const uint8_t> data) {
     case PacketType::select_weapon:
     case PacketType::server_challenge:
     case PacketType::drop_request:
+    case PacketType::team_request:
+    case PacketType::disconnect:
         return static_cast<PacketType>(type);
     }
     return std::nullopt;

@@ -1,10 +1,22 @@
 #include "game/rules/match.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace ose::game {
 namespace {
+
+void place_on_ground(BombState& bomb, MatchPlayer& carrier, const Vec3& position) {
+    carrier.has_bomb = false;
+    bomb.dropped = true;
+    bomb.position = position;
+    bomb.dropped_by = carrier.id;
+}
+
+[[nodiscard]] float bomb_distance(const Vec3& feet, const Vec3& bomb) {
+    return std::hypot(feet.x - bomb.x, feet.y - bomb.y, (feet.z - bomb.z) * 0.5f);
+}
 
 [[nodiscard]] Team opposite(Team team) {
     if (team == Team::terrorists) {
@@ -114,8 +126,8 @@ void Match::begin_round() {
     bomb_ = BombState{};
 
     for (MatchPlayer& player : players_) {
-        player.alive = true;
         player.has_bomb = false;
+        player.alive = player.team != Team::none;
     }
     for (MatchPlayer& player : players_) {
         if (player.team == Team::terrorists) {
@@ -327,6 +339,8 @@ bool Match::plant_bomb(uint32_t player_id, const Vec3& position) {
     clamp_money(*player);
 
     bomb_.planted = true;
+    bomb_.dropped = false;
+    bomb_.dropped_by = 0;
     bomb_.position = position;
     bomb_.timer = config_.bomb_timer;
     bomb_.planter_id = player_id;
@@ -351,7 +365,48 @@ bool Match::defuse_bomb(uint32_t player_id) {
     return true;
 }
 
-void Match::on_player_killed(uint32_t killer_id, uint32_t victim_id, int kill_reward) {
+bool Match::drop_bomb(uint32_t player_id, const Vec3& position) {
+    if ((phase_ != RoundPhase::freeze_time && phase_ != RoundPhase::live) || bomb_.planted ||
+        bomb_.dropped) {
+        return false;
+    }
+    MatchPlayer* player = find_player(player_id);
+    if (player == nullptr || !player->alive || !player->has_bomb) {
+        return false;
+    }
+    place_on_ground(bomb_, *player, position);
+    return true;
+}
+
+bool Match::try_pickup_bomb(uint32_t player_id, const Vec3& feet) {
+    if ((phase_ != RoundPhase::freeze_time && phase_ != RoundPhase::live) || !bomb_.dropped ||
+        bomb_.planted) {
+        return false;
+    }
+    MatchPlayer* player = find_player(player_id);
+    if (player == nullptr || !player->alive || player->team != Team::terrorists ||
+        player->has_bomb) {
+        return false;
+    }
+    const float distance = bomb_distance(feet, bomb_.position);
+    if (player->id == bomb_.dropped_by) {
+        if (distance > kBombPickupRadius) {
+            bomb_.dropped_by = 0;
+        }
+        return false;
+    }
+    if (distance > kBombPickupRadius) {
+        return false;
+    }
+    player->has_bomb = true;
+    bomb_.dropped = false;
+    bomb_.dropped_by = 0;
+    bomb_.position = {};
+    return true;
+}
+
+void Match::on_player_killed(uint32_t killer_id, uint32_t victim_id, int kill_reward,
+                             Vec3 position) {
     if (phase_ != RoundPhase::live) {
         return;
     }
@@ -360,6 +415,9 @@ void Match::on_player_killed(uint32_t killer_id, uint32_t victim_id, int kill_re
         return;
     }
     victim->alive = false;
+    if (victim->has_bomb) {
+        place_on_ground(bomb_, *victim, position);
+    }
 
     victim->deaths = static_cast<uint16_t>(victim->deaths + 1);
     if (MatchPlayer* killer = find_player(killer_id);
@@ -383,6 +441,23 @@ void Match::on_player_killed(uint32_t killer_id, uint32_t victim_id, int kill_re
         clamp_money(*killer);
     }
 
+    if (alive_count(Team::counter_terrorists) == 0) {
+        end_round(Team::terrorists, RoundEndReason::elimination_terrorists);
+    } else if (alive_count(Team::terrorists) == 0 && !bomb_.planted) {
+        end_round(Team::counter_terrorists, RoundEndReason::elimination_counter_terrorists);
+    }
+}
+
+void Match::retire_from_round(uint32_t player_id) {
+    MatchPlayer* player = find_player(player_id);
+    if (player == nullptr || !player->alive) {
+        return;
+    }
+    player->alive = false;
+    player->has_bomb = false;
+    if (phase_ != RoundPhase::live) {
+        return;
+    }
     if (alive_count(Team::counter_terrorists) == 0) {
         end_round(Team::terrorists, RoundEndReason::elimination_terrorists);
     } else if (alive_count(Team::terrorists) == 0 && !bomb_.planted) {

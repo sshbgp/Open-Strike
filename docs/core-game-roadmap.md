@@ -75,6 +75,7 @@ Priority runs P0 (next) to P3 (later). Each milestone lists what it needs (Needs
 **M2.2 Accurate-speed rule and inaccuracy curves (P0)**
 - Tasks: inaccuracy interpolates from standing to running between 34% and 100% of max speed (the CS:GO model), with landing and ladder penalties.
 - Tests: unit tests on the curve.
+- Status (2026-12-06): **speed curve and landing done. No ladders exist.** Moving inaccuracy is 0 at or below 34% of that weapon's `move_speed`, then linear to `moving_inaccuracy` at max speed. Touchdown adds `jumping_inaccuracy` and fades it over 0.25 s, from the shot's tick in lag-compensation history. Tests: `Weapon.MovingInaccuracyStartsAtAccurateSpeed`, `Weapon.LandingInaccuracyFadesAndDoesNotStackInTheAir`, `ShotSecurity.LandingWidensTheNextShot`.
 - Done when: the measured first-shot spread at 0%, 34% and 100% speed matches the weapon data.
 
 **M2.3 Draw / switch / reload timing (P1)**

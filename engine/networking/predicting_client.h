@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <vector>
 
 namespace ose::net {
 
@@ -53,6 +54,15 @@ class PredictingClient {
     }
 
   private:
+    // Another player's hull, taken from the latest snapshot. Prediction blocks on these the same
+    // way the server blocks on session boxes, so walking into someone does not need a correction.
+    struct RemoteBody {
+        Vec3 feet{};
+        float ducking = 0.0f;
+    };
+
+    void remember_bodies(const WorldSnapshot& snapshot);
+    void move_with_bodies(MovementState& state, const MovementInput& input);
     uint32_t player_id_;
     Movement movement_;
     CollisionWorld world_;
@@ -66,6 +76,7 @@ class PredictingClient {
     float last_prediction_error_ = 0.0f;
     double error_sum_ = 0.0;
     uint64_t error_samples_ = 0;
+    std::vector<RemoteBody> bodies_;
 };
 
 } // namespace ose::net

@@ -1,6 +1,9 @@
 // Stage 1 shot-security tests: the server, not the client, decides every part of a shot.
 // Several tests reproduce the original vulnerabilities (they fail on protocol v9 servers).
+#include "engine/core/random.h"
+#include "engine/core/tick_histogram.h"
 #include "engine/networking/network_client.h"
+#include "engine/networking/simulated_network.h"
 #include "engine/networking/udp_socket.h"
 #include "engine/weapons/scope.h"
 #include "engine/weapons/weapon_catalog.h"
@@ -8,7 +11,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
+#include <deque>
 #include <thread>
 
 #include <chrono>
@@ -566,6 +571,8 @@ TEST(ShotSecurity, WelcomeReportsTickRateAndCatalogHash) {
     EXPECT_EQ(welcome.tick_rate, 64);
     EXPECT_EQ(welcome.catalog_hash, weapon_catalog_hash());
     EXPECT_NE(weapon_catalog_hash(), 0u);
+    EXPECT_EQ(welcome.map_hash, collision_fingerprint(CollisionWorld{}));
+    EXPECT_NE(welcome.map_hash, 0u);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -673,6 +680,31 @@ TEST(ShotSecurityLoopback, ClientRefusesServerWithDifferentWeapons) {
     EXPECT_NE(client.last_error().find("weapon"), std::string::npos);
 }
 
+TEST(ShotSecurityLoopback, ClientRefusesServerWithADifferentMap) {
+    CollisionWorld other_map;
+    other_map.add_box({{0.0f, 0.0f, 0.0f}, {64.0f, 64.0f, 128.0f}});
+    LoopbackServer server{config_for(1), rules128()};
+    uint16_t port = 0;
+    ASSERT_TRUE(server.open(port));
+    NetworkClient client{rules128(), CollisionWorld{}, {"127.0.0.1", port}, 1.0 / 128.0};
+    client.set_expected_catalog_hash(weapon_catalog_hash());
+    client.set_expected_map_hash(collision_fingerprint(other_map));
+    std::string error;
+    ASSERT_TRUE(client.open(error)) << error;
+    double now = 0.0;
+    for (int i = 0; i < 100 && !client.incompatible(); ++i) {
+        now += 0.3;
+        (void)client.send_input({}, 0.0f, 0.0f, now);
+        for (int spin = 0; spin < 50; ++spin) {
+            server.pump(now, false);
+            client.receive(now);
+        }
+    }
+    EXPECT_TRUE(client.incompatible());
+    EXPECT_FALSE(client.welcome_received());
+    EXPECT_NE(client.last_error().find("map"), std::string::npos);
+}
+
 // Weapon deploy time: the server refuses shots until a newly equipped weapon is drawn.
 TEST(ShotSecurity, SwitchedWeaponCannotFireUntilDrawn) {
     Duel duel{Duel::make({600.0f, 0.0f, 0.0f})};
@@ -702,4 +734,432 @@ TEST(ShotSecurity, QuickSwitchDoesNotSkipTheBoltCycle) {
     duel.step();
     EXPECT_GE(duel.a_weapon().next_fire_time, next_fire);
     EXPECT_FALSE(duel.fire(duel.shot_at(away)));
+}
+
+TEST(TickHistogram, PercentileIgnoresASingleSpike) {
+    TickHistogram histogram;
+    EXPECT_DOUBLE_EQ(histogram.percentile(0.99), 0.0);
+    for (int i = 0; i < 100; ++i) {
+        histogram.record(0.0002);
+    }
+    EXPECT_LT(histogram.percentile(0.99), 0.001);
+    histogram.record(0.05);
+    EXPECT_LT(histogram.percentile(0.99), 0.001);
+    EXPECT_GT(histogram.max_seconds(), 0.04);
+}
+
+TEST(ShotSecurity, MapHashFollowsTheCollisionWorld) {
+    CollisionWorld blocked;
+    blocked.add_box({{0.0f, -32.0f, 0.0f}, {32.0f, 32.0f, 128.0f}});
+    EXPECT_EQ(collision_fingerprint(CollisionWorld{}), collision_fingerprint(CollisionWorld{}));
+    EXPECT_NE(collision_fingerprint(blocked), collision_fingerprint(CollisionWorld{}));
+
+    GameServer game{config_for(1), rules128(), blocked};
+    const auto reply = connect(game, {"127.0.0.1", 9810});
+    ASSERT_EQ(reply.size(), 1u);
+    ServerWelcome welcome;
+    ASSERT_TRUE(deserialize_server_welcome(reply.front().data, welcome));
+    EXPECT_EQ(welcome.map_hash, collision_fingerprint(blocked));
+}
+
+TEST(ShotSecurity, ExtraInputsCannotOutrunTheServerClock) {
+    GameServer game{config_for(1), rules128(), CollisionWorld{}};
+    const Endpoint from{"127.0.0.1", 9811};
+    ASSERT_EQ(connect(game, from).size(), 1u);
+    uint32_t sequence = 0;
+    for (int tick = 0; tick < 64; ++tick) {
+        for (int extra = 0; extra < 4; ++extra) {
+            InputCommand command = still(++sequence);
+            command.movement.wish_dir = {1.0f, 0.0f, 0.0f};
+            deliver(game, from, serialize_input_command(command));
+        }
+        game.tick(0.0);
+        EXPECT_LE(game.sessions().front().inputs_applied, game.sessions().front().ticks_simulated);
+    }
+    EXPECT_EQ(game.sessions().front().inputs_applied, game.sessions().front().ticks_simulated);
+    EXPECT_GT(game.sessions().front().commands.size(), 8u);
+}
+
+TEST(ShotSecurity, JitterBurstDrainsWithinASecond) {
+    GameServer game{config_for(1), rules128(), CollisionWorld{}};
+    const Endpoint from{"127.0.0.1", 9812};
+    ASSERT_EQ(connect(game, from).size(), 1u);
+    uint32_t sequence = 0;
+    std::vector<InputCommand> held;
+    for (int tick = 0; tick < 40; ++tick) {
+        InputCommand command = still(++sequence);
+        command.movement.wish_dir = {1.0f, 0.0f, 0.0f};
+        held.push_back(command);
+        game.tick(0.0);
+        EXPECT_LE(game.sessions().front().inputs_applied, game.sessions().front().ticks_simulated);
+    }
+    for (const InputCommand& command : held) {
+        deliver(game, from, serialize_input_command(command));
+    }
+    for (int tick = 0; tick < 128; ++tick) {
+        deliver(game, from, serialize_input_command(still(++sequence)));
+        game.tick(0.0);
+        EXPECT_LE(game.sessions().front().inputs_applied, game.sessions().front().ticks_simulated);
+    }
+    EXPECT_LE(game.sessions().front().commands.size(), 1u);
+}
+
+namespace {
+
+struct WalkLink {
+    double latency_ms = 0.0;
+    double jitter_ms = 0.0;
+    double loss = 0.0;
+};
+
+// Walk into a stationary player. The position stored when each command was predicted must match
+// the server position once that command is acknowledged (in-flight commands are not an error).
+void expect_walk_into_player_stays_predicted(const WalkLink& link, uint64_t seed) {
+    GameServerConfig config = config_for(2);
+    config.terrorist_spawn = {0.0f, 0.0f, 0.0f};
+    config.counter_terrorist_spawn = {72.0f, 0.0f, 0.0f};
+    GameServer game{config, rules128(), CollisionWorld{}};
+    const Endpoint mover{"127.0.0.1", 9820};
+    const Endpoint blocker{"127.0.0.1", 9821};
+    ASSERT_EQ(connect(game, mover).size(), 1u);
+    ASSERT_EQ(connect(game, blocker).size(), 1u);
+    game.tick(0.0);
+    const float speed = weapon_def(game.sessions().front().active_weapon_id()).move_speed;
+
+    PredictingClient predictor{game.sessions().front().player_id, rules128(), CollisionWorld{}};
+    SimulatedNetwork to_server{{link.latency_ms, link.jitter_ms, link.loss}, seed};
+    SimulatedNetwork to_client{{link.latency_ms, link.jitter_ms, link.loss}, seed + 17};
+
+    std::vector<InputCommand> recent;
+    std::vector<std::pair<uint32_t, Vec3>> predicted;
+    int checked = 0;
+    float worst = 0.0f;
+    uint32_t worst_sequence = 0;
+    double now = 0.0;
+    constexpr int kPrime = 40;
+    constexpr int kWalk = 180;
+    for (int tick = 0; tick < kPrime + kWalk; ++tick) {
+        now += 1.0 / 128.0;
+        MovementInput input;
+        if (tick >= kPrime) {
+            input.wish_dir = {1.0f, 0.0f, 0.0f};
+        }
+        input.max_speed = speed;
+        InputCommand command = predictor.make_command(input);
+        predictor.predict(command);
+        predicted.push_back({command.sequence, predictor.predicted_state().position});
+        recent.push_back(command);
+        if (recent.size() > 4) {
+            recent.erase(recent.begin());
+        }
+        to_server.send(serialize_input_batch(recent), now);
+
+        for (const std::vector<uint8_t>& packet : to_server.receive(now)) {
+            (void)game.handle_packet(mover, packet, now);
+        }
+        game.tick(now);
+        for (const auto& [endpoint, bytes] : game.build_snapshot_packets()) {
+            if (endpoint == mover) {
+                to_client.send(bytes, now);
+            }
+        }
+        for (const std::vector<uint8_t>& packet : to_client.receive(now)) {
+            WorldSnapshot snapshot;
+            if (!deserialize_snapshot(packet, snapshot)) {
+                continue;
+            }
+            predictor.apply_snapshot(snapshot);
+            const PlayerSnapshot* acknowledged = nullptr;
+            for (const PlayerSnapshot& player : snapshot.players) {
+                if (player.player_id == predictor.player_id()) {
+                    acknowledged = &player;
+                    break;
+                }
+            }
+            if (acknowledged == nullptr ||
+                acknowledged->last_processed_command <= static_cast<uint32_t>(kPrime)) {
+                continue;
+            }
+            for (const auto& [sequence, position] : predicted) {
+                if (sequence != acknowledged->last_processed_command) {
+                    continue;
+                }
+                // Compare against the snapshot, not the live server: the snapshot is what that
+                // command produced, and later commands may still be in flight.
+                const float error = length(position - acknowledged->position);
+                if (error > worst) {
+                    worst = error;
+                    worst_sequence = sequence;
+                }
+                ++checked;
+                break;
+            }
+        }
+    }
+    EXPECT_GT(checked, 30) << "latency " << link.latency_ms << " loss " << link.loss;
+    EXPECT_LT(worst, 0.1f) << "seq " << worst_sequence << " latency " << link.latency_ms
+                           << " jitter " << link.jitter_ms << " loss " << link.loss;
+    const float x = game.sessions().front().state.position.x;
+    EXPECT_GT(x, 20.0f);
+    EXPECT_LT(x, 56.0f);
+}
+
+struct SessionView {
+    std::size_t sessions = 0;
+    std::size_t commands = 0;
+    float x = 0.0f;
+    float health = 0.0f;
+    uint64_t shots = 0;
+    uint32_t inputs = 0;
+};
+
+[[nodiscard]] SessionView view_of(const GameServer& game) {
+    SessionView view;
+    view.sessions = game.sessions().size();
+    if (view.sessions == 0) {
+        return view;
+    }
+    const ClientSession& session = game.sessions().front();
+    view.commands = session.commands.size();
+    view.x = session.state.position.x;
+    view.health = session.health;
+    view.shots = session.shots_accepted;
+    view.inputs = session.inputs_applied;
+    return view;
+}
+
+[[nodiscard]] bool same_view(const SessionView& a, const SessionView& b) {
+    return a.sessions == b.sessions && a.commands == b.commands && a.x == b.x &&
+           a.health == b.health && a.shots == b.shots && a.inputs == b.inputs;
+}
+
+[[nodiscard]] bool packet_parses(std::span<const uint8_t> data) {
+    const auto type = peek_packet_type(data);
+    if (!type.has_value()) {
+        return false;
+    }
+    switch (*type) {
+    case PacketType::input_command: {
+        InputCommand value;
+        return deserialize_input_command(data, value);
+    }
+    case PacketType::input_batch: {
+        std::vector<InputCommand> value;
+        return deserialize_input_batch(data, value);
+    }
+    case PacketType::world_snapshot: {
+        WorldSnapshot value;
+        return deserialize_snapshot(data, value);
+    }
+    case PacketType::client_hello: {
+        ClientHello value;
+        return deserialize_client_hello(data, value);
+    }
+    case PacketType::server_welcome: {
+        ServerWelcome value;
+        return deserialize_server_welcome(data, value);
+    }
+    case PacketType::shot_request: {
+        ShotRequest value;
+        return deserialize_shot_request(data, value);
+    }
+    case PacketType::buy_request: {
+        BuyRequest value;
+        return deserialize_buy_request(data, value);
+    }
+    case PacketType::plant_request: {
+        PlantRequest value;
+        return deserialize_plant_request(data, value);
+    }
+    case PacketType::defuse_request: {
+        DefuseRequest value;
+        return deserialize_defuse_request(data, value);
+    }
+    case PacketType::reload_request: {
+        ReloadRequest value;
+        return deserialize_reload_request(data, value);
+    }
+    case PacketType::time_ping: {
+        TimePing value;
+        return deserialize_time_ping(data, value);
+    }
+    case PacketType::time_pong: {
+        TimePong value;
+        return deserialize_time_pong(data, value);
+    }
+    case PacketType::select_weapon: {
+        SelectWeaponRequest value;
+        return deserialize_select_weapon(data, value);
+    }
+    case PacketType::server_challenge: {
+        ServerChallenge value;
+        return deserialize_server_challenge(data, value);
+    }
+    case PacketType::drop_request: {
+        DropRequest value;
+        return deserialize_drop_request(data, value);
+    }
+    case PacketType::throw_grenade: {
+        ThrowRequest value;
+        return deserialize_throw_request(data, value);
+    }
+    case PacketType::team_request: {
+        TeamRequest value;
+        return deserialize_team_request(data, value);
+    }
+    case PacketType::disconnect: {
+        DisconnectRequest value;
+        return deserialize_disconnect(data, value);
+    }
+    }
+    return false;
+}
+
+} // namespace
+
+TEST(ShotSecurity, PredictionMatchesWhileWalkingIntoAnotherPlayer) {
+    const WalkLink links[] = {
+        {},
+        {50.0, 0.0, 0.0},
+        {100.0, 0.0, 0.0},
+        {50.0, 0.0, 0.02},
+        {100.0, 0.0, 0.02},
+    };
+    for (std::size_t i = 0; i < std::size(links); ++i) {
+        SCOPED_TRACE(i);
+        expect_walk_into_player_stays_predicted(links[i], 1000 + i);
+    }
+}
+
+TEST(ShotSecurity, LandingWidensTheNextShot) {
+    Duel duel{Duel::make(Vec3{600.0f, 0.0f, 0.0f})};
+    ASSERT_TRUE(duel.fire(duel.shot_at(chest(duel.B()))));
+    const float standing = duel.A().last_shot_spread_degrees;
+
+    duel.step(false, 40); // the pistol can fire again, and the first-shot spread has recovered
+    InputCommand jump = still(++duel.tick_a);
+    jump.movement.jump = true;
+    deliver(duel.game, duel.a, serialize_input_command(jump));
+    deliver(duel.game, duel.b, serialize_input_command(still(++duel.tick_b)));
+    duel.game.tick(0.0);
+
+    for (int i = 0; i < 200 && duel.A().state.grounded; ++i) {
+        duel.step();
+    }
+    ASSERT_FALSE(duel.A().state.grounded);
+    for (int i = 0; i < 200 && !duel.A().state.grounded; ++i) {
+        duel.step();
+    }
+    ASSERT_TRUE(duel.A().state.grounded);
+
+    ASSERT_TRUE(duel.fire(duel.shot_at(chest(duel.B()))));
+    const float jump_inaccuracy = weapon_def(duel.A().active_weapon_id()).jumping_inaccuracy;
+    EXPECT_GT(duel.A().last_shot_spread_degrees, standing + jump_inaccuracy * 0.5f);
+}
+
+TEST(ShotSecurity, LegitimateShotsAreAcceptedAndForgedFieldsAreRejected) {
+    GameServerConfig config = Duel::make(Vec3{200.0f, 0.0f, 0.0f});
+    config.max_clients = 3;
+    config.max_packets_per_second = 1000000; // the batch is not one real second of traffic
+    // B stands at the first spawn, the spare counter-terrorist at the second, out of the line of fire.
+    config.counter_terrorist_spawns.push_back({{200.0f, 0.0f, 0.0f}, 180.0f});
+    config.counter_terrorist_spawns.push_back({{0.0f, 800.0f, 0.0f}, 0.0f});
+    Duel duel{config};
+    // A second counter-terrorist keeps the round live after B dies.
+    ASSERT_NE(duel.game.add_bot(game::Team::counter_terrorists, "Spare", false), 0u);
+    int accepted = 0;
+    for (int i = 0; i < 100; ++i) {
+        if (duel.a_weapon().ammo_in_mag <= 0) {
+            deliver(duel.game, duel.a, serialize_reload_request({1}));
+            duel.step(false, static_cast<int>(2.2f * 128.0f) + 8);
+        }
+        duel.step(false, 20); // glock fire interval is 0.15 s
+        if (duel.fire(duel.shot_at(chest(duel.B())))) {
+            ++accepted;
+        }
+    }
+    EXPECT_EQ(accepted, 100);
+    EXPECT_EQ(duel.A().shots_rejected, 0u);
+
+    const uint64_t fired = duel.A().shots_accepted;
+    const auto reject_batch = [&](const auto& mutate) {
+        const uint64_t before = duel.A().shots_rejected;
+        for (int i = 0; i < 100; ++i) {
+            duel.step(false, 20);
+            ShotRequest shot = duel.shot_at(chest(duel.B()));
+            mutate(shot);
+            duel.send(shot);
+            duel.step();
+        }
+        EXPECT_EQ(duel.A().shots_rejected, before + 100u);
+        EXPECT_EQ(duel.A().shots_accepted, fired);
+    };
+    reject_batch([](ShotRequest& shot) { shot.origin += Vec3{500.0f, 0.0f, 0.0f}; });
+    reject_batch([](ShotRequest& shot) { shot.direction = {4.0f, 0.0f, 0.0f}; });
+    reject_batch([](ShotRequest& shot) { shot.direction = {0.0f, 0.0f, 1.0f}; });
+    reject_batch([](ShotRequest& shot) { shot.weapon_id = shot.weapon_id == 0 ? 1 : 0; });
+}
+
+TEST(ShotSecurity, FuzzedPacketsDoNotCrashOrChangeState) {
+    GameServer game{config_for(1), rules128(), CollisionWorld{}};
+    const Endpoint from{"127.0.0.1", 9830};
+    ASSERT_EQ(connect(game, from).size(), 1u);
+    game.tick(0.0);
+
+    const std::vector<std::vector<uint8_t>> valid = {
+        serialize_input_command(still(1)),
+        serialize_input_batch(std::vector<InputCommand>{still(1)}),
+        serialize_client_hello({}),
+        serialize_server_welcome({}),
+        serialize_server_challenge({}),
+        serialize_shot_request({}),
+        serialize_buy_request({}),
+        serialize_plant_request({}),
+        serialize_defuse_request({}),
+        serialize_reload_request({}),
+        serialize_drop_request({}),
+        serialize_select_weapon({}),
+        serialize_throw_request({}),
+        serialize_team_request({}),
+        serialize_disconnect({}),
+        serialize_time_ping({}),
+        serialize_time_pong({}),
+        serialize_snapshot({}),
+    };
+
+    Rng rng{0xF022};
+    int fed = 0;
+    const auto feed = [&](std::vector<uint8_t> bytes) {
+        const bool parses = packet_parses(bytes);
+        const SessionView before = view_of(game);
+        (void)game.handle_packet(from, bytes, 0.0);
+        if (!parses) {
+            EXPECT_TRUE(same_view(before, view_of(game))) << "packet " << fed;
+        }
+        ++fed;
+    };
+    for (int i = 0; i < 100000; ++i) {
+        const std::size_t size = static_cast<std::size_t>(rng.next_u64() % 80);
+        std::vector<uint8_t> bytes(size);
+        for (uint8_t& byte : bytes) {
+            byte = static_cast<uint8_t>(rng.next_u64());
+        }
+        feed(std::move(bytes));
+    }
+    for (const std::vector<uint8_t>& packet : valid) {
+        for (std::size_t i = 0; i < packet.size(); ++i) {
+            std::vector<uint8_t> mutated = packet;
+            mutated[i] = static_cast<uint8_t>(mutated[i] + 1);
+            feed(std::move(mutated));
+        }
+    }
+    EXPECT_GE(fed, 100000);
+    game.tick(0.0);
+    for (const ClientSession& session : game.sessions()) {
+        EXPECT_TRUE(std::isfinite(session.state.position.x));
+        EXPECT_TRUE(std::isfinite(session.state.position.y));
+        EXPECT_TRUE(std::isfinite(session.state.position.z));
+        EXPECT_TRUE(std::isfinite(session.state.velocity.x));
+        EXPECT_TRUE(std::isfinite(session.health));
+    }
 }

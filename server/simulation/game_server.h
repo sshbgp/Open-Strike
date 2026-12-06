@@ -81,17 +81,29 @@ struct ClientSession {
     uint32_t last_client_tick = 0;
     MovementInput last_input{};
     bool has_last_input = false;
+    bool last_use = false;      // use held on the last real command; repeated across a gap
+    double plant_seconds = 0;  // time use has been held still on a bombsite this attempt
+    double defuse_seconds = 0; // time use has been held still in reach of the bomb this attempt
+    bool has_defuse_kit = false;
+    // Highest client tick already stepped, including ticks that held `last_input` while no command
+    // had arrived. A command at or below this tick is acknowledged and does not move again.
+    uint32_t covered_client_tick = 0;
     float last_yaw_degrees = 0.0f;
     int8_t last_pitch_degrees = 0;
     uint32_t last_killer_id = 0;
     double last_seen = 0.0;
     float health = 100.0f;
     float armor = 0.0f;
+    bool helmet = false;
     bool alive = true;
     game::Team team = game::Team::none;
+    bool bot = false;           // server-driven; no socket and no timeout
+    bool bot_objective = false; // walk to the bomb and plant or defuse
+    uint32_t spectate_target = 0; // living player being watched while dead or spectating
     // Inventory: one weapon per slot (kNoWeapon when empty), indexed by WeaponSlot.
-    std::array<WeaponId, 3> loadout{kNoWeapon, kNoWeapon, kNoWeapon};
-    std::array<WeaponState, 3> weapon_states{};
+    std::array<WeaponId, static_cast<std::size_t>(WeaponSlot::count)> loadout{
+        kNoWeapon, kNoWeapon, kNoWeapon, kNoWeapon};
+    std::array<WeaponState, static_cast<std::size_t>(WeaponSlot::count)> weapon_states{};
     WeaponSlot active_slot = WeaponSlot::secondary;
     bool died_last_round = false;
 
@@ -103,7 +115,10 @@ struct ClientSession {
     }
     std::deque<net::InputCommand> commands;
     std::deque<PendingAction> actions;
-    int command_credit = 0;                  // inputs the server may still run beyond one per tick
+    // Fresh commands simulated for this session. Always <= ticks_simulated, so catch-up after a
+    // burst cannot outrun the server clock (a client sending inputs early still averages one/tick).
+    uint32_t ticks_simulated = 0;
+    uint32_t inputs_applied = 0;
     uint32_t last_processed_client_tick = 0; // client tick of the last simulated command
     // Server-owned scope state (only weapons with a zoom FOV).
     bool scoped = false;
@@ -126,7 +141,7 @@ struct ClientSession {
     bool last_shot_scoped = false;
     float last_shot_spread_degrees = 0.0f;
     // Grenades carried (index = GrenadeType) and throw bookkeeping.
-    std::array<uint8_t, 3> grenades{};
+    std::array<uint8_t, net::kGrenadeTypes> grenades{};
     uint32_t last_throw_sequence = 0;
     double next_throw_time = 0.0;
     double next_attack_time = 0.0; // gun fire is blocked briefly after a throw
@@ -160,6 +175,7 @@ struct ServerGrenade {
     uint32_t thrower_id = 0;
     Grenade grenade;
     double detonated_at = -1.0;
+    double next_noise_time = -1.0; // decoy: server time of the next fake shot
 };
 
 struct ServerMessage {
@@ -217,6 +233,14 @@ class GameServer {
         return grenades_;
     }
 
+    // A player with no socket. `objective` walks them to plant or defuse; otherwise they stand
+    // and can be shot. Returns 0 when the server is full or `team` is not a playing side.
+    uint32_t add_bot(game::Team team, std::string name, bool objective);
+
+    // Bot sight: false when a wall or a bloomed smoke cloud lies on the segment. Objective bots
+    // look at a goal only while this is true. They still walk and plant through smoke.
+    [[nodiscard]] bool bot_can_see(const Vec3& from, const Vec3& to) const;
+
   private:
     [[nodiscard]] ClientSession* find_session(const net::Endpoint& endpoint);
     [[nodiscard]] ClientSession* find_or_create_session(const net::Endpoint& endpoint, double now);
@@ -240,7 +264,21 @@ class GameServer {
     [[nodiscard]] uint32_t server_tick_for(const ClientSession& session,
                                            uint32_t client_tick) const;
     void handle_buy(ClientSession& session, const net::BuyRequest& request);
+    void handle_team(ClientSession& session, const net::TeamRequest& request);
+    // Drops the bomb, and when `leave_round` is set also the guns, then retires a living player
+    // so an empty team can lose. The caller erases the session.
+    void release_session(ClientSession& session, bool leave_round);
+    void erase_session(uint32_t player_id);
+    void drive_bot(ClientSession& session);
+    void refresh_spectate(ClientSession& session);
+    void cycle_spectate(ClientSession& session);
+    [[nodiscard]] bool spectate_candidate(const ClientSession& self,
+                                          const ClientSession& other) const;
     void handle_plant(ClientSession& session, const net::PlantRequest& request);
+    // One simulated step. `fresh` is false when this step only repeats the last wish across a
+    // gap: the plant pauses, and it does not keep going with no new command.
+    void advance_plant(ClientSession& session, bool fresh, bool use_held, const MovementInput& input);
+    void advance_defuse(ClientSession& session, bool fresh, bool use_held, const MovementInput& input);
     void handle_defuse(ClientSession& session, const net::DefuseRequest& request);
     void handle_reload(ClientSession& session, const net::ReloadRequest& request);
     void handle_select_weapon(ClientSession& session, const net::SelectWeaponRequest& request);
@@ -248,6 +286,7 @@ class GameServer {
     // Throws the weapon in `slot` (never melee) into the world; switches away if it was held.
     void drop_weapon(ClientSession& session, WeaponSlot slot);
     void tick_dropped_weapons();
+    void tick_bomb();
     void give_default_loadout(ClientSession& session);
 
     [[nodiscard]] Weapon& active_weapon(ClientSession& session);
@@ -263,6 +302,7 @@ class GameServer {
     GameServerConfig config_;
     Movement movement_;
     CollisionWorld world_;
+    uint32_t map_hash_ = 0; // collision_fingerprint(world_) at startup
     net::LagCompensationHistory history_;
     std::vector<Weapon> weapons_; // one per catalog entry
     game::Match match_;
@@ -273,6 +313,8 @@ class GameServer {
     std::array<uint64_t, 2> cookie_secret_{};
     uint64_t shot_secret_ = 0;
     std::vector<ServerGrenade> grenades_;
+    bool decoy_noise_active_ = false; // a decoy fired on the previous grenade pass
+    Vec3 decoy_noise_{};
     uint16_t next_grenade_id_ = 1;
     std::size_t next_terrorist_spawn_ = 0;
     std::size_t next_counter_terrorist_spawn_ = 0;

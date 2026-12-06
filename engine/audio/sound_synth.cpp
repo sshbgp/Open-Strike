@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <string_view>
 
 namespace ose::audio {
 namespace {
@@ -181,10 +182,23 @@ std::vector<float> concat(std::vector<float> a, const std::vector<float>& b, flo
 
 } // namespace
 
+std::vector<float> synthesize_weapon_shot(std::string_view weapon_id) {
+    std::uint32_t seed = 2166136261u;
+    for (const unsigned char c : weapon_id) {
+        seed = (seed ^ c) * 16777619u;
+    }
+    const float length = 0.40f + static_cast<float>(seed % 40u) / 100.0f;
+    const float body = 55.0f + static_cast<float>(seed % 90u);
+    const float crack = 5000.0f + static_cast<float>(seed % 4000u);
+    return gunshot(seed, length, body, crack, 1400.0f, 8.0f);
+}
+
 std::vector<SynthClip> synthesize_default_sounds() {
     std::vector<SynthClip> clips;
     clips.push_back({"shot_pistol", gunshot(11u, 0.45f, 120.0f, 7000.0f, 2500.0f, 14.0f)});
+    clips.push_back({"shot_smg", gunshot(17u, 0.38f, 140.0f, 8500.0f, 2800.0f, 16.0f)});
     clips.push_back({"shot_rifle", gunshot(23u, 0.60f, 85.0f, 8000.0f, 1800.0f, 9.0f)});
+    clips.push_back({"shot_heavy", gunshot(29u, 0.70f, 65.0f, 6500.0f, 1400.0f, 6.0f)});
     clips.push_back({"shot_sniper", gunshot(37u, 1.10f, 60.0f, 9000.0f, 1200.0f, 4.5f)});
     clips.push_back({"shot_shotgun", gunshot(41u, 0.80f, 55.0f, 6000.0f, 1500.0f, 7.0f)});
     for (int i = 0; i < 4; ++i) {

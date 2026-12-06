@@ -5,6 +5,7 @@
 
 #include "engine/core/clock.h"
 #include "engine/core/log.h"
+#include "engine/core/tick_histogram.h"
 #include "engine/networking/udp_socket.h"
 #include "game/maps/map_geometry.h"
 #include "game/maps/wmap_loader.h"
@@ -23,6 +24,14 @@
 #include <thread>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <timeapi.h>
+#endif
 
 namespace {
 
@@ -228,6 +237,19 @@ int main(int argc, char** argv) {
 
     server::GameServer game{config, rules, world};
 
+#ifdef _WIN32
+    // Default Windows timer resolution is ~15.6 ms, which bursts a 128 Hz loop. 1 ms lets the
+    // sleep below wake in time for the tick. The histogram below is what shows whether it worked.
+    struct HighResolutionSleep {
+        HighResolutionSleep() {
+            timeBeginPeriod(1);
+        }
+        ~HighResolutionSleep() {
+            timeEndPeriod(1);
+        }
+    } high_resolution_sleep;
+#endif
+
     const double tick_dt = 1.0 / static_cast<double>(tick_rate);
     const double snapshot_interval = 1.0 / static_cast<double>(snapshot_rate);
 
@@ -244,6 +266,7 @@ int main(int argc, char** argv) {
     uint64_t ticks = 0;
     uint64_t last_stats_in = 0;
     uint64_t last_stats_out = 0;
+    ose::TickHistogram tick_lateness;
 
     while (g_running) {
         const double now = now_seconds();
@@ -274,6 +297,7 @@ int main(int argc, char** argv) {
 
         int ticks_this_frame = 0;
         while (accumulator >= tick_dt && ticks_this_frame < 8) {
+            tick_lateness.record(accumulator - tick_dt);
             game.tick(now);
             accumulator -= tick_dt;
             ++ticks;
@@ -319,9 +343,12 @@ int main(int argc, char** argv) {
                     session.shots_rejected, session.throws_accepted, session.throws_rejected,
                     session.commands.size());
             }
-            log::info("clients {} | tick {} | in {} pkt/s | out {} pkt/s{}", game.client_count(),
-                      game.tick_count(), packets_in - last_stats_in, packets_out - last_stats_out,
-                      players);
+            log::info("clients {} | tick {} | in {} pkt/s | out {} pkt/s | tick late p99 {:.3f} ms "
+                      "max {:.3f} ms{}",
+                      game.client_count(), game.tick_count(), packets_in - last_stats_in,
+                      packets_out - last_stats_out, tick_lateness.percentile(0.99) * 1000.0,
+                      tick_lateness.max_seconds() * 1000.0, players);
+            tick_lateness.clear();
             last_stats_in = packets_in;
             last_stats_out = packets_out;
             stats_timer = 0.0;

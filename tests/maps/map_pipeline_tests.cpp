@@ -14,6 +14,7 @@
 
 #include <tuple>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -456,7 +457,7 @@ TEST(DefaultContent, MannequinWeaponsAndMapLoad) {
         EXPECT_TRUE(found) << clip;
     }
     for (const char* id : {"knife", "pistol", "rifle", "shotgun", "sniper", "usp_s", "glock17",
-                           "awp", "m9_bayonet", "butterfly"}) {
+                           "awp", "m9_bayonet", "butterfly", "smg", "lmg", "zeus"}) {
         for (const char* folder : {"weapons", "viewmodels"}) {
             ose::maps::GeometryMesh mesh;
             EXPECT_TRUE(ose::maps::load_gltf_mesh(
@@ -568,6 +569,89 @@ TEST(DefaultContent, PistolAndSniperRigsCycleOnFire) {
         }
         EXPECT_GT(delta, 0.02f) << id;
     }
+#endif
+}
+
+[[nodiscard]] float longest_span(const ose::maps::GeometryMesh& mesh) {
+    ose::Vec3 lo = mesh.vertices.front().position;
+    ose::Vec3 hi = lo;
+    for (const ose::maps::GeometryVertex& vertex : mesh.vertices) {
+        lo.x = std::min(lo.x, vertex.position.x);
+        lo.y = std::min(lo.y, vertex.position.y);
+        lo.z = std::min(lo.z, vertex.position.z);
+        hi.x = std::max(hi.x, vertex.position.x);
+        hi.y = std::max(hi.y, vertex.position.y);
+        hi.z = std::max(hi.z, vertex.position.z);
+    }
+    return std::max(hi.x - lo.x, std::max(hi.y - lo.y, hi.z - lo.z));
+}
+
+// The compact SMG is shorter than the rifle and the squad gun is longer. Neither file is the
+// rifle mesh with a new name.
+TEST(DefaultContent, SmgAndLmgHaveTheirOwnMeshes) {
+#ifdef OS_SOURCE_DIR
+    const std::string root = std::string{OS_SOURCE_DIR} + "/assets/models/";
+    ose::maps::GeometryMesh rifle;
+    ose::maps::GeometryMesh smg;
+    ose::maps::GeometryMesh lmg;
+    std::string error;
+    ASSERT_TRUE(ose::maps::load_gltf_mesh(root + "weapons/rifle.glb", rifle, error)) << error;
+    ASSERT_TRUE(ose::maps::load_gltf_mesh(root + "weapons/smg.glb", smg, error)) << error;
+    ASSERT_TRUE(ose::maps::load_gltf_mesh(root + "weapons/lmg.glb", lmg, error)) << error;
+    const float rifle_span = longest_span(rifle);
+    EXPECT_LT(longest_span(smg), rifle_span * 0.75f);
+    EXPECT_GT(longest_span(lmg), rifle_span * 1.05f);
+    EXPECT_NE(smg.vertices.size(), rifle.vertices.size());
+    EXPECT_NE(lmg.vertices.size(), rifle.vertices.size());
+
+    ose::maps::GeometryMesh usp;
+    ose::maps::GeometryMesh zeus;
+    ASSERT_TRUE(ose::maps::load_gltf_mesh(root + "weapons/usp_s.glb", usp, error)) << error;
+    ASSERT_TRUE(ose::maps::load_gltf_mesh(root + "weapons/zeus.glb", zeus, error)) << error;
+    EXPECT_LT(longest_span(zeus), longest_span(usp) * 0.85f);
+    EXPECT_NE(zeus.vertices.size(), usp.vertices.size());
+
+    for (const char* id : {"smg", "lmg", "zeus"}) {
+        ose::maps::SkinnedModel rig;
+        ASSERT_TRUE(ose::maps::load_skinned_gltf(root + "viewmodels/" + id + ".glb", rig, error))
+            << id << " " << error;
+        const auto clips = ose::maps::find_viewmodel_clips(rig);
+        for (std::size_t i = 0; i < ose::maps::kCoreViewmodelActions; ++i) {
+            EXPECT_GE(clips.index[i], 0) << id << " " << ose::maps::kViewmodelClipNames[i];
+        }
+        const int bolt = ose::maps::find_joint(rig, "bolt");
+        ASSERT_GE(bolt, 0) << id;
+        const int fire = clips[ose::maps::ViewmodelAction::fire];
+        const auto rest = ose::maps::sample_skin_palette(rig, fire, 0.0f);
+        const auto moved = ose::maps::sample_skin_palette(rig, fire, 1.0f / 30.0f);
+        float delta = 0.0f;
+        for (std::size_t k = 0; k < 16; ++k) {
+            delta = std::max(delta, std::abs(rest[static_cast<std::size_t>(bolt)][k] -
+                                             moved[static_cast<std::size_t>(bolt)][k]));
+        }
+        EXPECT_GT(delta, 0.002f) << id;
+    }
+
+    for (const char* name : {"shot_smg.wav", "shot_lmg.wav", "shot_zeus.wav"}) {
+        const std::filesystem::path path = std::filesystem::path{OS_SOURCE_DIR} / "assets" / "audio" / name;
+        ose::maps::AssetValidationReport report;
+        ose::maps::validate_asset_file(path, report);
+        EXPECT_TRUE(report.ok()) << name;
+    }
+    std::ifstream smg_wav(std::filesystem::path{OS_SOURCE_DIR} / "assets" / "audio" / "shot_smg.wav",
+                          std::ios::binary);
+    std::ifstream lmg_wav(std::filesystem::path{OS_SOURCE_DIR} / "assets" / "audio" / "shot_lmg.wav",
+                          std::ios::binary);
+    const std::vector<char> smg_bytes((std::istreambuf_iterator<char>(smg_wav)), {});
+    const std::vector<char> lmg_bytes((std::istreambuf_iterator<char>(lmg_wav)), {});
+    EXPECT_GT(smg_bytes.size(), 44u);
+    EXPECT_GT(lmg_bytes.size(), 44u);
+    EXPECT_NE(smg_bytes, lmg_bytes);
+    std::ifstream zeus_wav(std::filesystem::path{OS_SOURCE_DIR} / "assets" / "audio" / "shot_zeus.wav",
+                           std::ios::binary);
+    const std::vector<char> zeus_bytes((std::istreambuf_iterator<char>(zeus_wav)), {});
+    EXPECT_GT(zeus_bytes.size(), 44u);
+    EXPECT_NE(zeus_bytes, smg_bytes);
 #endif
 }
 

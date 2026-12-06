@@ -57,6 +57,8 @@ target_compile_features(os_tests PRIVATE cxx_std_26)
 os_set_warnings(os_tests)
 
 include(GoogleTest)
-gtest_discover_tests(os_tests)
+# File weapons and maps are read from assets/ next to the source tree. CTest's default
+# working directory is the build folder, which does not contain them.
+gtest_discover_tests(os_tests WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 
 os_copy_mingw_runtime(os_tests)

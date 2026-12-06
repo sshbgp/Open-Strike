@@ -50,6 +50,7 @@ constexpr AimPoint kShotgunSpray[] = {
 constexpr AimPoint kAwpSpray[] = {
     {0.0f, 0.0f}, {0.0f, 3.0f}, {0.2f, 6.0f}, {-0.1f, 9.0f}, {0.1f, 12.0f},
 };
+constexpr AimPoint kZeusSpray[] = {{0.0f, 0.0f}};
 
 [[nodiscard]] std::vector<RecoilSample> to_deltas(std::span<const AimPoint> points) {
     std::vector<RecoilSample> pattern;
@@ -62,7 +63,27 @@ constexpr AimPoint kAwpSpray[] = {
     return pattern;
 }
 
+// A smooth climb used by the category templates until a hand-authored table replaces it.
+[[nodiscard]] std::vector<AimPoint> climb(int count, float pitch, float yaw_amp) {
+    std::vector<AimPoint> points;
+    points.reserve(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        const float t = count <= 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(count - 1);
+        const float yaw = yaw_amp * std::sin(t * 3.14159265f);
+        points.push_back({yaw, t * pitch});
+    }
+    return points;
+}
+
 [[nodiscard]] std::span<const AimPoint> authored_spray(std::string_view id) {
+    static const std::vector<AimPoint> kSmgSpray = climb(25, 4.0f, 0.9f);
+    static const std::vector<AimPoint> kLmgSpray = climb(50, 6.5f, 1.4f);
+    if (id == "smg") {
+        return kSmgSpray;
+    }
+    if (id == "lmg") {
+        return kLmgSpray;
+    }
     if (id == "rifle") {
         return kRifleSpray;
     }
@@ -77,6 +98,9 @@ constexpr AimPoint kAwpSpray[] = {
     }
     if (id == "awp") {
         return kAwpSpray;
+    }
+    if (id == "zeus") {
+        return kZeusSpray;
     }
     return {};
 }
@@ -111,7 +135,8 @@ struct Spec {
     def.id = s.id;
     def.name = s.name;
     def.category = s.category;
-    def.automatic = s.category != WeaponCategory::pistol; // CS: every pistol is semi-auto
+    def.automatic = s.category != WeaponCategory::pistol &&
+                    s.category != WeaponCategory::equipment;
     def.team = s.team;
     def.price = s.price;
     def.kill_reward = s.kill_reward;
@@ -135,8 +160,12 @@ struct Spec {
     def.recoil_recovery_per_second = s.category == WeaponCategory::pistol ? 12.0f : 8.0f;
 
     // Draw time by class (own tuning): light weapons come out faster, the sniper slowest.
-    def.deploy_seconds = s.category == WeaponCategory::melee    ? 0.5f
+    def.deploy_seconds = s.category == WeaponCategory::melee ||
+                                 s.category == WeaponCategory::equipment
+                             ? 0.5f
                          : s.category == WeaponCategory::pistol ? 0.8f
+                         : s.category == WeaponCategory::smg    ? 0.75f
+                         : s.category == WeaponCategory::heavy  ? 1.15f
                          : s.category == WeaponCategory::sniper ? 1.25f
                                                                 : 1.0f;
     switch (s.category) {
@@ -147,6 +176,9 @@ struct Spec {
         break;
     case WeaponCategory::pistol:
         def.slot = WeaponSlot::secondary;
+        break;
+    case WeaponCategory::equipment:
+        def.slot = WeaponSlot::equipment;
         break;
     default:
         def.slot = WeaponSlot::primary;
@@ -187,8 +219,17 @@ constexpr Spec kSpecs[] = {
      0.505f, 4096.0f, 0.15f, 0.28f, 2.4f, 7.0f, 2.6f, 240.0f, 0.5f, 1, 0.0f},
     {"glock17", "Glock-17", C::pistol, T::attackers, 200, 300, 30, 400.0f, 20, 120, 2.2f,
      0.47f, 4096.0f, 0.18f, 0.30f, 2.4f, 7.0f, 2.6f, 240.0f, 0.5f, 1, 0.0f},
-    {"rifle", "Default Rifle", C::rifle, T::both, 2700, 300, 36, 600.0f, 30, 90, 2.5f,
-     0.775f, 8192.0f, 0.20f, 0.13f, 2.6f, 5.5f, 2.2f, 215.0f, 2.0f, 1, 0.0f},
+    // Defender rifle. The attacker rifle is ak47 (assets/weapons/ak47.osweapon).
+    {"rifle", "Defender Rifle", C::rifle, T::defenders, 2900, 300, 32, 640.0f, 30, 90, 2.3f,
+     0.70f, 8192.0f, 0.14f, 0.10f, 2.2f, 6.0f, 1.8f, 225.0f, 2.0f, 1, 0.0f},
+    // One template per category that had none. Both teams, until each side has its own.
+    {"smg", "Compact SMG", C::smg, T::both, 1500, 600, 24, 857.0f, 25, 100, 2.1f,
+     0.55f, 4096.0f, 0.32f, 0.18f, 3.2f, 8.0f, 2.8f, 235.0f, 1.0f, 1, 0.0f},
+    {"lmg", "Squad Gun", C::heavy, T::both, 4600, 300, 31, 720.0f, 50, 150, 5.2f,
+     0.75f, 8192.0f, 0.28f, 0.06f, 4.0f, 4.0f, 3.5f, 190.0f, 2.0f, 1, 0.0f},
+    // One charge, both teams. Range is short enough that a shot past a few steps misses.
+    {"zeus", "Zeus", C::equipment, T::both, 200, 0, 100, 60.0f, 1, 0, 0.0f,
+     1.0f, 160.0f, 0.0f, 0.0f, 0.1f, 1.0f, 0.0f, 250.0f, 0.0f, 1, 0.0f},
     // Pump shotgun: 9 pellets in a ~3 degree cone, lethal up close, falls off past mid range.
     {"shotgun", "Pump Shotgun", C::shotgun, T::both, 1200, 900, 26, 70.0f, 8, 32, 3.6f,
      0.5f, 1400.0f, 3.0f, 0.6f, 4.0f, 6.0f, 1.2f, 220.0f, 0.5f, 9, 0.0f},

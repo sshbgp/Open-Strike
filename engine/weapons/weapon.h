@@ -27,11 +27,16 @@ struct WeaponState {
     uint64_t shots_fired = 0;
 };
 
+// Extra inaccuracy on touchdown fades across this window. There is no ladder movement.
+inline constexpr float kLandingPenaltySeconds = 0.25f;
+
 struct FireContext {
     Vec3 origin{};
     Vec3 direction{1.0f, 0.0f, 0.0f};
     float horizontal_speed = 0.0f;
     bool grounded = true;
+    // Seconds since this shot's tick touched down. Negative means not in the landing window.
+    float seconds_since_land = -1.0f;
     bool crouched = false;
     bool scoped = false; // only matters for weapons with a zoom FOV; unscoped shots get a penalty
     uint64_t rng_seed = 0;

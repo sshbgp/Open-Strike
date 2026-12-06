@@ -9,7 +9,9 @@
 namespace ose {
 namespace {
 
-constexpr float kMovementSpeedForAccuracy = 250.0f;
+// Standing accuracy holds up to this fraction of the weapon's max speed. Above it, moving
+// inaccuracy grows linearly and reaches the full value at max speed (the CS:GO shape).
+constexpr float kAccurateSpeedFraction = 0.34f;
 
 [[nodiscard]] float move_toward_zero(float value, float amount) {
     if (std::abs(value) <= amount) {
@@ -131,12 +133,22 @@ bool Weapon::try_fire(WeaponState& state, double now_seconds, const FireContext&
         return false;
     }
 
+    const float max_speed = std::max(def_.move_speed, 1.0f);
+    const float speed_ratio = std::clamp(context.horizontal_speed / max_speed, 0.0f, 1.0f);
     const float speed_fraction =
-        std::clamp(context.horizontal_speed / kMovementSpeedForAccuracy, 0.0f, 1.0f);
+        speed_ratio <= kAccurateSpeedFraction
+            ? 0.0f
+            : (speed_ratio - kAccurateSpeedFraction) / (1.0f - kAccurateSpeedFraction);
     float spread =
         def_.first_shot_spread + state.current_spread + def_.moving_inaccuracy * speed_fraction;
     if (!context.grounded) {
         spread += def_.jumping_inaccuracy;
+    } else if (context.seconds_since_land >= 0.0f &&
+               context.seconds_since_land < kLandingPenaltySeconds) {
+        // Touchdown is as inaccurate as being in the air, then it fades. It does not stack
+        // on the airborne penalty, and there is no ladder to add a second one.
+        const float remain = 1.0f - context.seconds_since_land / kLandingPenaltySeconds;
+        spread += def_.jumping_inaccuracy * remain;
     }
     if (context.crouched) {
         spread *= def_.crouch_accuracy_multiplier;

@@ -35,13 +35,38 @@ InputCommand PredictingClient::make_command(const MovementInput& input, float ya
     return command;
 }
 
+void PredictingClient::remember_bodies(const WorldSnapshot& snapshot) {
+    bodies_.clear();
+    for (const PlayerSnapshot& player : snapshot.players) {
+        if (!player.alive || player.player_id == player_id_) {
+            continue;
+        }
+        bodies_.push_back(RemoteBody{player.position, player.ducking});
+    }
+}
+
+void PredictingClient::move_with_bodies(MovementState& state, const MovementInput& input) {
+    // Same temporary boxes the server adds in GameServer::tick, removed before the next step.
+    const std::size_t static_boxes = world_.boxes().size();
+    for (const RemoteBody& body : bodies_) {
+        MovementState other;
+        other.position = body.feet;
+        other.ducking = body.ducking;
+        const Vec3 half = movement_.hull_half_extents(other);
+        world_.add_box({{body.feet.x - half.x, body.feet.y - half.y, body.feet.z},
+                        {body.feet.x + half.x, body.feet.y + half.y, body.feet.z + half.z * 2.0f}});
+    }
+    state = movement_.step(state, input, world_).state;
+    world_.truncate_boxes(static_boxes);
+}
+
 void PredictingClient::predict(const InputCommand& command) {
-    const MovementStep step = movement_.step(state_, command.movement, world_);
-    state_ = step.state;
+    move_with_bodies(state_, command.movement);
     unacked_.push_back(command);
 }
 
 void PredictingClient::apply_snapshot(const WorldSnapshot& snapshot) {
+    remember_bodies(snapshot);
     const PlayerSnapshot* authoritative = nullptr;
     for (const PlayerSnapshot& player : snapshot.players) {
         if (player.player_id == player_id_) {
@@ -71,8 +96,7 @@ void PredictingClient::apply_snapshot(const WorldSnapshot& snapshot) {
 
     // Re-simulate commands the server has not processed yet.
     for (const InputCommand& command : unacked_) {
-        const MovementStep step = movement_.step(state_, command.movement, world_);
-        state_ = step.state;
+        move_with_bodies(state_, command.movement);
     }
 }
 

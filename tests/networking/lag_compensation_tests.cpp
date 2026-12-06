@@ -67,4 +67,20 @@ TEST(LagCompensation, IgnoresOutOfOrderAndUpdatesSameTick) {
     EXPECT_FLOAT_EQ(result->state.position.x, 2.0f);
 }
 
+TEST(LagCompensation, LandingTickIsTheNewestTouchdownAtOrBeforeTheShot) {
+    LagCompensationHistory history{16};
+    MovementState state;
+    history.record(1, 10, state, false);
+    state.grounded = true;
+    history.record(1, 20, state, true);
+    history.record(1, 21, state, false);
+    history.record(1, 40, state, true);
+
+    EXPECT_FALSE(history.latest_landing_tick(1, 19).has_value());
+    EXPECT_EQ(history.latest_landing_tick(1, 20), 20u);
+    EXPECT_EQ(history.latest_landing_tick(1, 30), 20u);
+    EXPECT_EQ(history.latest_landing_tick(1, 40), 40u);
+    EXPECT_FALSE(history.latest_landing_tick(2, 40).has_value());
+}
+
 } // namespace

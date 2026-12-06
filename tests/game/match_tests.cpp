@@ -255,6 +255,57 @@ TEST(Match, BombPlantRequiresLiveTerroristWithBomb) {
     EXPECT_FALSE(match.plant_bomb(carrier->id, {20.0f, 0.0f, 0.0f}));
 }
 
+TEST(Match, BombDropsOnDeathAndAnotherTerroristPicksItUp) {
+    Match match{fast_config()};
+    match.add_player(1, Team::terrorists);
+    match.add_player(2, Team::terrorists);
+    match.add_player(3, Team::counter_terrorists);
+    match.start();
+    enter_live(match);
+    ASSERT_TRUE(match.find_player(1)->has_bomb);
+
+    match.on_player_killed(3, 1, -1, {40.0f, 5.0f, 0.0f});
+    EXPECT_EQ(match.phase(), RoundPhase::live);
+    EXPECT_FALSE(match.find_player(1)->has_bomb);
+    EXPECT_TRUE(match.bomb().dropped);
+    EXPECT_FLOAT_EQ(match.bomb().position.x, 40.0f);
+    EXPECT_FLOAT_EQ(match.bomb().position.y, 5.0f);
+
+    EXPECT_FALSE(match.try_pickup_bomb(3, {40.0f, 5.0f, 0.0f}));
+    EXPECT_FALSE(match.try_pickup_bomb(1, {40.0f, 5.0f, 0.0f}));
+    EXPECT_FALSE(match.try_pickup_bomb(2, {40.0f + kBombPickupRadius + 5.0f, 5.0f, 0.0f}));
+    EXPECT_TRUE(match.try_pickup_bomb(2, {40.0f, 5.0f, 0.0f}));
+    EXPECT_TRUE(match.find_player(2)->has_bomb);
+    EXPECT_FALSE(match.bomb().dropped);
+    EXPECT_TRUE(match.plant_bomb(2, {0.0f, 0.0f, 0.0f}));
+}
+
+TEST(Match, DropKeyPutsTheBombDownUntilTheCarrierStepsAway) {
+    MatchConfig config = fast_config();
+    config.freeze_time = 1.0;
+    Match match{config};
+    match.add_player(1, Team::terrorists);
+    match.add_player(2, Team::terrorists);
+    match.start();
+    EXPECT_EQ(match.phase(), RoundPhase::freeze_time);
+    EXPECT_FALSE(match.drop_bomb(2, {0.0f, 0.0f, 0.0f}));
+    ASSERT_TRUE(match.drop_bomb(1, {10.0f, 0.0f, 0.0f}));
+    EXPECT_FALSE(match.find_player(1)->has_bomb);
+    EXPECT_TRUE(match.bomb().dropped);
+    EXPECT_FALSE(match.drop_bomb(1, {10.0f, 0.0f, 0.0f}));
+
+    EXPECT_FALSE(match.try_pickup_bomb(1, {10.0f, 0.0f, 0.0f}));
+    EXPECT_FALSE(match.try_pickup_bomb(1, {10.0f + kBombPickupRadius + 5.0f, 0.0f, 0.0f}));
+    EXPECT_TRUE(match.try_pickup_bomb(1, {10.0f, 0.0f, 0.0f}));
+    EXPECT_TRUE(match.find_player(1)->has_bomb);
+
+    enter_live(match);
+    ASSERT_TRUE(match.drop_bomb(1, {0.0f, 0.0f, 0.0f}));
+    EXPECT_TRUE(match.try_pickup_bomb(2, {0.0f, 0.0f, 0.0f}));
+    EXPECT_TRUE(match.find_player(2)->has_bomb);
+    EXPECT_FALSE(match.find_player(1)->has_bomb);
+}
+
 } // namespace
 
 TEST(Match, CS2LossLadderStartsAtTierOne) {

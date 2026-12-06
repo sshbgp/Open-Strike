@@ -5,7 +5,7 @@
   "name": "AK-47",
   "category": 5,
   "slot": 0,
-  "team": 0,
+  "team": 1,
   "price": 2700,
   "kill_reward": 300,
   "move_speed": 215.0,

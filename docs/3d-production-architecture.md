@@ -123,7 +123,7 @@ Regression tests:
 
 1. **Hand-modelled weapon art.** Current weapons are built from code primitives. Next is sculpted or modelled meshes with bevels and baked normal maps. The pipeline above carries them unchanged.
 2. **Skinned arms with fingers.** Today the hands are rigid gloves; next is a finger rig shared by all weapons, with per-weapon grip poses.
-3. **More weapons**, one per category, each with clips that suit its mechanics (pump, bolt action, revolver, dual pistols), using the rifle rig as the template.
+3. **More weapons.** Compact SMG, Squad Gun and Zeus are built (world mesh and viewmodel rig). Still open: clips that match mechanics the templates do not have yet (revolver, dual pistols).
 4. **Third-person weapon actions:** upper-body fire, reload and throw layers on the character skeleton.
 5. **LODs** (`_LOD1` / `_LOD2`), `UCX_` collision meshes, and a generated asset registry with completeness flags shown in Wrench.
 6. **Cosmetics:** material-override files per weapon (finish, wear mask), kept separate from geometry.

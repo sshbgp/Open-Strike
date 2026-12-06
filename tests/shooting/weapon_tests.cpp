@@ -262,6 +262,58 @@ TEST(Weapon, MovementJumpingAndCrouchModifySpread) {
     EXPECT_LT(crouched, moving);
 }
 
+TEST(Weapon, MovingInaccuracyStartsAtAccurateSpeed) {
+    WeaponDef def = clean_rifle();
+    def.move_speed = 250.0f;
+    def.first_shot_spread = 0.4f;
+    def.moving_inaccuracy = 2.0f;
+    def.max_spread = 20.0f;
+    Weapon weapon{def};
+
+    auto spread_at = [&](float speed) {
+        WeaponState state;
+        weapon.reset(state);
+        FireContext ctx = aim_forward();
+        ctx.horizontal_speed = speed;
+        ShotEvent event;
+        weapon.tick(state, 0.0);
+        EXPECT_TRUE(weapon.try_fire(state, 0.0, ctx, event));
+        return event.spread_degrees;
+    };
+
+    const float standing = spread_at(0.0f);
+    EXPECT_NEAR(spread_at(250.0f * 0.34f), standing, 1.0e-4f);
+    EXPECT_NEAR(spread_at(250.0f), standing + 2.0f, 1.0e-4f);
+    const float mid_speed = 250.0f * (0.34f + 1.0f) * 0.5f;
+    EXPECT_NEAR(spread_at(mid_speed), standing + 1.0f, 1.0e-3f);
+}
+
+TEST(Weapon, LandingInaccuracyFadesAndDoesNotStackInTheAir) {
+    WeaponDef def = clean_rifle();
+    def.first_shot_spread = 0.4f;
+    def.jumping_inaccuracy = 8.0f;
+    def.max_spread = 20.0f;
+    Weapon weapon{def};
+
+    auto spread_at = [&](bool grounded, float since_land) {
+        WeaponState state;
+        weapon.reset(state);
+        FireContext ctx = aim_forward();
+        ctx.grounded = grounded;
+        ctx.seconds_since_land = since_land;
+        ShotEvent event;
+        weapon.tick(state, 0.0);
+        EXPECT_TRUE(weapon.try_fire(state, 0.0, ctx, event));
+        return event.spread_degrees;
+    };
+
+    const float standing = spread_at(true, -1.0f);
+    EXPECT_NEAR(spread_at(true, 0.0f), standing + 8.0f, 1.0e-4f);
+    EXPECT_NEAR(spread_at(true, 0.125f), standing + 4.0f, 1.0e-3f);
+    EXPECT_NEAR(spread_at(true, kLandingPenaltySeconds), standing, 1.0e-4f);
+    EXPECT_NEAR(spread_at(false, 0.0f), standing + 8.0f, 1.0e-4f);
+}
+
 TEST(Weapon, SpraySpreadAccumulates) {
     WeaponDef def = clean_rifle();
     def.first_shot_spread = 0.2f;

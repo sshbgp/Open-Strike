@@ -16,7 +16,7 @@
 namespace ose::net {
 
 inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
-inline constexpr uint8_t kProtocolVersion = 11;
+inline constexpr uint8_t kProtocolVersion = 20;
 inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
 
 enum class PacketType : uint8_t {
@@ -36,15 +36,34 @@ enum class PacketType : uint8_t {
     server_challenge = 14,
     drop_request = 15,
     throw_grenade = 16,
+    team_request = 17,
+    disconnect = 18,
 };
+
+// TeamRequest::team. 255 cycles who a dead player or spectator is watching.
+inline constexpr uint8_t kTeamSpectate = 0;
+inline constexpr uint8_t kTeamTerrorist = 1;
+inline constexpr uint8_t kTeamCounterTerrorist = 2;
+inline constexpr uint8_t kTeamSpectateNext = 255;
 
 // BuyRequest::item is a weapon catalog index (see engine/weapons/weapon_catalog.h)
 // or one of these equipment codes.
 inline constexpr uint8_t kBuyBodyArmor = 254;
 inline constexpr int kBodyArmorPrice = 650;
-// Grenade purchases: kBuyGrenadeFirst + GrenadeType (he, flash, smoke).
+inline constexpr uint8_t kBuyDefuseKit = 253;
+inline constexpr int kDefuseKitPrice = 400;
+// Kevlar + helmet. $1000 from nothing, $350 when kevlar is already worn, $650 to refill a
+// damaged vest that already has a helmet.
+inline constexpr uint8_t kBuyKevlarHelmet = 249;
+inline constexpr int kKevlarHelmetPrice = 1000;
+inline constexpr int kHelmetUpgradePrice = 350;
+// Grenade purchases. HE, flash and smoke are kBuyGrenadeFirst + GrenadeType. Molotov, incendiary
+// and decoy use grenade_buy_code() because 253 and 254 are the kit and kevlar.
 inline constexpr uint8_t kBuyGrenadeFirst = 250;
-inline constexpr uint8_t kGrenadeTypes = 3;
+inline constexpr uint8_t kBuyMolotov = 248;
+inline constexpr uint8_t kBuyIncendiary = 247;
+inline constexpr uint8_t kBuyDecoy = 246;
+inline constexpr uint8_t kGrenadeTypes = 6;
 // PlayerSnapshot::money of enemies: the server does not reveal the other team's economy.
 inline constexpr int32_t kMoneyHidden = -1;
 
@@ -66,6 +85,7 @@ struct ServerWelcome {
     double server_time = 0.0;
     uint16_t tick_rate = 128;  // server simulation rate (Hz); the client predicts at this rate
     uint32_t catalog_hash = 0; // weapon_catalog_hash(): ids are catalog indices, so they must match
+    uint32_t map_hash = 0;     // collision_fingerprint(): prediction walls must match the server
 };
 
 struct ShotRequest {
@@ -89,7 +109,13 @@ struct ThrowRequest {
 };
 
 inline constexpr uint8_t kMaxGrenadesPerSnapshot = 32;
-enum class GrenadeState : uint8_t { flying = 0, exploded = 1, smoking = 2 };
+enum class GrenadeState : uint8_t {
+    flying = 0,
+    exploded = 1,
+    smoking = 2,
+    burning = 3,
+    decoying = 4
+};
 struct GrenadeSnapshot {
     uint16_t id = 0;
     uint8_t type = 0; // GrenadeType
@@ -120,6 +146,18 @@ struct ReloadRequest {
 struct DropRequest {
     uint32_t sequence = 0;
 };
+
+// Join a team, go to spectator, or cycle the spectator target.
+struct TeamRequest {
+    uint32_t sequence = 0;
+    uint8_t team = kTeamSpectate;
+};
+
+// Leave the server now. The player drops the bomb and the held guns and is removed this packet,
+// instead of waiting out the timeout.
+struct DisconnectRequest {
+    uint32_t sequence = 0;
+};
 inline constexpr uint8_t kMaxDroppedPerSnapshot = 32;
 struct DroppedWeaponSnapshot {
     uint16_t serial = 0;
@@ -128,7 +166,7 @@ struct DroppedWeaponSnapshot {
     float yaw_degrees = 0.0f;
 };
 
-// Switch the active inventory slot (0 primary, 1 secondary, 2 melee).
+// Switch the active inventory slot (0 primary, 1 secondary, 2 melee, 3 equipment).
 struct SelectWeaponRequest {
     uint32_t sequence = 0;
     uint8_t slot = 1;
@@ -138,8 +176,11 @@ struct BombSnapshot {
     bool planted = false;
     bool defused = false;
     bool exploded = false;
+    bool dropped = false; // on the ground at `position`; mutually exclusive with planted
     Vec3 position{};
     float timer = 0.0f;
+    float plant_progress = 0.0f;  // 0..1 while a terrorist is holding still to plant
+    float defuse_progress = 0.0f; // 0..1 while a counter-terrorist is holding still to defuse
     uint32_t planter_id = 0;
     uint32_t defuser_id = 0;
 };
@@ -165,6 +206,7 @@ struct InputCommand {
     float yaw_degrees = 0.0f;
     int8_t pitch_degrees = 0; // look pitch for third-person aim (-89..89, positive = up)
     bool zoom = false;        // scope wanted; the server decides whether the player is scoped
+    bool use = false;         // use held; the server plants or defuses only while this stays held
 };
 
 struct PlayerSnapshot {
@@ -183,6 +225,7 @@ struct PlayerSnapshot {
     uint8_t active_weapon = 0xFF;    // weapon catalog index, 0xFF = none
     uint8_t primary_weapon = 0xFF;   // owned primary (0xFF = none)
     uint8_t secondary_weapon = 0xFF; // owned secondary (0xFF = none)
+    uint8_t equipment_weapon = 0xFF; // owned equipment, such as a Zeus (0xFF = none)
     uint16_t ammo = 0;
     uint16_t reserve = 0;
     bool reloading = false;
@@ -196,6 +239,10 @@ struct PlayerSnapshot {
     std::array<uint8_t, kGrenadeTypes> grenades{}; // carried per type; 0 for the other team
     uint8_t flash_serial = 0; // changes each time the server flashes this player
     uint8_t flash_amount = 0; // strength of the latest flash (0..255)
+    bool has_bomb = false;      // this player is carrying the bomb
+    bool has_defuse_kit = false; // counter-terrorist bought a kit; halves the defuse hold
+    bool helmet = false;         // kevlar + helmet; headshots ignore armor without it
+    uint32_t spectate_target = 0; // who this dead player or spectator is watching; 0 is nobody
 };
 
 struct WorldSnapshot {
@@ -412,6 +459,12 @@ class ByteReader {
 
 [[nodiscard]] std::vector<uint8_t> serialize_drop_request(const DropRequest& request);
 [[nodiscard]] bool deserialize_drop_request(std::span<const uint8_t> data, DropRequest& request);
+
+[[nodiscard]] std::vector<uint8_t> serialize_team_request(const TeamRequest& request);
+[[nodiscard]] bool deserialize_team_request(std::span<const uint8_t> data, TeamRequest& request);
+
+[[nodiscard]] std::vector<uint8_t> serialize_disconnect(const DisconnectRequest& request);
+[[nodiscard]] bool deserialize_disconnect(std::span<const uint8_t> data, DisconnectRequest& request);
 [[nodiscard]] std::vector<uint8_t> serialize_reload_request(const ReloadRequest& request);
 [[nodiscard]] bool deserialize_reload_request(std::span<const uint8_t> data,
                                               ReloadRequest& request);

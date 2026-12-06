@@ -1,7 +1,7 @@
 # Builds Open-Strike's default "starter content" (like an engine's default mannequin):
 #   assets/models/characters/default.glb   grey mannequin: skeleton, body and all clips
-#   assets/models/weapons/{knife,pistol,rifle}.glb       world / third-person weapon models
-#   assets/models/viewmodels/{knife,pistol,rifle}.glb    first-person arms + weapon
+#   assets/models/weapons/{knife,pistol,rifle,smg,lmg,...}.glb    world / third-person weapon models
+#   assets/models/viewmodels/{knife,pistol,rifle,smg,lmg,...}.glb first-person arms + weapon
 #
 # Run headless (no Blender window needed), from the repository root on Windows:
 #   blender.exe -b --python tools\blender\build_defaults.py
@@ -665,6 +665,66 @@ def build_shotgun(m):
     return join(shotgun_parts(m), "shotgun")
 
 
+def smg_parts(m):
+    """Original compact submachine gun: short barrel in a vented shroud, one straight stick
+    magazine, a top charging handle, and a wire stock folded to the side. No wood. Barrel -X,
+    origin at the grip. 'magazine*' and 'bolt*' parts skin to their own viewmodel bones."""
+    p = m["polymer"]
+    parts = [
+        box("receiver", (0.18, 0.040, 0.050), (-0.05, 0, 0.038), m["metal"]),
+        box("top_cover", (0.14, 0.034, 0.010), (-0.04, 0, 0.066), m["metal"]),
+        box("shroud", (0.14, 0.036, 0.036), (-0.21, 0, 0.040), p),
+        cylinder("barrel", 0.0075, 0.08, (-0.30, 0, 0.040), m["metal"]),
+        box("front_sight", (0.010, 0.008, 0.024), (-0.27, 0, 0.066), m["metal"]),
+        box("rear_sight", (0.016, 0.014, 0.010), (0.02, 0, 0.078), m["metal"]),
+        box("grip", (0.038, 0.030, 0.095), (0.02, 0, -0.028), p, (0, math.radians(12), 0)),
+        box("trigger_guard", (0.055, 0.010, 0.008), (-0.025, 0, -0.002), m["metal"]),
+        box("trigger", (0.006, 0.005, 0.018), (-0.018, 0, 0.006), m["metal"]),
+        box("magazine", (0.028, 0.020, 0.15), (-0.015, 0, -0.065), m["metal"]),
+        box("magazine_base", (0.032, 0.024, 0.010), (-0.015, 0, -0.145), p),
+        box("bolt_handle", (0.045, 0.010, 0.010), (-0.01, 0, 0.078), m["metal"]),
+        box("stock_hinge", (0.018, 0.018, 0.018), (0.07, 0.018, 0.028), m["metal"]),
+        box("stock_arm", (0.09, 0.010, 0.010), (0.11, 0.04, 0.028), m["metal"]),
+        box("stock_wire", (0.010, 0.14, 0.010), (0.14, 0.09, 0.018), m["metal"]),
+    ]
+    for i in range(4):
+        parts.append(box(f"vent_{i}", (0.016, 0.004, 0.028), (-0.16 - i * 0.028, 0.018, 0.040), m["metal"]))
+    return parts
+
+
+def lmg_parts(m):
+    """Original squad machine gun: long barrel, slotted shroud, bipod, side box magazine,
+    skeleton stock and a carry handle. Longer than the rifle. Barrel -X, origin at the grip."""
+    p = m["green"]
+    parts = [
+        box("receiver", (0.26, 0.058, 0.072), (-0.06, 0, 0.046), m["metal"]),
+        box("feed", (0.10, 0.07, 0.04), (-0.08, 0.01, 0.09), m["metal"]),
+        cylinder("barrel", 0.012, 0.62, (-0.62, 0, 0.055), m["metal"]),
+        cylinder("shroud", 0.022, 0.40, (-0.50, 0, 0.055), p),
+        box("muzzle", (0.055, 0.032, 0.032), (-0.96, 0, 0.055), m["metal"]),
+        box("front_sight", (0.016, 0.012, 0.045), (-0.78, 0, 0.095), m["metal"]),
+        box("carry", (0.20, 0.012, 0.035), (-0.08, 0, 0.125), m["metal"]),
+        box("carry_post_f", (0.012, 0.012, 0.04), (-0.17, 0, 0.10), m["metal"]),
+        box("carry_post_r", (0.012, 0.012, 0.04), (0.0, 0, 0.10), m["metal"]),
+        box("grip", (0.046, 0.038, 0.11), (0.02, 0, -0.032), p, (0, math.radians(16), 0)),
+        box("trigger_guard", (0.07, 0.012, 0.010), (-0.03, 0, 0.0), m["metal"]),
+        box("stock_strut", (0.26, 0.012, 0.012), (0.20, 0, 0.045), m["metal"]),
+        box("stock_strut_low", (0.26, 0.012, 0.012), (0.20, 0, 0.0), m["metal"]),
+        box("butt", (0.022, 0.042, 0.11), (0.34, 0, 0.02), p),
+        box("magazine", (0.10, 0.075, 0.12), (-0.10, 0.065, 0.03), m["metal"]),
+        box("magazine_latch", (0.02, 0.02, 0.04), (-0.05, 0.04, 0.05), m["metal"]),
+        box("bolt_handle", (0.04, 0.032, 0.012), (0.04, 0.045, 0.07), m["metal"]),
+        box("bipod_head", (0.03, 0.03, 0.02), (-0.62, 0, 0.02), m["metal"]),
+        box("bipod_leg_l", (0.012, 0.012, 0.18), (-0.64, -0.045, -0.05), m["metal"],
+            (0, math.radians(10), math.radians(-14))),
+        box("bipod_leg_r", (0.012, 0.012, 0.18), (-0.64, 0.045, -0.05), m["metal"],
+            (0, math.radians(10), math.radians(14))),
+    ]
+    for i in range(7):
+        parts.append(box(f"slot_{i}", (0.028, 0.004, 0.03), (-0.36 - i * 0.05, 0.022, 0.055), m["metal"]))
+    return parts
+
+
 def pistol_parts(m):
     """Original polymer-frame 9 mm service pistol. 'slide*' parts recoil on their own bone and
     'magazine*' parts drop out of the grip. World space: barrel -X, up +Z, origin at the grip."""
@@ -737,6 +797,25 @@ def knife_parts(m):
 
 def build_knife(m):
     return join(knife_parts(m), "knife")
+
+
+def zeus_parts(m):
+    """Original one-charge close-range device: a short polymer body and two metal prongs.
+    No slide and no magazine. The prongs are named 'bolt*' so the viewmodel can kick them.
+    Barrel -X, origin at the grip."""
+    p = m["polymer"]
+    parts = [
+        box("body", (0.10, 0.040, 0.046), (-0.01, 0, 0.038), p),
+        box("head", (0.035, 0.048, 0.052), (-0.07, 0, 0.040), m["metal"]),
+        box("grip", (0.040, 0.032, 0.10), (0.025, 0, -0.028), p, (0, math.radians(14), 0)),
+        box("guard", (0.048, 0.010, 0.008), (-0.015, 0, 0.0), p),
+        box("trigger", (0.006, 0.005, 0.018), (-0.01, 0, 0.008), m["metal"]),
+        box("charge_lamp", (0.018, 0.012, 0.008), (0.02, 0, 0.064), m["accent"]),
+        cylinder("bolt_prong_l", 0.0035, 0.055, (-0.11, -0.012, 0.040), m["metal"]),
+        cylinder("bolt_prong_r", 0.0035, 0.055, (-0.11, 0.012, 0.040), m["metal"]),
+        box("bolt_yoke", (0.016, 0.036, 0.010), (-0.085, 0, 0.052), m["metal"]),
+    ]
+    return parts
 
 
 def usp_s_parts(m):
@@ -1177,6 +1256,59 @@ def rifle_viewmodel_clips():
     return clip
 
 
+def zeus_viewmodel_clips():
+    """One charge: the prongs kick forward on fire. There is no magazine."""
+    idle, draw = common_clips((0.02, -0.08, -0.16))
+    clip = {"idle": idle, "draw": draw}
+    clip["fire"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (1, "weapon", (0, -0.008, 0.004), (2, 0, 0.3)),
+                    (6, "weapon", (0, 0, 0), (0, 0, 0)),
+                    (0, "bolt", (0, 0, 0), (0, 0, 0)), (1, "bolt", (0, 0.025, 0), (0, 0, 0)),
+                    (4, "bolt", (0, 0, 0), (0, 0, 0))]
+    rearm = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (8, "weapon", (0.01, 0.02, -0.02), (8, 12, 0)),
+             (16, "weapon", (0, 0, 0), (0, 0, 0))]
+    clip["reload"] = rearm
+    clip["reload_empty"] = rearm
+    clip["inspect"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (14, "weapon", (-0.03, 0.02, 0.04), (6, -8, 30)),
+                       (36, "weapon", (-0.03, 0.02, 0.04), (6, -12, 35)), (55, "weapon", (0, 0, 0), (0, 0, 0))]
+    return clip
+
+
+def smg_viewmodel_clips():
+    """Compact SMG: a short kick and a top charging handle. Reload pulls the stick magazine."""
+    idle, draw = common_clips((0.03, -0.10, -0.22))
+    clip = {"idle": idle, "draw": draw}
+    clip["fire"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (1, "weapon", (0, -0.012, 0.004), (1.5, 0, 0.3)),
+                    (4, "weapon", (0, 0, 0), (0, 0, 0)),
+                    (0, "bolt", (0, 0, 0), (0, 0, 0)), (1, "bolt", (0, -0.035, 0), (0, 0, 0)),
+                    (3, "bolt", (0, 0, 0), (0, 0, 0))]
+    swap = magazine_swap(0, (0.0, -0.05, -0.08), (0.0, -0.06, -0.28), (0, 0, -0.40),
+                         (0.0, 0.02, 0.01), (6, 18, 0), 48)
+    clip["reload"] = swap
+    clip["reload_empty"] = swap + [(40, "bolt", (0, 0, 0), (0, 0, 0)), (44, "bolt", (0, -0.04, 0), (0, 0, 0)),
+                                   (46, "bolt", (0, 0, 0), (0, 0, 0))]
+    clip["inspect"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (16, "weapon", (-0.04, 0.02, 0.05), (8, -10, 40)),
+                       (40, "weapon", (-0.04, 0.02, 0.05), (8, -14, 45)), (70, "weapon", (0, 0, 0), (0, 0, 0))]
+    return clip
+
+
+def lmg_viewmodel_clips():
+    """Squad gun: a heavier kick. Reload pulls the side box out to the right."""
+    idle, draw = common_clips((0.05, -0.14, -0.30))
+    clip = {"idle": idle, "draw": draw}
+    clip["fire"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (1, "weapon", (0, -0.03, 0.008), (3.5, 0, 0.6)),
+                    (7, "weapon", (0, 0, 0), (0, 0, 0)),
+                    (0, "bolt", (0, 0, 0), (0, 0, 0)), (1, "bolt", (0, -0.05, 0), (0, 0, 0)),
+                    (4, "bolt", (0, 0, 0), (0, 0, 0))]
+    swap = magazine_swap(0, (0.08, -0.12, 0.0), (0.22, -0.16, -0.12), (0.28, -0.02, -0.08),
+                         (0.0, 0.02, 0.0), (4, -12, 0), 70)
+    clip["reload"] = swap
+    clip["reload_empty"] = swap + [(58, "bolt", (0, 0, 0), (0, 0, 0)), (64, "bolt", (0, -0.06, 0), (0, 0, 0)),
+                                   (68, "bolt", (0, 0, 0), (0, 0, 0))]
+    clip["inspect"] = [(0, "weapon", (0, 0, 0), (0, 0, 0)), (22, "weapon", (-0.04, 0.02, 0.04), (6, -8, 25)),
+                       (55, "weapon", (-0.04, 0.02, 0.04), (6, -12, 30)), (90, "weapon", (0, 0, 0), (0, 0, 0))]
+    return clip
+
+
 def shotgun_viewmodel_clips():
     """Pump shotgun clips. Fire kicks hard then racks the pump (left hand rides it); reload pushes
     shells one at a time into the loading port (the game stretches it to the reload time)."""
@@ -1339,7 +1471,8 @@ def build_weapons():
     for name, parts_fn in (("rifle", rifle_parts), ("shotgun", shotgun_parts), ("pistol", pistol_parts),
                            ("sniper", sniper_parts), ("knife", knife_parts), ("usp_s", usp_s_parts),
                            ("glock17", glock17_parts), ("awp", awp_parts), ("m9_bayonet", m9_bayonet_parts),
-                           ("butterfly", butterfly_parts)):
+                           ("butterfly", butterfly_parts), ("smg", smg_parts), ("lmg", lmg_parts),
+                           ("zeus", zeus_parts)):
         reset()
         w = join(parts_fn(textured_weapon_materials()), name)
         unwrap(w)
@@ -1381,6 +1514,21 @@ def build_viewmodels(only=None):
     rigs["glock17"] = pistol_rig("glock17", glock17_parts)
     rigs["m9_bayonet"] = knife_rig("m9_bayonet", m9_bayonet_parts)
     rigs["butterfly"] = knife_rig("butterfly", butterfly_parts)
+    rigs["zeus"] = lambda: build_viewmodel_rig(
+        "zeus", zeus_parts, {"bolt": "bolt"},
+        grip_r=(0.02, 0.0, -0.02), grip_l=(-0.02, 0.03, 0.02),
+        bones={"bolt": (-0.09, 0.0, 0.045)},
+        clips=zeus_viewmodel_clips(), offset=(0.09, 0.28, -0.12))
+    rigs["smg"] = lambda: build_viewmodel_rig(
+        "smg", smg_parts, {"magazine": "magazine", "bolt": "bolt"},
+        grip_r=(0.02, 0.0, -0.02), grip_l=(-0.20, 0.0, 0.02),
+        bones={"magazine": (-0.015, 0.0, -0.02), "bolt": (-0.01, 0.0, 0.078)},
+        clips=smg_viewmodel_clips(), offset=(0.10, 0.30, -0.13))
+    rigs["lmg"] = lambda: build_viewmodel_rig(
+        "lmg", lmg_parts, {"magazine": "magazine", "bolt": "bolt"},
+        grip_r=(0.02, 0.0, -0.02), grip_l=(-0.42, 0.0, 0.03),
+        bones={"magazine": (-0.10, 0.065, 0.03), "bolt": (0.04, 0.045, 0.07)},
+        clips=lmg_viewmodel_clips(), offset=(0.14, 0.34, -0.19))
     rigs["awp"] = lambda: build_viewmodel_rig("awp", awp_parts, {"bolt": "bolt", "magazine": "magazine"},
                                               grip_r=(0.03, 0.0, -0.02), grip_l=(-0.45, 0.0, 0.0),
                                               bones={"bolt": (0.02, 0.02, 0.072), "magazine": (-0.12, 0.0, 0.02)},
@@ -1395,6 +1543,18 @@ if __name__ == "__main__":
     if len(only) == 2 and only[0] == "viewmodel":  # -- viewmodel <id>: rebuild one rig (Wrench)
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         build_viewmodels({only[1]})
+        sys.exit(0)
+    if only and only[0] == "weapon":  # -- weapon smg lmg: world mesh and viewmodel, nothing else
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import openstrike_addon as addon
+        assets = os.path.join(ROOT, "assets")
+        fns = {"smg": smg_parts, "lmg": lmg_parts, "zeus": zeus_parts}
+        for name in only[1:]:
+            reset()
+            mesh = join(fns[name](textured_weapon_materials()), name)
+            unwrap(mesh)
+            print("wrote", os.path.relpath(addon.export_glb([mesh], "weapon", name, assets), ROOT))
+        build_viewmodels(set(only[1:]))
         sys.exit(0)
     if not only or "weapons" in only:
         build_weapons()

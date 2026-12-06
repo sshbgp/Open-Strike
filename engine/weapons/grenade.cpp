@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 
 namespace ose {
 namespace {
@@ -64,9 +65,13 @@ bool step_grenade(Grenade& grenade, float dt, const CollisionWorld& world) {
             grenade.resting = true;
         }
     }
+    const bool fire =
+        grenade.type == GrenadeType::molotov || grenade.type == GrenadeType::incendiary;
     const bool fuse_done = grenade.type == GrenadeType::smoke
                                ? grenade.resting && grenade.age > 1.0f
-                               : grenade.age >= kGrenadeFuse;
+                           : fire ? (grenade.resting && grenade.age > 0.05f) ||
+                                        grenade.age >= kMolotovAirFuse
+                                  : grenade.age >= kGrenadeFuse;
     if (fuse_done) {
         grenade.detonated = true;
         return true;
@@ -79,6 +84,13 @@ float he_damage(float distance) {
         return 0.0f;
     }
     return kHeMaxDamage * (1.0f - std::max(distance, 0.0f) / kHeRadius);
+}
+
+float fire_damage_per_second(float distance) {
+    if (distance >= kFireRadius) {
+        return 0.0f;
+    }
+    return kFireDamagePerSecond * (1.0f - std::max(distance, 0.0f) / kFireRadius);
 }
 
 float flash_strength(const Vec3& eye, const Vec3& view_forward, const Vec3& flash_position,
@@ -97,6 +109,20 @@ float flash_strength(const Vec3& eye, const Vec3& view_forward, const Vec3& flas
     const float angle_factor = facing > 0.0f ? 0.4f + 0.6f * facing : 0.15f;
     const float distance_factor = 1.0f - (distance / kFlashRange) * (distance / kFlashRange);
     return std::clamp(angle_factor * distance_factor, 0.0f, 1.0f);
+}
+
+bool smoke_blocks_sight(const Vec3& from, const Vec3& to, std::span<const Vec3> centres,
+                        float radius) {
+    const Vec3 segment = to - from;
+    const float length_sq = std::max(dot(segment, segment), 1.0e-6f);
+    const float radius_sq = radius * radius;
+    for (const Vec3& centre : centres) {
+        const float t = std::clamp(dot(centre - from, segment) / length_sq, 0.0f, 1.0f);
+        if (length_squared(centre - (from + segment * t)) < radius_sq) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace ose

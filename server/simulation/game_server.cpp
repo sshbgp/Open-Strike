@@ -8,15 +8,20 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <random>
 #include <utility>
+
+static_assert(ose::net::kGrenadeTypes == static_cast<std::uint8_t>(ose::GrenadeType::count));
+static_assert(ose::grenade_buy_code(ose::GrenadeType::he) == ose::net::kBuyGrenadeFirst);
+static_assert(ose::grenade_buy_code(ose::GrenadeType::molotov) == ose::net::kBuyMolotov);
+static_assert(ose::grenade_buy_code(ose::GrenadeType::incendiary) == ose::net::kBuyIncendiary);
+static_assert(ose::grenade_buy_code(ose::GrenadeType::decoy) == ose::net::kBuyDecoy);
 
 namespace ose::server {
 namespace {
 
 constexpr std::size_t kMaxQueuedCommands = 64;
-constexpr std::size_t kTargetQueuedCommands = 2;
-constexpr int kMaxCommandCredit = 16; // 0.125 s at 128 Hz of catch-up after a stall
 constexpr std::size_t kMaxCommandTicks = 256;
 // The bullet always starts at the server's eye position. The client's reported origin is only a
 // tamper check: honest clients predict the same position (errors are a few units at most).
@@ -28,7 +33,6 @@ constexpr uint32_t kPendingTimeoutTicks = 256;
 // Direction must be a unit-ish vector no steeper than the 89 degree pitch clamp.
 constexpr float kMaxShotDirectionZ = 0.99985f; // sin(89.0 deg) rounded up
 constexpr double kMaxRewindSeconds = 0.2;
-constexpr float kMaxPlantDistance = 128.0f;
 constexpr float kMaxDefuseDistance = 64.0f;
 
 [[nodiscard]] ClientSession* find_session_by_id(std::vector<ClientSession>& sessions,
@@ -39,6 +43,12 @@ constexpr float kMaxDefuseDistance = 64.0f;
         }
     }
     return nullptr;
+}
+
+[[nodiscard]] Vec3 bombsite_center(const GameServerConfig& config) {
+    const Aabb& box = config.bombsites.empty() ? config.bombsite : config.bombsites.front().box;
+    return {(box.min.x + box.max.x) * 0.5f, (box.min.y + box.max.y) * 0.5f,
+            (box.min.z + box.max.z) * 0.5f};
 }
 
 [[nodiscard]] bool is_inside(const Aabb& box, const Vec3& position) {
@@ -89,6 +99,7 @@ constexpr float kMaxDefuseDistance = 64.0f;
 GameServer::GameServer(GameServerConfig config, MovementRules rules, CollisionWorld world)
     : config_(config), movement_(rules), world_(std::move(world)), history_(config.history_ticks),
       match_(config.match_config) {
+    map_hash_ = collision_fingerprint(world_);
     for (const WeaponDef& def : weapon_catalog()) {
         weapons_.emplace_back(def);
     }
@@ -244,6 +255,7 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
         welcome.server_time = server_time_;
         welcome.tick_rate = static_cast<uint16_t>(std::lround(1.0 / config_.tick_seconds));
         welcome.catalog_hash = weapon_catalog_hash();
+        welcome.map_hash = map_hash_;
         ServerMessage response;
         response.endpoint = from;
         response.data = net::serialize_server_welcome(welcome);
@@ -443,6 +455,36 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
         return {};
     }
 
+    case net::PacketType::team_request: {
+        net::TeamRequest request;
+        if (!net::deserialize_team_request(data, request)) {
+            return {};
+        }
+        ClientSession* session = find_session(from);
+        if (session == nullptr || !packet_allowed(*session)) {
+            return {};
+        }
+        session->last_seen = now;
+        handle_team(*session, request);
+        return {};
+    }
+
+    case net::PacketType::disconnect: {
+        net::DisconnectRequest request;
+        if (!net::deserialize_disconnect(data, request)) {
+            return {};
+        }
+        ClientSession* session = find_session(from);
+        if (session == nullptr || session->bot) {
+            return {};
+        }
+        const uint32_t player_id = session->player_id;
+        log::info("player {} disconnected", player_id);
+        release_session(*session, true);
+        erase_session(player_id);
+        return {};
+    }
+
     case net::PacketType::reload_request: {
         net::ReloadRequest request;
         if (!net::deserialize_reload_request(data, request)) {
@@ -520,7 +562,7 @@ void GameServer::give_weapon(ClientSession& session, WeaponId id, bool make_acti
 void GameServer::drop_weapon(ClientSession& session, WeaponSlot slot) {
     const auto index = static_cast<std::size_t>(slot);
     const WeaponId id = session.loadout[index];
-    if (slot == WeaponSlot::melee || !is_valid_weapon(id)) {
+    if (slot == WeaponSlot::melee || slot == WeaponSlot::equipment || !is_valid_weapon(id)) {
         return;
     }
     const WeaponState& s = session.weapon_states[index];
@@ -531,8 +573,8 @@ void GameServer::drop_weapon(ClientSession& session, WeaponSlot slot) {
     session.loadout[index] = kNoWeapon;
     session.weapon_states[index].reloading = false;
     if (session.active_slot == slot) {
-        for (const WeaponSlot next :
-             {WeaponSlot::primary, WeaponSlot::secondary, WeaponSlot::melee}) {
+        for (const WeaponSlot next : {WeaponSlot::primary, WeaponSlot::secondary,
+                                      WeaponSlot::equipment, WeaponSlot::melee}) {
             if (session.weapon_in(next) != kNoWeapon) {
                 session.active_slot = next;
                 active_weapon(session).deploy(active_weapon_state(session), server_time_);
@@ -562,7 +604,7 @@ void GameServer::tick_dropped_weapons() {
 }
 
 void GameServer::give_default_loadout(ClientSession& session) {
-    session.loadout = {kNoWeapon, kNoWeapon, kNoWeapon};
+    session.loadout.fill(kNoWeapon);
     session.grenades = {};
     give_weapon(session, default_melee(static_cast<uint8_t>(session.team)), false);
     give_weapon(session, default_pistol(static_cast<uint8_t>(session.team)), true);
@@ -571,7 +613,8 @@ void GameServer::give_default_loadout(ClientSession& session) {
 void GameServer::handle_select_weapon(ClientSession& session,
                                       const net::SelectWeaponRequest& request) {
     const auto slot = static_cast<WeaponSlot>(request.slot);
-    if (request.slot > 2 || session.weapon_in(slot) == kNoWeapon) {
+    if (request.slot >= static_cast<uint8_t>(WeaponSlot::count) ||
+        session.weapon_in(slot) == kNoWeapon) {
         ++session.actions_rejected;
         return;
     }
@@ -667,10 +710,15 @@ void GameServer::process_actions(ClientSession& session) {
             handle_select_weapon(session, {0, action.slot});
             break;
         case PendingAction::Kind::drop:
-            if (session.alive && session.active_slot != WeaponSlot::melee) {
+            // G drops the held gun. With the knife out it drops the bomb instead, so a carrier
+            // can still throw their rifle.
+            if (!session.alive) {
+                ++session.actions_rejected;
+            } else if (session.active_slot != WeaponSlot::melee &&
+                       session.active_slot != WeaponSlot::equipment) {
                 drop_weapon(session, session.active_slot);
                 reset_scope(session);
-            } else {
+            } else if (!match_.drop_bomb(session.player_id, session.state.position)) {
                 ++session.actions_rejected;
             }
             break;
@@ -685,17 +733,27 @@ void GameServer::handle_input_command(ClientSession& session, const net::InputCo
         ++session.commands_rejected;
         return;
     }
-    if (!session.commands.empty() && command.sequence <= session.commands.back().sequence) {
-        ++session.commands_rejected;
-        return;
-    }
-    if (session.last_client_tick != 0 && command.client_tick + 1 < session.last_client_tick) {
+    // ±10 ms at 128 Hz is about two ticks. Four ticks covers that reorder and a short batch.
+    // Anything older is a replay, not jitter.
+    constexpr uint32_t kMaxReorderTicks = 4;
+    if (session.last_client_tick != 0 &&
+        command.client_tick + kMaxReorderTicks < session.last_client_tick) {
         ++session.commands_rejected;
         return;
     }
 
+    auto place = session.commands.begin();
+    for (; place != session.commands.end(); ++place) {
+        if (place->sequence == command.sequence) {
+            ++session.commands_rejected;
+            return;
+        }
+        if (place->sequence > command.sequence) {
+            break;
+        }
+    }
     session.last_client_tick = std::max(session.last_client_tick, command.client_tick);
-    session.commands.push_back(command);
+    session.commands.insert(place, command);
     ++session.commands_received;
 
     while (session.commands.size() > kMaxQueuedCommands) {
@@ -712,13 +770,35 @@ void GameServer::handle_buy(ClientSession& session, const net::BuyRequest& reque
 
     const auto team = static_cast<uint8_t>(session.team);
     int cost = -1;
-    const bool grenade = request.item >= net::kBuyGrenadeFirst &&
-                         request.item < net::kBuyGrenadeFirst + net::kGrenadeTypes;
-    const std::size_t grenade_type = grenade ? request.item - net::kBuyGrenadeFirst : 0;
+    std::optional<GrenadeType> bought_grenade;
+    for (uint8_t index = 0; index < net::kGrenadeTypes; ++index) {
+        const auto type = static_cast<GrenadeType>(index);
+        if (grenade_buy_code(type) == request.item) {
+            bought_grenade = type;
+            break;
+        }
+    }
+    const std::size_t grenade_type =
+        bought_grenade ? static_cast<std::size_t>(*bought_grenade) : 0;
     if (request.item == net::kBuyBodyArmor) {
         cost = session.armor >= 100.0f ? -1 : net::kBodyArmorPrice;
-    } else if (grenade) {
-        cost = session.grenades[grenade_type] >= kGrenadeLimit[grenade_type]
+    } else if (request.item == net::kBuyKevlarHelmet) {
+        if (session.helmet && session.armor >= 100.0f) {
+            cost = -1;
+        } else if (session.helmet) {
+            cost = net::kBodyArmorPrice; // refill only; the helmet is already owned
+        } else if (session.armor > 0.0f) {
+            cost = net::kHelmetUpgradePrice;
+        } else {
+            cost = net::kKevlarHelmetPrice;
+        }
+    } else if (request.item == net::kBuyDefuseKit) {
+        cost = session.team == game::Team::counter_terrorists && !session.has_defuse_kit
+                   ? net::kDefuseKitPrice
+                   : -1;
+    } else if (bought_grenade) {
+        cost = !grenade_for_team(*bought_grenade, team) ||
+                       session.grenades[grenade_type] >= kGrenadeLimit[grenade_type]
                    ? -1
                    : kGrenadePrice[grenade_type];
     } else if (weapon_available_to(request.item, team) &&
@@ -734,7 +814,12 @@ void GameServer::handle_buy(ClientSession& session, const net::BuyRequest& reque
 
     if (request.item == net::kBuyBodyArmor) {
         session.armor = 100.0f;
-    } else if (grenade) {
+    } else if (request.item == net::kBuyKevlarHelmet) {
+        session.armor = 100.0f;
+        session.helmet = true;
+    } else if (request.item == net::kBuyDefuseKit) {
+        session.has_defuse_kit = true;
+    } else if (bought_grenade) {
         ++session.grenades[grenade_type];
     } else {
         give_weapon(session, request.item, true);
@@ -742,43 +827,312 @@ void GameServer::handle_buy(ClientSession& session, const net::BuyRequest& reque
     log::info("player {} bought item {} for ${}", session.player_id, request.item, cost);
 }
 
+bool GameServer::spectate_candidate(const ClientSession& self, const ClientSession& other) const {
+    if (!other.alive || other.player_id == self.player_id) {
+        return false;
+    }
+    if (self.team == game::Team::none || match_.phase() != game::RoundPhase::live) {
+        return true;
+    }
+    bool teammate_alive = false;
+    for (const ClientSession& candidate : sessions_) {
+        if (candidate.alive && candidate.player_id != self.player_id &&
+            candidate.team == self.team) {
+            teammate_alive = true;
+            break;
+        }
+    }
+    return teammate_alive ? other.team == self.team : true;
+}
+
+void GameServer::refresh_spectate(ClientSession& session) {
+    if (session.alive && session.team != game::Team::none) {
+        session.spectate_target = 0;
+        return;
+    }
+    if (const ClientSession* current = find_session_by_id(sessions_, session.spectate_target)) {
+        if (spectate_candidate(session, *current)) {
+            return;
+        }
+    }
+    for (const ClientSession& other : sessions_) {
+        if (spectate_candidate(session, other)) {
+            session.spectate_target = other.player_id;
+            return;
+        }
+    }
+    session.spectate_target = 0;
+}
+
+void GameServer::cycle_spectate(ClientSession& session) {
+    std::vector<uint32_t> candidates;
+    for (const ClientSession& other : sessions_) {
+        if (spectate_candidate(session, other)) {
+            candidates.push_back(other.player_id);
+        }
+    }
+    if (candidates.empty()) {
+        session.spectate_target = 0;
+        return;
+    }
+    std::size_t next = 0;
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+        if (candidates[i] == session.spectate_target) {
+            next = (i + 1) % candidates.size();
+            break;
+        }
+    }
+    session.spectate_target = candidates[next];
+}
+
+[[nodiscard]] WeaponSlot gun_to_drop(const ClientSession& session);
+
+void GameServer::handle_team(ClientSession& session, const net::TeamRequest& request) {
+    if (request.team == net::kTeamSpectateNext) {
+        if (session.alive && session.team != game::Team::none) {
+            ++session.actions_rejected;
+            return;
+        }
+        cycle_spectate(session);
+        return;
+    }
+    if (request.team > net::kTeamCounterTerrorist) {
+        ++session.actions_rejected;
+        return;
+    }
+    const auto want = static_cast<game::Team>(request.team);
+    if (want == session.team) {
+        ++session.actions_rejected;
+        return;
+    }
+
+    const bool in_live = match_.phase() == game::RoundPhase::live;
+    if (session.alive && session.team != game::Team::none) {
+        (void)match_.drop_bomb(session.player_id, session.state.position);
+        if (want == game::Team::none || in_live) {
+            drop_weapon(session, gun_to_drop(session));
+            match_.retire_from_round(session.player_id);
+            session.alive = false;
+            session.health = 0.0f;
+            session.helmet = false;
+            session.has_defuse_kit = false;
+            session.died_last_round = true;
+        }
+    }
+
+    session.team = want;
+    match_.add_player(session.player_id, want, session.name);
+    if (game::MatchPlayer* player = match_.find_player(session.player_id)) {
+        player->alive = false;
+        player->has_bomb = false;
+    }
+
+    if (want == game::Team::none) {
+        session.alive = false;
+        session.health = 0.0f;
+        refresh_spectate(session);
+        log::info("player {} is spectating", session.player_id);
+        return;
+    }
+
+    if (match_.phase() == game::RoundPhase::freeze_time ||
+        match_.phase() == game::RoundPhase::warmup) {
+        if (game::MatchPlayer* player = match_.find_player(session.player_id)) {
+            player->alive = true;
+        }
+        respawn_session(session);
+        session.spectate_target = 0;
+        log::info("player {} joined {}", session.player_id,
+                  want == game::Team::terrorists ? "T" : "CT");
+        return;
+    }
+
+    session.alive = false;
+    session.health = 0.0f;
+    refresh_spectate(session);
+    log::info("player {} will spawn on {} next round", session.player_id,
+              want == game::Team::terrorists ? "T" : "CT");
+}
+
+uint32_t GameServer::add_bot(game::Team team, std::string name, bool objective) {
+    if (team != game::Team::terrorists && team != game::Team::counter_terrorists) {
+        return 0;
+    }
+    if (sessions_.size() >= config_.max_clients) {
+        log::warn("Rejected bot {}: server full", name);
+        return 0;
+    }
+
+    ClientSession created;
+    created.player_id = next_player_id_++;
+    created.bot = true;
+    created.bot_objective = objective;
+    created.name = name.empty() ? "Bot " + std::to_string(created.player_id) : std::move(name);
+    created.name = created.name.substr(0, 10);
+    created.endpoint = {"bot", static_cast<uint16_t>(created.player_id)};
+    created.last_seen = server_time_;
+    created.team = team;
+    const std::size_t spawn_index = team == game::Team::terrorists ? next_terrorist_spawn_++
+                                                                   : next_counter_terrorist_spawn_++;
+    const SpawnPoint spawn = spawn_for(config_, team, spawn_index);
+    created.state.grounded = true;
+    created.state.position = spawn.position;
+    created.last_yaw_degrees = spawn.yaw_degrees;
+    created.health = 100.0f;
+    created.alive = true;
+
+    match_.add_player(created.player_id, created.team, created.name);
+    if (match_.phase() == game::RoundPhase::warmup) {
+        match_.start();
+        last_round_number_ = match_.round_number();
+    }
+    give_default_loadout(created);
+    sessions_.push_back(std::move(created));
+    log::info("Bot joined: {} as player {} ({})", sessions_.back().name, sessions_.back().player_id,
+              team == game::Team::terrorists ? "T" : "CT");
+    return sessions_.back().player_id;
+}
+
+void GameServer::release_session(ClientSession& session, bool leave_round) {
+    (void)match_.drop_bomb(session.player_id, session.state.position);
+    if (leave_round && session.alive && session.team != game::Team::none) {
+        drop_weapon(session, WeaponSlot::primary);
+        drop_weapon(session, WeaponSlot::secondary);
+        match_.retire_from_round(session.player_id);
+    }
+    history_.remove_player(session.player_id);
+    match_.remove_player(session.player_id);
+}
+
+void GameServer::erase_session(uint32_t player_id) {
+    sessions_.erase(std::remove_if(sessions_.begin(), sessions_.end(),
+                                   [player_id](const ClientSession& session) {
+                                       return session.player_id == player_id;
+                                   }),
+                    sessions_.end());
+}
+
+void GameServer::drive_bot(ClientSession& session) {
+    if (!session.bot_objective || !session.alive || match_.phase() != game::RoundPhase::live) {
+        return;
+    }
+    const game::MatchPlayer* player = match_.find_player(session.player_id);
+    const game::BombState& bomb = match_.bomb();
+    const bool planting = player != nullptr && player->has_bomb;
+    const bool defusing = session.team == game::Team::counter_terrorists && bomb.planted &&
+                          !bomb.defused && !bomb.exploded;
+    const bool fetching = session.team == game::Team::terrorists && !planting && bomb.dropped;
+
+    net::InputCommand command;
+    command.sequence = session.last_processed_command + 1;
+    command.client_tick = session.covered_client_tick + 1;
+    command.yaw_degrees = session.last_yaw_degrees;
+    if (planting || defusing || fetching) {
+        const Vec3 goal = planting ? bombsite_center(config_) : bomb.position;
+        const bool there = planting ? is_on_bombsite(config_, session.state.position)
+                                    : length(session.state.position - goal) <= 36.0f;
+        if (!there) {
+            Vec3 delta = goal - session.state.position;
+            delta.z = 0.0f;
+            command.movement.wish_dir = normalized(delta);
+            const Vec3 eye =
+                session.state.position + Vec3{0.0f, 0.0f, movement_.eye_height(session.state)};
+            if (bot_can_see(eye, goal)) {
+                command.yaw_degrees = std::atan2(delta.y, delta.x) * (180.0f / 3.14159265f);
+            }
+        }
+        command.use = there && (planting || defusing);
+    } else if (decoy_noise_active_) {
+        const Vec3 eye =
+            session.state.position + Vec3{0.0f, 0.0f, movement_.eye_height(session.state)};
+        if (bot_can_see(eye, decoy_noise_)) {
+            const Vec3 delta = decoy_noise_ - session.state.position;
+            command.yaw_degrees = std::atan2(delta.y, delta.x) * (180.0f / 3.14159265f);
+        }
+    }
+    handle_input_command(session, command, server_time_);
+}
+
+bool GameServer::bot_can_see(const Vec3& from, const Vec3& to) const {
+    if (segment_blocked(from, to, config_.combat_walls)) {
+        return false;
+    }
+    std::vector<Vec3> centres;
+    for (const ServerGrenade& live : grenades_) {
+        if (live.grenade.type != GrenadeType::smoke || live.detonated_at < 0.0) {
+            continue;
+        }
+        const double age = server_time_ - live.detonated_at;
+        if (age > kSmokeBloomSeconds && age < kSmokeDuration - kSmokeFadeSeconds) {
+            centres.push_back(live.grenade.position);
+        }
+    }
+    return !smoke_blocks_sight(from, to, centres);
+}
+
 void GameServer::handle_plant(ClientSession& session, const net::PlantRequest& request) {
-    if (match_.phase() != game::RoundPhase::live || !session.alive ||
-        session.team != game::Team::terrorists) {
-        ++session.actions_rejected;
+    (void)request;
+    // A single packet must not finish a plant. The hold is read from input commands.
+    ++session.actions_rejected;
+}
+
+void GameServer::advance_plant(ClientSession& session, bool fresh, bool use_held,
+                              const MovementInput& input) {
+    if (!fresh) {
         return;
     }
-    if (!is_on_bombsite(config_, request.position)) {
-        ++session.actions_rejected;
+    const game::MatchPlayer* player = match_.find_player(session.player_id);
+    const bool moving = input.jump || length(Vec3{input.wish_dir.x, input.wish_dir.y, 0.0f}) > 0.01f;
+    const bool holding =
+        use_held && !moving && session.alive && player != nullptr && player->has_bomb &&
+        player->team == game::Team::terrorists && match_.phase() == game::RoundPhase::live &&
+        !match_.bomb().planted && is_on_bombsite(config_, session.state.position);
+    if (!holding) {
+        session.plant_seconds = 0.0;
         return;
     }
-    if (length(request.position - session.state.position) > kMaxPlantDistance) {
-        ++session.actions_rejected;
+    session.plant_seconds += config_.tick_seconds;
+    if (session.plant_seconds + 1.0e-9 < match_.config().plant_time) {
         return;
     }
-    if (!match_.plant_bomb(session.player_id, request.position)) {
-        ++session.actions_rejected;
+    session.plant_seconds = 0.0;
+    if (match_.plant_bomb(session.player_id, session.state.position)) {
+        log::info("player {} planted the bomb", session.player_id);
+    }
+}
+
+void GameServer::advance_defuse(ClientSession& session, bool fresh, bool use_held,
+                               const MovementInput& input) {
+    if (!fresh) {
         return;
     }
-    log::info("player {} planted the bomb", session.player_id);
+    const bool moving = input.jump || length(Vec3{input.wish_dir.x, input.wish_dir.y, 0.0f}) > 0.01f;
+    const game::BombState& bomb = match_.bomb();
+    const bool holding = use_held && !moving && session.alive &&
+                         session.team == game::Team::counter_terrorists &&
+                         match_.phase() == game::RoundPhase::live && bomb.planted && !bomb.defused &&
+                         !bomb.exploded &&
+                         length(session.state.position - bomb.position) <= kMaxDefuseDistance;
+    if (!holding) {
+        session.defuse_seconds = 0.0;
+        return;
+    }
+    session.defuse_seconds += config_.tick_seconds;
+    const double needed =
+        session.has_defuse_kit ? match_.config().defuse_time_kit : match_.config().defuse_time;
+    if (session.defuse_seconds + 1.0e-9 < needed) {
+        return;
+    }
+    session.defuse_seconds = 0.0;
+    if (match_.defuse_bomb(session.player_id)) {
+        log::info("player {} defused the bomb", session.player_id);
+    }
 }
 
 void GameServer::handle_defuse(ClientSession& session, const net::DefuseRequest& request) {
     (void)request;
-    if (match_.phase() != game::RoundPhase::live || !session.alive ||
-        session.team != game::Team::counter_terrorists || !match_.bomb().planted) {
-        ++session.actions_rejected;
-        return;
-    }
-    if (length(session.state.position - match_.bomb().position) > kMaxDefuseDistance) {
-        ++session.actions_rejected;
-        return;
-    }
-    if (!match_.defuse_bomb(session.player_id)) {
-        ++session.actions_rejected;
-        return;
-    }
-    log::info("player {} defused the bomb", session.player_id);
+    // A single packet must not finish a defuse. The hold is read from input commands.
+    ++session.actions_rejected;
 }
 
 void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& shot) {
@@ -829,6 +1183,10 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
     fire_context.horizontal_speed = length_2d(shooter_state.velocity);
     fire_context.grounded = shooter_state.grounded;
     fire_context.crouched = shooter_state.ducking > 0.5f;
+    if (const auto land_tick = history_.latest_landing_tick(shooter.player_id, shooter_tick)) {
+        const double age = static_cast<double>(shooter_tick - *land_tick) * config_.tick_seconds;
+        fire_context.seconds_since_land = static_cast<float>(age);
+    }
     fire_context.scoped = false;
     for (auto it = shooter.scope_history.rbegin(); it != shooter.scope_history.rend(); ++it) {
         if (it->client_tick <= shot.client_tick) {
@@ -886,6 +1244,7 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
         target.id = other.player_id;
         target.health = other.health;
         target.armor = other.armor;
+        target.helmet = other.helmet;
         target.alive = other.alive;
         target.hitboxes = make_player_hitboxes(target_state.position, target_state.ducking);
         world.targets.push_back(target);
@@ -916,6 +1275,7 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
         }
         target->health = resolved_target.health;
         target->armor = resolved_target.armor;
+        target->helmet = resolved_target.helmet;
         target->alive = resolved_target.alive;
         if (!target->alive) {
             kill_session(*target, shooter.player_id, weapon.def().kill_reward);
@@ -923,19 +1283,42 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
     }
 }
 
+// The gun a body or a team-switch leaves behind. Equipment (the Zeus) stays, like the knife.
+[[nodiscard]] WeaponSlot gun_to_drop(const ClientSession& session) {
+    const bool held_gun = session.active_slot != WeaponSlot::melee &&
+                          session.active_slot != WeaponSlot::equipment &&
+                          session.weapon_in(session.active_slot) != kNoWeapon;
+    if (held_gun) {
+        return session.active_slot;
+    }
+    if (session.weapon_in(WeaponSlot::primary) != kNoWeapon) {
+        return WeaponSlot::primary;
+    }
+    return session.weapon_in(WeaponSlot::secondary) != kNoWeapon ? WeaponSlot::secondary
+                                                                : WeaponSlot::melee;
+}
+
 void GameServer::kill_session(ClientSession& victim, uint32_t killer_id, int kill_reward) {
     victim.alive = false;
     victim.health = 0.0f;
     // The body drops its gun: the held one, else the best it carries. Grenades are lost.
-    drop_weapon(victim, victim.active_slot != WeaponSlot::melee ? victim.active_slot
-                        : victim.weapon_in(WeaponSlot::primary) != kNoWeapon
-                            ? WeaponSlot::primary
-                            : WeaponSlot::secondary);
+    drop_weapon(victim, gun_to_drop(victim));
     victim.grenades = {};
+    victim.has_defuse_kit = false;
+    victim.helmet = false;
     victim.died_last_round = true;
     reset_scope(victim);
     victim.last_killer_id = killer_id;
-    match_.on_player_killed(killer_id, victim.player_id, kill_reward);
+    match_.on_player_killed(killer_id, victim.player_id, kill_reward, victim.state.position);
+}
+
+void GameServer::tick_bomb() {
+    for (ClientSession& session : sessions_) {
+        if (!session.alive) {
+            continue;
+        }
+        (void)match_.try_pickup_bomb(session.player_id, session.state.position);
+    }
 }
 
 void GameServer::handle_throw(ClientSession& thrower, const net::ThrowRequest& request) {
@@ -978,18 +1361,85 @@ void GameServer::handle_throw(ClientSession& thrower, const net::ThrowRequest& r
 
 void GameServer::tick_grenades() {
     const auto dt = static_cast<float>(config_.tick_seconds);
+    // Bots already ran this tick, so a decoy that fires now is heard on the next tick.
+    decoy_noise_active_ = false;
     for (ServerGrenade& live : grenades_) {
         if (live.detonated_at < 0.0 && step_grenade(live.grenade, dt, world_)) {
             live.detonated_at = server_time_;
+            if (live.grenade.type == GrenadeType::decoy) {
+                live.next_noise_time = server_time_;
+            }
             detonate(live);
         }
     }
-    std::erase_if(grenades_, [this](const ServerGrenade& live) {
+
+    const auto smoke_covers = [this](const Vec3& centre) {
+        for (const ServerGrenade& other : grenades_) {
+            if (other.grenade.type != GrenadeType::smoke || other.detonated_at < 0.0) {
+                continue;
+            }
+            if (length(other.grenade.position - centre) <= kSmokeRadius) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (ServerGrenade& live : grenades_) {
+        if (live.detonated_at < 0.0) {
+            continue;
+        }
+        const bool fire = live.grenade.type == GrenadeType::molotov ||
+                          live.grenade.type == GrenadeType::incendiary;
+        if (fire) {
+            // A smoke that pops on this same tick puts the fire out before it deals damage.
+            // The erase below removes the patch; backdating the stamp can cross zero and
+            // look like the grenade is still in the air.
+            if (smoke_covers(live.grenade.position)) {
+                continue;
+            }
+            const Vec3 origin = live.grenade.position;
+            for (ClientSession& session : sessions_) {
+                if (!session.alive) {
+                    continue;
+                }
+                const float distance = length(Vec3{session.state.position.x - origin.x,
+                                                   session.state.position.y - origin.y, 0.0f});
+                const float per_second = fire_damage_per_second(distance);
+                if (per_second <= 0.0f) {
+                    continue;
+                }
+                const Vec3 body = session.state.position + Vec3{0.0f, 0.0f, 36.0f};
+                if (segment_blocked(origin + Vec3{0.0f, 0.0f, 36.0f}, body, config_.combat_walls)) {
+                    continue;
+                }
+                session.health -= per_second * dt; // fire ignores armor
+                if (session.health <= 0.0f) {
+                    kill_session(session, live.thrower_id, kFireKillReward);
+                }
+            }
+        } else if (live.grenade.type == GrenadeType::decoy &&
+                   server_time_ + 1.0e-9 >= live.next_noise_time) {
+            decoy_noise_active_ = true;
+            decoy_noise_ = live.grenade.position;
+            live.next_noise_time += static_cast<double>(kDecoyInterval);
+        }
+    }
+
+    std::erase_if(grenades_, [this, &smoke_covers](const ServerGrenade& live) {
         if (live.detonated_at < 0.0) {
             return false;
         }
-        const double shown =
-            live.grenade.type == GrenadeType::smoke ? kSmokeDuration : kExplosionShownSeconds;
+        const bool fire = live.grenade.type == GrenadeType::molotov ||
+                          live.grenade.type == GrenadeType::incendiary;
+        if (fire && smoke_covers(live.grenade.position)) {
+            return true;
+        }
+        const double shown = live.grenade.type == GrenadeType::smoke        ? kSmokeDuration
+                             : live.grenade.type == GrenadeType::molotov ||
+                                     live.grenade.type == GrenadeType::incendiary
+                                 ? kFireDuration
+                             : live.grenade.type == GrenadeType::decoy ? kDecoyDuration
+                                                                       : kExplosionShownSeconds;
         return server_time_ - live.detonated_at >= shown;
     });
 }
@@ -1011,6 +1461,9 @@ void GameServer::detonate(const ServerGrenade& live) {
                 const float absorbed = damage * 0.5f;
                 damage -= absorbed;
                 session.armor = std::max(0.0f, session.armor - absorbed * 0.5f);
+                if (session.armor <= 0.0f) {
+                    session.helmet = false;
+                }
             }
             session.health -= damage;
             if (session.health <= 0.0f) {
@@ -1023,8 +1476,7 @@ void GameServer::detonate(const ServerGrenade& live) {
             const float pitch = static_cast<float>(session.last_pitch_degrees) * (kPi / 180.0f);
             const Vec3 forward{std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw),
                                std::sin(pitch)};
-            const float strength = flash_strength(
-                eye, forward, origin, !segment_blocked(origin, eye, config_.combat_walls));
+            const float strength = flash_strength(eye, forward, origin, bot_can_see(eye, origin));
             if (strength > 0.02f) {
                 ++session.flash_serial;
                 session.flash_amount = static_cast<uint8_t>(std::lround(strength * 255.0f));
@@ -1036,6 +1488,12 @@ void GameServer::detonate(const ServerGrenade& live) {
 void GameServer::respawn_session(ClientSession& session) {
     const game::MatchPlayer* match_player = match_.find_player(session.player_id);
     if (match_player == nullptr) {
+        return;
+    }
+    session.team = match_player->team;
+    if (match_player->team == game::Team::none || !match_player->alive) {
+        session.alive = false;
+        session.health = 0.0f;
         return;
     }
     const bool pistol_round = match_.is_pistol_round();
@@ -1065,7 +1523,11 @@ void GameServer::respawn_session(ClientSession& session) {
     session.health = 100.0f;
     if (pistol_round || session.died_last_round) {
         session.armor = 0.0f;
+        session.helmet = false;
+        session.has_defuse_kit = false;
     }
+    session.plant_seconds = 0.0;
+    session.defuse_seconds = 0.0;
     session.alive = true;
     session.died_last_round = false;
     session.actions.clear();
@@ -1106,15 +1568,18 @@ void GameServer::tick(double now) {
 
     for (auto it = sessions_.begin(); it != sessions_.end();) {
         ClientSession& session = *it;
+        if (session.bot) {
+            session.last_seen = now;
+        }
         if (now - session.last_seen > config_.client_timeout_seconds) {
             log::info("Client timed out: {} (player {})", session.endpoint.to_string(),
                       session.player_id);
-            history_.remove_player(session.player_id);
-            match_.remove_player(session.player_id);
+            release_session(session, false);
             it = sessions_.erase(it);
             continue;
         }
 
+        drive_bot(session);
         sync_session_from_match(session);
         for (std::size_t i = 0; i < session.loadout.size(); ++i) {
             if (is_valid_weapon(session.loadout[i])) {
@@ -1122,14 +1587,19 @@ void GameServer::tick(double now) {
             }
         }
 
-        // One input per tick, plus one extra while a backlog stands and credit allows, so a burst
-        // after a late packet drains instead of becoming a permanent input delay.
-        session.command_credit = std::min(session.command_credit + 1, kMaxCommandCredit);
-        const int runs =
-            session.commands.size() > kTargetQueuedCommands && session.command_credit >= 2 ? 2 : 1;
+        // One fresh input per tick. A second is applied only while earlier ticks received
+        // nothing, so a jitter burst drains and inputs applied never exceed ticks simulated.
+        ++session.ticks_simulated;
+        const bool was_airborne = !session.state.grounded;
+        const int runs = session.commands.size() >= 2 &&
+                                 session.inputs_applied + 1 < session.ticks_simulated
+                             ? 2
+                             : 1;
         for (int run = 0; run < runs; ++run) {
             MovementInput input{};
-            bool processed = false;
+            bool step_use = false;
+            bool fresh_use = false;
+            bool consumed = false;
             if (!session.commands.empty()) {
                 const net::InputCommand command = session.commands.front();
                 session.commands.pop_front();
@@ -1140,6 +1610,18 @@ void GameServer::tick(double now) {
                         weapon_def(session.active_weapon_id()).move_speed; // never the client's
                     session.last_input = input;
                     session.has_last_input = true;
+                    session.last_use = command.use;
+                    step_use = command.use;
+                    fresh_use = true;
+                    // This client tick was already stepped while its packet was late.
+                    if (session.covered_client_tick > 0 &&
+                        command.client_tick <= session.covered_client_tick) {
+                        input = MovementInput{};
+                        step_use = false;
+                        fresh_use = false;
+                    }
+                    session.covered_client_tick =
+                        std::max(session.covered_client_tick, command.client_tick);
                     session.last_yaw_degrees = command.yaw_degrees;
                     session.last_pitch_degrees = command.pitch_degrees;
                     session.last_processed_client_tick = command.client_tick;
@@ -1149,22 +1631,34 @@ void GameServer::tick(double now) {
                     while (session.scope_history.size() > kMaxCommandTicks) {
                         session.scope_history.pop_front();
                     }
-                    session.command_credit = std::max(session.command_credit - 1, 0);
+                    ++session.inputs_applied;
                     session.command_ticks.emplace_back(command.client_tick, server_tick_);
                     while (session.command_ticks.size() > kMaxCommandTicks) {
                         session.command_ticks.pop_front();
                     }
-                    processed = true;
+                    consumed = true;
                 }
             }
-            if (!processed && session.has_last_input) {
+            // No fresh command: keep holding the last wish so a one-tick gap does not stop the
+            // player. That hold counts as the step for the next client tick, so the late packet
+            // is acknowledged without moving a second time.
+            if (!consumed && session.has_last_input) {
                 input = session.last_input;
+                step_use = session.last_use;
+                ++session.inputs_applied;
+                ++session.covered_client_tick;
             }
 
             const bool can_move =
                 match_.phase() == game::RoundPhase::live && session.alive && session.health > 0.0f;
             if (!can_move) {
                 input = MovementInput{};
+                step_use = false;
+                if (fresh_use) {
+                    session.plant_seconds = 0.0;
+                    session.defuse_seconds = 0.0;
+                }
+                fresh_use = false;
             }
 
             if (session.alive) {
@@ -1197,9 +1691,12 @@ void GameServer::tick(double now) {
                               validation.reason);
                 }
             }
+            advance_plant(session, fresh_use, step_use, input);
+            advance_defuse(session, fresh_use, step_use, input);
         }
 
-        history_.record(session.player_id, server_tick_, session.state);
+        history_.record(session.player_id, server_tick_, session.state,
+                        was_airborne && session.state.grounded);
         ++it;
     }
 
@@ -1215,6 +1712,10 @@ void GameServer::tick(double now) {
     }
 
     tick_dropped_weapons();
+    tick_bomb();
+    for (ClientSession& session : sessions_) {
+        refresh_spectate(session);
+    }
     server_time_ += config_.tick_seconds;
 }
 
@@ -1240,8 +1741,25 @@ net::WorldSnapshot GameServer::build_snapshot() const {
     snapshot.bomb.planted = bomb.planted;
     snapshot.bomb.defused = bomb.defused;
     snapshot.bomb.exploded = bomb.exploded;
+    snapshot.bomb.dropped = bomb.dropped;
     snapshot.bomb.position = bomb.position;
     snapshot.bomb.timer = static_cast<float>(bomb.timer);
+    double planting = 0.0;
+    for (const ClientSession& session : sessions_) {
+        planting = std::max(planting, session.plant_seconds);
+    }
+    const double plant_time = match_.config().plant_time;
+    snapshot.bomb.plant_progress =
+        plant_time > 0.0 ? static_cast<float>(std::min(1.0, planting / plant_time)) : 0.0f;
+    double defusing = 0.0;
+    for (const ClientSession& session : sessions_) {
+        const double needed = session.has_defuse_kit ? match_.config().defuse_time_kit
+                                                     : match_.config().defuse_time;
+        if (needed > 0.0) {
+            defusing = std::max(defusing, session.defuse_seconds / needed);
+        }
+    }
+    snapshot.bomb.defuse_progress = static_cast<float>(std::min(1.0, defusing));
     snapshot.bomb.planter_id = bomb.planter_id;
     snapshot.bomb.defuser_id = bomb.defuser_id;
 
@@ -1266,6 +1784,7 @@ net::WorldSnapshot GameServer::build_snapshot() const {
         player.active_weapon = session.active_weapon_id();
         player.primary_weapon = session.weapon_in(WeaponSlot::primary);
         player.secondary_weapon = session.weapon_in(WeaponSlot::secondary);
+        player.equipment_weapon = session.weapon_in(WeaponSlot::equipment);
         player.ammo = static_cast<uint16_t>(std::max(0, weapon_state.ammo_in_mag));
         player.reserve = static_cast<uint16_t>(std::max(0, weapon_state.reserve_ammo));
         player.reloading = weapon_state.reloading;
@@ -1283,14 +1802,22 @@ net::WorldSnapshot GameServer::build_snapshot() const {
         player.grenades = session.grenades;
         player.flash_serial = session.flash_serial;
         player.flash_amount = session.flash_amount;
+        player.has_bomb = match_player != nullptr && match_player->has_bomb;
+        player.has_defuse_kit = session.has_defuse_kit;
+        player.helmet = session.helmet;
+        player.spectate_target = session.spectate_target;
         snapshot.players.push_back(player);
     }
     for (const ServerGrenade& live : grenades_) {
         net::GrenadeSnapshot g;
         g.id = live.id;
         g.type = static_cast<uint8_t>(live.grenade.type);
+        const bool burning = live.grenade.type == GrenadeType::molotov ||
+                             live.grenade.type == GrenadeType::incendiary;
         g.state = live.detonated_at < 0.0                   ? net::GrenadeState::flying
                   : live.grenade.type == GrenadeType::smoke ? net::GrenadeState::smoking
+                  : burning                                 ? net::GrenadeState::burning
+                  : live.grenade.type == GrenadeType::decoy ? net::GrenadeState::decoying
                                                             : net::GrenadeState::exploded;
         g.position = live.grenade.position;
         g.thrower_id = live.thrower_id;
@@ -1313,7 +1840,7 @@ net::WorldSnapshot GameServer::build_snapshot_for(game::Team viewer) const {
 std::vector<ServerMessage> GameServer::build_time_sync_packets(double now) {
     std::vector<ServerMessage> packets;
     for (ClientSession& session : sessions_) {
-        if (now < session.next_time_ping_time) {
+        if (session.bot || now < session.next_time_ping_time) {
             continue;
         }
         net::TimePing ping;
@@ -1338,6 +1865,9 @@ GameServer::build_snapshot_packets() const {
     std::array<std::vector<uint8_t>, 3> per_team;
     packets.reserve(sessions_.size());
     for (const ClientSession& session : sessions_) {
+        if (session.bot) {
+            continue;
+        }
         const auto team = static_cast<std::size_t>(session.team);
         std::vector<uint8_t>& serialized = per_team[team < per_team.size() ? team : 0];
         if (serialized.empty()) {

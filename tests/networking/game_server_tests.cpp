@@ -1,8 +1,12 @@
+#include "engine/networking/udp_socket.h"
 #include "server/simulation/game_server.h"
+#include "server/simulation/listen_server.h"
 
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -35,6 +39,9 @@ using namespace ose::net;
     config.match_config.halftime_delay = 1000.0;
     config.match_config.buy_time = 1000.0;
     config.match_config.max_rounds = 24;
+    config.match_config.plant_time = config.tick_seconds; // one still use-tick plants
+    config.match_config.defuse_time = config.tick_seconds;
+    config.match_config.defuse_time_kit = config.tick_seconds;
     return config;
 }
 
@@ -65,6 +72,13 @@ void deliver(GameServer& game, const Endpoint& from, std::vector<uint8_t> data, 
 }
 
 // Like a real client: the input for `tick` is simulated before a shot on that tick is resolved.
+void hold_use(GameServer& game, const Endpoint& from, uint32_t tick, Vec3 wish = {}) {
+    InputCommand cmd = input_command(tick, tick, wish);
+    cmd.use = true;
+    deliver(game, from, serialize_input_command(cmd), 0.0);
+    game.tick(0.0);
+}
+
 void send_still_input(GameServer& game, const Endpoint& from, uint32_t tick) {
     InputCommand cmd;
     cmd.sequence = tick;
@@ -163,6 +177,13 @@ TEST(GameServer, RejectsDuplicatesAndOutOfOrderCommands) {
     deliver(game, endpoint, serialize_input_command(input_command(1, 1)), 0.0);
     deliver(game, endpoint, serialize_input_command(input_command(3, 3)), 0.0);
     deliver(game, endpoint, serialize_input_command(input_command(2, 2)), 0.0);
+    EXPECT_EQ(game.sessions().front().commands_rejected, 1u); // the duplicate; 2 fills the hole
+    ASSERT_EQ(game.sessions().front().commands.size(), 2u);
+    EXPECT_EQ(game.sessions().front().commands.front().sequence, 2u);
+    EXPECT_EQ(game.sessions().front().commands.back().sequence, 3u);
+
+    deliver(game, endpoint, serialize_input_command(input_command(9, 9)), 0.0);
+    deliver(game, endpoint, serialize_input_command(input_command(4, 4)), 0.0); // five ticks back
     EXPECT_EQ(game.sessions().front().commands_rejected, 2u);
 }
 
@@ -308,7 +329,7 @@ TEST(GameServer, ShotStopsAtAuthoritativeMapWall) {
     (void)connect(game, b, 0.0);
     game.tick(0.0);
 
-    BuyRequest buy{1, *find_weapon("rifle")};
+    BuyRequest buy{1, *find_weapon("ak47")};
     deliver(game, a, serialize_buy_request(buy), 0.0);
     ASSERT_EQ(game.sessions().front().active_slot, WeaponSlot::primary);
     wait_for_draw(game);
@@ -319,7 +340,7 @@ TEST(GameServer, ShotStopsAtAuthoritativeMapWall) {
     shot.client_tick = 1;
     shot.origin = {0.0f, 0.0f, 64.0f};
     shot.direction = {1.0f, 0.0f, 0.0f};
-    shot.weapon_id = *find_weapon("rifle");
+    shot.weapon_id = *find_weapon("ak47");
     deliver(game, a, serialize_shot_request(shot), 0.0);
     game.tick(0.0);
     EXPECT_EQ(game.sessions().front().shots_rejected, 0u);
@@ -328,6 +349,79 @@ TEST(GameServer, ShotStopsAtAuthoritativeMapWall) {
     ASSERT_NE(target, nullptr);
     EXPECT_FLOAT_EQ(target->health, 100.0f);
     EXPECT_EQ(primary_state(game).ammo_in_mag, 29);
+}
+
+TEST(GameServer, ZeusHitsOnlyNearbyAndIsNotDropped) {
+    const WeaponId zeus = *find_weapon("zeus");
+    const WeaponId pistol = *find_weapon("glock17");
+
+    auto shoot = [&](GameServer& game, const Endpoint& from) {
+        wait_for_draw(game);
+        send_still_input(game, from, 1);
+        ShotRequest shot;
+        shot.sequence = 1;
+        shot.client_tick = 1;
+        shot.origin = {0.0f, 0.0f, 64.0f};
+        shot.direction = {1.0f, 0.0f, 0.0f};
+        shot.weapon_id = zeus;
+        deliver(game, from, serialize_shot_request(shot), 0.0);
+        game.tick(0.0);
+    };
+
+    GameServerConfig close = test_config(2);
+    close.match_config.starting_money = 1600;
+    GameServer near{close, test_rules(), CollisionWorld{}};
+    const Endpoint a{"127.0.0.1", 9200};
+    const Endpoint b{"127.0.0.1", 9201};
+    (void)connect(near, a, 0.0);
+    (void)connect(near, b, 0.0);
+    near.tick(0.0);
+    deliver(near, a, serialize_buy_request(BuyRequest{1, zeus}), 0.0);
+    ASSERT_EQ(near.sessions().front().active_slot, WeaponSlot::equipment);
+    EXPECT_EQ(near.sessions().front().weapon_in(WeaponSlot::secondary), pistol);
+    bool announced = false;
+    for (const PlayerSnapshot& player : near.build_snapshot().players) {
+        if (player.player_id == 1) {
+            EXPECT_EQ(player.equipment_weapon, zeus);
+            announced = true;
+        }
+    }
+    EXPECT_TRUE(announced);
+    shoot(near, a);
+    EXPECT_EQ(near.sessions().front().shots_rejected, 0u);
+    const ClientSession* close_target = session_by_id(near, 2);
+    ASSERT_NE(close_target, nullptr);
+    EXPECT_LT(close_target->health, 100.0f);
+    EXPECT_EQ(near.sessions()
+                  .front()
+                  .weapon_states[static_cast<std::size_t>(WeaponSlot::equipment)]
+                  .ammo_in_mag,
+              0);
+
+    GameServerConfig far_config = test_config(2);
+    far_config.match_config.starting_money = 1600;
+    far_config.counter_terrorist_spawn = {400.0f, 0.0f, 0.0f};
+    GameServer far{far_config, test_rules(), CollisionWorld{}};
+    (void)connect(far, a, 0.0);
+    (void)connect(far, b, 0.0);
+    far.tick(0.0);
+    deliver(far, a, serialize_buy_request(BuyRequest{1, zeus}), 0.0);
+    shoot(far, a);
+    EXPECT_EQ(far.sessions().front().shots_accepted, 1u);
+    EXPECT_EQ(far.sessions().front().shots_rejected, 0u);
+    const ClientSession* far_target = session_by_id(far, 2);
+    ASSERT_NE(far_target, nullptr);
+    EXPECT_FLOAT_EQ(far_target->health, 100.0f);
+
+    deliver(far, a, serialize_disconnect(DisconnectRequest{2}), 0.0);
+    far.tick(0.0);
+    ASSERT_EQ(far.sessions().size(), 1u);
+    bool dropped_pistol = false;
+    for (const DroppedWeapon& item : far.dropped_weapons().items()) {
+        EXPECT_NE(item.weapon, zeus);
+        dropped_pistol = dropped_pistol || item.weapon == pistol;
+    }
+    EXPECT_TRUE(dropped_pistol);
 }
 
 TEST(GameServer, ServerAppliesSpreadToAirborneShots) {
@@ -422,10 +516,7 @@ TEST(GameServer, UsesAllSpawnsAndBombsites) {
     EXPECT_FLOAT_EQ(p4.state.position.x, 264.0f);
     EXPECT_FLOAT_EQ(p3.last_yaw_degrees, 90.0f);
 
-    PlantRequest plant;
-    plant.sequence = 1;
-    plant.position = {0.0f, 0.0f, 0.0f};
-    deliver(game, endpoints[0], serialize_plant_request(plant), 0.0);
+    hold_use(game, endpoints[0], 1);
     EXPECT_TRUE(game.match().bomb().planted);
 
     PlantRequest outside;
@@ -433,6 +524,7 @@ TEST(GameServer, UsesAllSpawnsAndBombsites) {
     outside.position = {500.0f, 500.0f, 0.0f};
     deliver(game, endpoints[0], serialize_plant_request(outside), 0.0);
     EXPECT_EQ(game.sessions().front().actions_rejected, 1u);
+    EXPECT_TRUE(game.match().bomb().planted);
 }
 
 TEST(GameServer, RejectsSpoofedShotOrigin) {
@@ -517,15 +609,10 @@ TEST(GameServer, PlantAndDefuseUpdateMatch) {
     (void)connect(game, b, 0.0);
     game.tick(0.0); // freeze -> live
 
-    PlantRequest plant;
-    plant.sequence = 1;
-    plant.position = {0.0f, 0.0f, 0.0f};
-    deliver(game, a, serialize_plant_request(plant), 0.0);
+    hold_use(game, a, 1);
     EXPECT_TRUE(game.match().bomb().planted);
 
-    DefuseRequest defuse;
-    defuse.sequence = 1;
-    deliver(game, b, serialize_defuse_request(defuse), 0.0);
+    hold_use(game, b, 1);
     EXPECT_TRUE(game.match().bomb().defused);
     EXPECT_EQ(game.match().score(game::Team::counter_terrorists), 1);
 }
@@ -541,10 +628,7 @@ TEST(GameServer, BombExplosionEndsRoundAndRespawns) {
     (void)connect(game, b, 0.0);
     game.tick(0.0);
 
-    PlantRequest plant;
-    plant.sequence = 1;
-    plant.position = {0.0f, 0.0f, 0.0f};
-    deliver(game, a, serialize_plant_request(plant), 0.0);
+    hold_use(game, a, 1);
     ASSERT_TRUE(game.match().bomb().planted);
 
     for (int i = 0; i < 10; ++i) {
@@ -572,17 +656,19 @@ TEST(GameServer, PlantRejectsInvalidLocationAndTeam) {
     (void)connect(game, b, 0.0);
     game.tick(0.0);
 
-    PlantRequest plant;
-    plant.sequence = 1;
-    plant.position = {1000.0f, 0.0f, 0.0f};
-    deliver(game, a, serialize_plant_request(plant), 0.0); // outside site
-    EXPECT_FALSE(game.match().bomb().planted);
+    GameServerConfig offsite = test_config(1);
+    offsite.bombsite = {{500.0f, 500.0f, 0.0f}, {600.0f, 600.0f, 72.0f}};
+    GameServer away{offsite, test_rules(), CollisionWorld{}};
+    const Endpoint lone{"127.0.0.1", 9702};
+    (void)connect(away, lone, 0.0);
+    away.tick(0.0);
+    hold_use(away, lone, 1);
+    EXPECT_FALSE(away.match().bomb().planted);
 
-    plant.position = {0.0f, 0.0f, 0.0f};
-    deliver(game, b, serialize_plant_request(plant), 0.0); // CT cannot plant
+    hold_use(game, b, 1); // CT is not on the planting team
     EXPECT_FALSE(game.match().bomb().planted);
-    EXPECT_EQ(game.sessions().front().actions_rejected + game.sessions().back().actions_rejected,
-              2u);
+    hold_use(game, a, 1);
+    EXPECT_TRUE(game.match().bomb().planted);
 }
 
 TEST(GameServer, PistolRoundStartsWithPistol) {
@@ -614,7 +700,7 @@ TEST(GameServer, BuyRifleFireAndReload) {
     (void)connect(game, endpoint, 0.0);
     game.tick(0.0); // live
 
-    const WeaponId rifle = *find_weapon("rifle");
+    const WeaponId rifle = *find_weapon("ak47");
     BuyRequest buy{1, rifle};
     deliver(game, endpoint, serialize_buy_request(buy), 0.0);
     EXPECT_EQ(game.sessions().front().active_weapon_id(), rifle);
@@ -654,6 +740,7 @@ TEST(GameServer, BuyRulesSwitchingAndShotgunPellets) {
     shotgun_def.id = "test_shotgun";
     shotgun_def.name = "Test Shotgun";
     shotgun_def.category = WeaponCategory::shotgun;
+    shotgun_def.team = WeaponTeam::both; // the donor rifle is defenders-only
     shotgun_def.pellets = 9;
     shotgun_def.damage = 22;
     shotgun_def.range = 2000.0f;
@@ -875,6 +962,475 @@ TEST(GameServer, DropRequestThrowsHeldGunButNotKnife) {
     EXPECT_EQ(s.weapon_in(WeaponSlot::melee), default_melee(static_cast<uint8_t>(s.team)))
         << "knife stays";
     EXPECT_EQ(game.dropped_weapons().items().size(), 1u);
+    EXPECT_TRUE(game.match().bomb().dropped) << "the second drop, with the knife out, drops the bomb";
+    EXPECT_FALSE(game.match().find_player(1)->has_bomb);
+}
+
+TEST(GameServer, AnotherTerroristPicksUpADroppedBomb) {
+    GameServerConfig config = test_config(3);
+    config.terrorist_spawns = {{{0.0f, 0.0f, 0.0f}, 0.0f}, {{20.0f, 0.0f, 0.0f}, 0.0f}};
+    GameServer game{config, test_rules(), CollisionWorld{}};
+    const Endpoint carrier{"127.0.0.1", 9910};
+    const Endpoint ct{"127.0.0.1", 9911};
+    const Endpoint other{"127.0.0.1", 9912};
+    (void)connect(game, carrier, 0.0);
+    (void)connect(game, ct, 0.0);
+    (void)connect(game, other, 0.0);
+    game.tick(0.0);
+
+    ASSERT_EQ(game.match().find_player(1)->team, game::Team::terrorists);
+    ASSERT_EQ(game.match().find_player(3)->team, game::Team::terrorists);
+    ASSERT_TRUE(game.match().find_player(1)->has_bomb);
+    EXPECT_TRUE(game.build_snapshot().players[0].has_bomb);
+
+    deliver(game, carrier, serialize_drop_request({1}), 0.0);
+    game.tick(0.0);
+    EXPECT_TRUE(game.match().find_player(1)->has_bomb);
+
+    deliver(game, carrier, serialize_drop_request({2}), 0.0);
+    game.tick(0.0);
+    EXPECT_FALSE(game.match().find_player(1)->has_bomb);
+    EXPECT_TRUE(game.match().find_player(3)->has_bomb);
+    EXPECT_FALSE(game.match().bomb().dropped);
+
+    bool other_has_bomb = false;
+    for (const PlayerSnapshot& player : game.build_snapshot().players) {
+        if (player.player_id == 3) {
+            other_has_bomb = player.has_bomb;
+        }
+    }
+    EXPECT_TRUE(other_has_bomb);
+}
+
+TEST(GameServer, CarrierDeathDropsTheBombAtTheBody) {
+    WeaponDef killer = weapon_def(*find_weapon("rifle"));
+    killer.id = "test_bomb_kill";
+    killer.name = "Test Bomb Kill";
+    killer.team = WeaponTeam::defenders;
+    killer.damage = 400;
+    killer.pellets = 1;
+    killer.first_shot_spread = 0.0f;
+    killer.spread_per_shot = 0.0f;
+    killer.moving_inaccuracy = 0.0f;
+    killer.jumping_inaccuracy = 0.0f;
+    (void)add_weapon(killer);
+
+    GameServerConfig config = test_config(2);
+    config.match_config.starting_money = 16000;
+    config.counter_terrorist_spawn = {40.0f, 0.0f, 0.0f};
+    GameServer game{config, test_rules(), CollisionWorld{}};
+    const Endpoint terrorist{"127.0.0.1", 9920};
+    const Endpoint defender{"127.0.0.1", 9921};
+    (void)connect(game, terrorist, 0.0);
+    (void)connect(game, defender, 0.0);
+    game.tick(0.0);
+    ASSERT_TRUE(game.match().find_player(1)->has_bomb);
+
+    const WeaponId weapon = *find_weapon("test_bomb_kill");
+    deliver(game, defender, serialize_buy_request({1, weapon}), 0.0);
+    ASSERT_EQ(session_by_id(game, 2)->active_weapon_id(), weapon);
+    wait_for_draw(game);
+    send_still_input(game, defender, 1);
+
+    const ClientSession* shooter = session_by_id(game, 2);
+    const ClientSession* victim = session_by_id(game, 1);
+    ShotRequest shot;
+    shot.sequence = 1;
+    shot.client_tick = 1;
+    shot.origin = shooter->state.position + Vec3{0.0f, 0.0f, 64.0f};
+    shot.direction = normalized(victim->state.position + Vec3{0.0f, 0.0f, 36.0f} - shot.origin);
+    shot.weapon_id = weapon;
+    deliver(game, defender, serialize_shot_request(shot), 0.0);
+    game.tick(0.0);
+
+    EXPECT_EQ(shooter->shots_rejected, 0u);
+    EXPECT_FALSE(victim->alive);
+    EXPECT_TRUE(game.match().bomb().dropped);
+    EXPECT_FALSE(game.match().find_player(1)->has_bomb);
+    EXPECT_NEAR(game.match().bomb().position.x, victim->state.position.x, 0.01f);
+    EXPECT_NEAR(game.match().bomb().position.y, victim->state.position.y, 0.01f);
+    EXPECT_TRUE(game.build_snapshot().bomb.dropped);
+}
+
+TEST(GameServer, DefuseHoldTakesTenSecondsAndAKitHalvesIt) {
+    GameServerConfig bare = test_config(2);
+    bare.match_config.defuse_time = 0.25; // 32 ticks at 128 Hz
+    bare.match_config.defuse_time_kit = 0.125;
+    GameServer game{bare, test_rules(), CollisionWorld{}};
+    const Endpoint terrorist{"127.0.0.1", 9950};
+    const Endpoint defender{"127.0.0.1", 9951};
+    (void)connect(game, terrorist, 0.0);
+    (void)connect(game, defender, 0.0);
+    game.tick(0.0);
+    hold_use(game, terrorist, 1);
+    ASSERT_TRUE(game.match().bomb().planted);
+
+    DefuseRequest packet;
+    packet.sequence = 1;
+    deliver(game, defender, serialize_defuse_request(packet), 0.0);
+    EXPECT_FALSE(game.match().bomb().defused);
+    EXPECT_EQ(session_by_id(game, 2)->actions_rejected, 1u);
+
+    for (uint32_t tick = 1; tick <= 16; ++tick) {
+        hold_use(game, defender, tick);
+    }
+    EXPECT_FALSE(game.match().bomb().defused);
+    EXPECT_NEAR(game.build_snapshot().bomb.defuse_progress, 0.5f, 0.02f);
+
+    InputCommand release = input_command(17, 17, {});
+    deliver(game, defender, serialize_input_command(release), 0.0);
+    game.tick(0.0);
+    EXPECT_FLOAT_EQ(game.build_snapshot().bomb.defuse_progress, 0.0f);
+
+    for (uint32_t tick = 18; tick <= 28; ++tick) {
+        hold_use(game, defender, tick);
+    }
+    hold_use(game, defender, 29, {1.0f, 0.0f, 0.0f});
+    EXPECT_FALSE(game.match().bomb().defused);
+    EXPECT_FLOAT_EQ(game.build_snapshot().bomb.defuse_progress, 0.0f);
+
+    for (uint32_t tick = 30; tick <= 61; ++tick) {
+        hold_use(game, defender, tick);
+    }
+    EXPECT_TRUE(game.match().bomb().defused);
+    EXPECT_EQ(game.match().score(game::Team::counter_terrorists), 1);
+
+    GameServerConfig with_kit = bare;
+    with_kit.match_config.starting_money = 800;
+    GameServer kitted{with_kit, test_rules(), CollisionWorld{}};
+    const Endpoint terrorist_b{"127.0.0.1", 9952};
+    const Endpoint defender_b{"127.0.0.1", 9953};
+    (void)connect(kitted, terrorist_b, 0.0);
+    (void)connect(kitted, defender_b, 0.0);
+    kitted.tick(0.0);
+    deliver(kitted, defender_b, serialize_buy_request({1, kBuyDefuseKit}), 0.0);
+    ASSERT_TRUE(session_by_id(kitted, 2)->has_defuse_kit);
+    hold_use(kitted, terrorist_b, 1);
+    ASSERT_TRUE(kitted.match().bomb().planted);
+    for (uint32_t tick = 1; tick <= 8; ++tick) {
+        hold_use(kitted, defender_b, tick);
+    }
+    EXPECT_FALSE(kitted.match().bomb().defused);
+    EXPECT_NEAR(kitted.build_snapshot().bomb.defuse_progress, 0.5f, 0.02f);
+    for (uint32_t tick = 9; tick <= 16; ++tick) {
+        hold_use(kitted, defender_b, tick);
+    }
+    EXPECT_TRUE(kitted.match().bomb().defused);
+}
+
+TEST(GameServer, DefuseKitCosts400AndIsLostOnDeath) {
+    WeaponDef killer = weapon_def(*find_weapon("rifle"));
+    killer.id = "test_kit_kill";
+    killer.name = "Test Kit Kill";
+    killer.team = WeaponTeam::both;
+    killer.price = 0;
+    killer.damage = 400;
+    killer.pellets = 1;
+    killer.first_shot_spread = 0.0f;
+    killer.spread_per_shot = 0.0f;
+    killer.moving_inaccuracy = 0.0f;
+    killer.jumping_inaccuracy = 0.0f;
+    (void)add_weapon(killer);
+
+    GameServerConfig config = test_config(2);
+    config.match_config.starting_money = 800;
+    GameServer game{config, test_rules(), CollisionWorld{}};
+    const Endpoint terrorist{"127.0.0.1", 9960};
+    const Endpoint defender{"127.0.0.1", 9961};
+    (void)connect(game, terrorist, 0.0);
+    (void)connect(game, defender, 0.0);
+    game.tick(0.0);
+
+    deliver(game, terrorist, serialize_buy_request({1, kBuyDefuseKit}), 0.0);
+    EXPECT_FALSE(session_by_id(game, 1)->has_defuse_kit);
+    EXPECT_EQ(game.match().find_player(1)->money, 800);
+    EXPECT_EQ(session_by_id(game, 1)->actions_rejected, 1u);
+
+    deliver(game, defender, serialize_buy_request({1, kBuyDefuseKit}), 0.0);
+    EXPECT_TRUE(session_by_id(game, 2)->has_defuse_kit);
+    EXPECT_EQ(game.match().find_player(2)->money, 400);
+    bool shown = false;
+    for (const PlayerSnapshot& player : game.build_snapshot().players) {
+        if (player.player_id == 2) {
+            shown = player.has_defuse_kit;
+        }
+    }
+    EXPECT_TRUE(shown);
+
+    deliver(game, defender, serialize_buy_request({2, kBuyDefuseKit}), 0.0);
+    EXPECT_EQ(game.match().find_player(2)->money, 400);
+    EXPECT_EQ(session_by_id(game, 2)->actions_rejected, 1u);
+
+    const WeaponId weapon = *find_weapon("test_kit_kill");
+    deliver(game, terrorist, serialize_buy_request({2, weapon}), 0.0);
+    ASSERT_EQ(session_by_id(game, 1)->active_weapon_id(), weapon);
+    wait_for_draw(game);
+    send_still_input(game, terrorist, 1);
+    const ClientSession* shooter = session_by_id(game, 1);
+    const ClientSession* victim = session_by_id(game, 2);
+    ShotRequest shot;
+    shot.sequence = 1;
+    shot.client_tick = 1;
+    shot.origin = shooter->state.position + Vec3{0.0f, 0.0f, 64.0f};
+    shot.direction = normalized(victim->state.position + Vec3{0.0f, 0.0f, 36.0f} - shot.origin);
+    shot.weapon_id = weapon;
+    deliver(game, terrorist, serialize_shot_request(shot), 0.0);
+    game.tick(0.0);
+    EXPECT_FALSE(session_by_id(game, 2)->alive);
+    EXPECT_FALSE(session_by_id(game, 2)->has_defuse_kit);
+
+    GameServerConfig survive = test_config(2);
+    survive.match_config.starting_money = 800;
+    survive.match_config.bomb_timer = 0.05;
+    survive.match_config.round_end_delay = 0.05;
+    GameServer lived{survive, test_rules(), CollisionWorld{}};
+    const Endpoint terrorist_b{"127.0.0.1", 9962};
+    const Endpoint defender_b{"127.0.0.1", 9963};
+    (void)connect(lived, terrorist_b, 0.0);
+    (void)connect(lived, defender_b, 0.0);
+    lived.tick(0.0);
+    deliver(lived, defender_b, serialize_buy_request({1, kBuyDefuseKit}), 0.0);
+    ASSERT_TRUE(session_by_id(lived, 2)->has_defuse_kit);
+    hold_use(lived, terrorist_b, 1);
+    ASSERT_TRUE(lived.match().bomb().planted);
+    for (int i = 0; i < 40; ++i) {
+        lived.tick(0.0);
+    }
+    EXPECT_EQ(lived.match().round_number(), 2u);
+    EXPECT_TRUE(session_by_id(lived, 2)->alive);
+    EXPECT_TRUE(session_by_id(lived, 2)->has_defuse_kit);
+}
+
+TEST(GameServer, KevlarDoesNotCoverTheHead) {
+    WeaponDef gun = weapon_def(*find_weapon("rifle"));
+    gun.id = "test_helmet_gun";
+    gun.name = "Test Helmet Gun";
+    gun.team = WeaponTeam::both;
+    gun.price = 0;
+    gun.damage = 30;
+    gun.armor_penetration = 0.5f;
+    gun.pellets = 1;
+    gun.hit_multipliers = {4.0f, 1.0f, 1.25f, 0.75f};
+    gun.first_shot_spread = 0.0f;
+    gun.spread_per_shot = 0.0f;
+    gun.moving_inaccuracy = 0.0f;
+    gun.jumping_inaccuracy = 0.0f;
+    gun.recoil_pattern.clear();
+    (void)add_weapon(gun);
+    const WeaponId weapon = *find_weapon("test_helmet_gun");
+
+    GameServerConfig prices_config = test_config(1);
+    prices_config.match_config.starting_money = 2000;
+    GameServer prices{prices_config, test_rules(), CollisionWorld{}};
+    const Endpoint buyer{"127.0.0.1", 9970};
+    (void)connect(prices, buyer, 0.0);
+    deliver(prices, buyer, serialize_buy_request({1, kBuyBodyArmor}), 0.0);
+    EXPECT_FLOAT_EQ(prices.sessions().front().armor, 100.0f);
+    EXPECT_FALSE(prices.sessions().front().helmet);
+    EXPECT_EQ(prices.match().find_player(1)->money, 2000 - 650);
+    deliver(prices, buyer, serialize_buy_request({2, kBuyBodyArmor}), 0.0);
+    EXPECT_EQ(prices.sessions().front().actions_rejected, 1u);
+    EXPECT_EQ(prices.match().find_player(1)->money, 1350);
+    deliver(prices, buyer, serialize_buy_request({3, kBuyKevlarHelmet}), 0.0);
+    EXPECT_TRUE(prices.sessions().front().helmet);
+    EXPECT_FLOAT_EQ(prices.sessions().front().armor, 100.0f);
+    EXPECT_EQ(prices.match().find_player(1)->money, 1350 - 350);
+    EXPECT_TRUE(prices.build_snapshot().players[0].helmet);
+    deliver(prices, buyer, serialize_buy_request({4, kBuyKevlarHelmet}), 0.0);
+    EXPECT_EQ(prices.sessions().front().actions_rejected, 2u);
+    EXPECT_EQ(prices.match().find_player(1)->money, 1000);
+
+    GameServerConfig fresh_config = prices_config;
+    GameServer fresh{fresh_config, test_rules(), CollisionWorld{}};
+    const Endpoint fresh_buyer{"127.0.0.1", 9971};
+    (void)connect(fresh, fresh_buyer, 0.0);
+    deliver(fresh, fresh_buyer, serialize_buy_request({1, kBuyKevlarHelmet}), 0.0);
+    EXPECT_TRUE(fresh.sessions().front().helmet);
+    EXPECT_EQ(fresh.match().find_player(1)->money, 2000 - 1000);
+
+    const auto shoot_head = [weapon](GameServer& game, const Endpoint& from, uint32_t tick) {
+        wait_for_draw(game);
+        send_still_input(game, from, tick);
+        const ClientSession* shooter = session_by_id(game, 1);
+        ShotRequest shot;
+        shot.sequence = 1;
+        shot.client_tick = tick;
+        shot.origin = shooter->state.position + Vec3{0.0f, 0.0f, 64.0f};
+        shot.direction = {1.0f, 0.0f, 0.0f};
+        shot.weapon_id = weapon;
+        deliver(game, from, serialize_shot_request(shot), 0.0);
+        game.tick(0.0);
+    };
+
+    GameServerConfig fight_config = test_config(2);
+    fight_config.match_config.starting_money = 2000;
+    GameServer bare{fight_config, test_rules(), CollisionWorld{}};
+    const Endpoint bare_t{"127.0.0.1", 9972};
+    const Endpoint bare_ct{"127.0.0.1", 9973};
+    (void)connect(bare, bare_t, 0.0);
+    (void)connect(bare, bare_ct, 0.0);
+    bare.tick(0.0);
+    deliver(bare, bare_ct, serialize_buy_request({1, kBuyBodyArmor}), 0.0);
+    deliver(bare, bare_t, serialize_buy_request({1, weapon}), 0.0);
+    ASSERT_EQ(session_by_id(bare, 1)->active_weapon_id(), weapon);
+    shoot_head(bare, bare_t, 1);
+    EXPECT_EQ(session_by_id(bare, 1)->shots_rejected, 0u);
+    EXPECT_FALSE(session_by_id(bare, 2)->alive);
+    EXPECT_FLOAT_EQ(session_by_id(bare, 2)->armor, 100.0f);
+
+    GameServer covered{fight_config, test_rules(), CollisionWorld{}};
+    const Endpoint helm_t{"127.0.0.1", 9974};
+    const Endpoint helm_ct{"127.0.0.1", 9975};
+    (void)connect(covered, helm_t, 0.0);
+    (void)connect(covered, helm_ct, 0.0);
+    covered.tick(0.0);
+    deliver(covered, helm_ct, serialize_buy_request({1, kBuyKevlarHelmet}), 0.0);
+    ASSERT_TRUE(session_by_id(covered, 2)->helmet);
+    deliver(covered, helm_t, serialize_buy_request({1, weapon}), 0.0);
+    shoot_head(covered, helm_t, 1);
+    EXPECT_EQ(session_by_id(covered, 1)->shots_rejected, 0u);
+    EXPECT_TRUE(session_by_id(covered, 2)->alive);
+    EXPECT_NEAR(session_by_id(covered, 2)->health, 10.0f, 0.1f);
+    EXPECT_NEAR(session_by_id(covered, 2)->armor, 85.0f, 0.1f);
+    EXPECT_TRUE(session_by_id(covered, 2)->helmet);
+}
+
+TEST(GameServer, SpectateDropsTheBombAndFollowsTheLiving) {
+    WeaponDef gun = weapon_def(*find_weapon("rifle"));
+    gun.id = "test_spec_kill";
+    gun.name = "Test Spec Kill";
+    gun.team = WeaponTeam::both;
+    gun.price = 0;
+    gun.damage = 400;
+    gun.pellets = 1;
+    gun.first_shot_spread = 0.0f;
+    gun.spread_per_shot = 0.0f;
+    gun.moving_inaccuracy = 0.0f;
+    gun.jumping_inaccuracy = 0.0f;
+    gun.recoil_pattern.clear();
+    (void)add_weapon(gun);
+    const WeaponId weapon = *find_weapon("test_spec_kill");
+
+    GameServerConfig live = test_config(2);
+    GameServer game{live, test_rules(), CollisionWorld{}};
+    const Endpoint terrorist{"127.0.0.1", 9980};
+    const Endpoint defender{"127.0.0.1", 9981};
+    (void)connect(game, terrorist, 0.0);
+    (void)connect(game, defender, 0.0);
+    game.tick(0.0);
+    ASSERT_TRUE(game.match().find_player(1)->has_bomb);
+
+    deliver(game, terrorist, serialize_team_request({1, kTeamSpectateNext}), 0.0);
+    EXPECT_EQ(session_by_id(game, 1)->actions_rejected, 1u);
+    EXPECT_EQ(session_by_id(game, 1)->spectate_target, 0u);
+
+    deliver(game, terrorist, serialize_team_request({2, kTeamSpectate}), 0.0);
+    EXPECT_EQ(session_by_id(game, 1)->team, game::Team::none);
+    EXPECT_FALSE(session_by_id(game, 1)->alive);
+    EXPECT_TRUE(game.match().bomb().dropped);
+    EXPECT_EQ(game.match().score(game::Team::counter_terrorists), 1);
+    EXPECT_EQ(session_by_id(game, 1)->spectate_target, 2u);
+    EXPECT_EQ(game.build_snapshot().players[0].spectate_target, 2u);
+
+    deliver(game, terrorist, serialize_team_request({3, 9}), 0.0);
+    EXPECT_EQ(session_by_id(game, 1)->actions_rejected, 2u);
+
+    GameServerConfig freeze = test_config(1);
+    freeze.match_config.freeze_time = 1000.0;
+    GameServer switching{freeze, test_rules(), CollisionWorld{}};
+    const Endpoint solo{"127.0.0.1", 9982};
+    (void)connect(switching, solo, 0.0);
+    EXPECT_EQ(switching.sessions().front().team, game::Team::terrorists);
+    deliver(switching, solo, serialize_team_request({1, kTeamCounterTerrorist}), 0.0);
+    EXPECT_EQ(switching.sessions().front().team, game::Team::counter_terrorists);
+    EXPECT_TRUE(switching.sessions().front().alive);
+    EXPECT_NEAR(switching.sessions().front().state.position.x, 50.0f, 0.01f);
+
+    GameServerConfig trio_config = test_config(3);
+    trio_config.terrorist_spawns = {{{0.0f, 0.0f, 0.0f}, 0.0f}, {{0.0f, 200.0f, 0.0f}, 0.0f}};
+    trio_config.match_config.starting_money = 0;
+    GameServer trio{trio_config, test_rules(), CollisionWorld{}};
+    const Endpoint first{"127.0.0.1", 9983};
+    const Endpoint ct{"127.0.0.1", 9984};
+    const Endpoint second{"127.0.0.1", 9985};
+    (void)connect(trio, first, 0.0);
+    (void)connect(trio, ct, 0.0);
+    (void)connect(trio, second, 0.0);
+    trio.tick(0.0);
+    ASSERT_EQ(session_by_id(trio, 3)->team, game::Team::terrorists);
+    deliver(trio, ct, serialize_buy_request({1, weapon}), 0.0);
+    wait_for_draw(trio);
+    send_still_input(trio, ct, 1);
+    const ClientSession* shooter = session_by_id(trio, 2);
+    ShotRequest shot;
+    shot.sequence = 1;
+    shot.client_tick = 1;
+    shot.origin = shooter->state.position + Vec3{0.0f, 0.0f, 64.0f};
+    shot.direction = {-1.0f, 0.0f, 0.0f};
+    shot.weapon_id = weapon;
+    deliver(trio, ct, serialize_shot_request(shot), 0.0);
+    trio.tick(0.0);
+    EXPECT_FALSE(session_by_id(trio, 1)->alive);
+    EXPECT_EQ(session_by_id(trio, 1)->spectate_target, 3u);
+}
+
+TEST(GameServer, PlantHoldCancelsOnReleaseAndMovement) {
+    GameServerConfig config = test_config(1);
+    config.match_config.plant_time = 0.25; // 32 ticks at 128 Hz
+    GameServer game{config, test_rules(), CollisionWorld{}};
+    const Endpoint terrorist{"127.0.0.1", 9940};
+    (void)connect(game, terrorist, 0.0);
+    game.tick(0.0);
+
+    PlantRequest packet;
+    packet.sequence = 1;
+    packet.position = {0.0f, 0.0f, 0.0f};
+    deliver(game, terrorist, serialize_plant_request(packet), 0.0);
+    EXPECT_FALSE(game.match().bomb().planted);
+    EXPECT_EQ(game.sessions().front().actions_rejected, 1u);
+
+    for (uint32_t tick = 1; tick <= 16; ++tick) {
+        hold_use(game, terrorist, tick);
+    }
+    EXPECT_FALSE(game.match().bomb().planted);
+    EXPECT_NEAR(game.build_snapshot().bomb.plant_progress, 0.5f, 0.02f);
+
+    InputCommand release = input_command(17, 17, {});
+    deliver(game, terrorist, serialize_input_command(release), 0.0);
+    game.tick(0.0);
+    EXPECT_FLOAT_EQ(game.build_snapshot().bomb.plant_progress, 0.0f);
+
+    for (uint32_t tick = 18; tick <= 28; ++tick) {
+        hold_use(game, terrorist, tick);
+    }
+    hold_use(game, terrorist, 29, {1.0f, 0.0f, 0.0f});
+    EXPECT_FALSE(game.match().bomb().planted);
+    EXPECT_FLOAT_EQ(game.build_snapshot().bomb.plant_progress, 0.0f);
+
+    for (uint32_t tick = 30; tick <= 61; ++tick) {
+        hold_use(game, terrorist, tick);
+    }
+    EXPECT_TRUE(game.match().bomb().planted);
+    EXPECT_FLOAT_EQ(game.match().bomb().position.x, game.sessions().front().state.position.x);
+}
+
+TEST(GameServer, CarrierTimeoutLeavesTheBombOnTheGround) {
+    GameServerConfig config = test_config(2);
+    config.client_timeout_seconds = 0.5;
+    GameServer game{config, test_rules(), CollisionWorld{}};
+    const Endpoint terrorist{"127.0.0.1", 9930};
+    const Endpoint defender{"127.0.0.1", 9931};
+    (void)connect(game, terrorist, 0.0);
+    (void)connect(game, defender, 0.0);
+    game.tick(0.0);
+    ASSERT_TRUE(game.match().find_player(1)->has_bomb);
+    deliver(game, defender, serialize_input_command(input_command(1, 1)), 1.0);
+
+    game.tick(1.0);
+    EXPECT_EQ(game.client_count(), 1u);
+    EXPECT_EQ(game.match().find_player(1), nullptr);
+    EXPECT_TRUE(game.match().bomb().dropped);
+    EXPECT_NEAR(game.match().bomb().position.x, 0.0f, 0.01f);
 }
 
 // A stall (no inputs arriving) followed by a burst must not leave a standing input delay: the
@@ -918,4 +1474,171 @@ TEST(GameServer, FastInputStreamCannotOutrunTheTickRate) {
     const float honest = distance(1);
     ASSERT_GT(honest, 400.0f);
     EXPECT_LE(distance(2), honest + 16.0f * 250.0f / 128.0f + 0.5f);
+}
+
+TEST(GameServer, ObjectiveBotLooksOnlyAlongAClearSightline) {
+    GameServerConfig open = test_config(1);
+    open.bombsite = {{-40.0f, 300.0f, 0.0f}, {40.0f, 380.0f, 72.0f}};
+    open.terrorist_spawn = {0.0f, 0.0f, 0.0f};
+    GameServer clear{open, test_rules(), CollisionWorld{}};
+    ASSERT_NE(clear.add_bot(game::Team::terrorists, "Looker", true), 0u);
+    clear.tick(0.0);
+    clear.tick(0.0);
+    EXPECT_NEAR(clear.sessions().front().last_yaw_degrees, 90.0f, 1.0f);
+
+    GameServerConfig blocked = open;
+    StaticMaterialBox wall;
+    wall.box = {{-80.0f, 40.0f, 0.0f}, {80.0f, 80.0f, 200.0f}};
+    blocked.combat_walls.push_back(wall);
+    GameServer blind{blocked, test_rules(), CollisionWorld{}};
+    ASSERT_NE(blind.add_bot(game::Team::terrorists, "Looker", true), 0u);
+    blind.tick(0.0);
+    blind.tick(0.0);
+    EXPECT_NEAR(blind.sessions().front().last_yaw_degrees, 0.0f, 1.0f);
+    EXPECT_GT(blind.sessions().front().state.position.y, 0.0f); // still walks
+}
+
+TEST(GameServer, DisconnectDropsTheBombAndCanEndTheRound) {
+    GameServerConfig live = test_config(2);
+    GameServer game{live, test_rules(), CollisionWorld{}};
+    const Endpoint terrorist{"127.0.0.1", 9960};
+    const Endpoint defender{"127.0.0.1", 9961};
+    (void)connect(game, terrorist, 0.0);
+    (void)connect(game, defender, 0.0);
+    game.tick(0.0);
+    ASSERT_TRUE(game.match().find_player(1)->has_bomb);
+
+    deliver(game, terrorist, serialize_disconnect({7}), 0.0);
+    EXPECT_EQ(game.client_count(), 1u);
+    EXPECT_EQ(game.match().find_player(1), nullptr);
+    EXPECT_TRUE(game.match().bomb().dropped);
+    EXPECT_EQ(game.match().score(game::Team::counter_terrorists), 1);
+    EXPECT_EQ(game.match().end_reason(), game::RoundEndReason::elimination_counter_terrorists);
+    EXPECT_FALSE(game.dropped_weapons().items().empty());
+
+    deliver(game, terrorist, serialize_disconnect({8}), 0.0);
+    EXPECT_EQ(game.client_count(), 1u);
+    EXPECT_EQ(game.match().score(game::Team::counter_terrorists), 1);
+
+    const Endpoint stranger{"127.0.0.1", 9962};
+    deliver(game, stranger, serialize_disconnect({1}), 0.0);
+    EXPECT_EQ(game.client_count(), 1u);
+
+    GameServerConfig freeze = test_config(2);
+    freeze.match_config.freeze_time = 1000.0;
+    GameServer waiting{freeze, test_rules(), CollisionWorld{}};
+    const Endpoint waiting_t{"127.0.0.1", 9963};
+    const Endpoint waiting_ct{"127.0.0.1", 9964};
+    (void)connect(waiting, waiting_t, 0.0);
+    (void)connect(waiting, waiting_ct, 0.0);
+    deliver(waiting, waiting_t, serialize_disconnect({1}), 0.0);
+    EXPECT_EQ(waiting.client_count(), 1u);
+    EXPECT_TRUE(waiting.match().bomb().dropped);
+    EXPECT_EQ(waiting.match().score(game::Team::counter_terrorists), 0);
+    EXPECT_EQ(waiting.match().phase(), game::RoundPhase::freeze_time);
+}
+
+TEST(GameServer, OfflineBotsWinByPlantDefuseEliminationAndTime) {
+    GameServerConfig planted = test_config(2);
+    planted.match_config.bomb_timer = planted.tick_seconds * 2.0;
+    GameServer explosion{planted, test_rules(), CollisionWorld{}};
+    ASSERT_NE(explosion.add_bot(game::Team::terrorists, "Planter", true), 0u);
+    for (int i = 0; i < 4; ++i) {
+        explosion.tick(0.0);
+    }
+    EXPECT_TRUE(explosion.match().bomb().exploded);
+    EXPECT_EQ(explosion.match().score(game::Team::terrorists), 1);
+    EXPECT_EQ(explosion.match().end_reason(), game::RoundEndReason::bomb_exploded);
+
+    GameServerConfig defuse_config = test_config(2);
+    defuse_config.counter_terrorist_spawn = {0.0f, 20.0f, 0.0f};
+    GameServer defusal{defuse_config, test_rules(), CollisionWorld{}};
+    ASSERT_NE(defusal.add_bot(game::Team::terrorists, "Planter", true), 0u);
+    ASSERT_NE(defusal.add_bot(game::Team::counter_terrorists, "Defuser", true), 0u);
+    bool defused = false;
+    for (int i = 0; i < 8 && !defused; ++i) {
+        defusal.tick(0.0);
+        defused = defusal.match().bomb().defused;
+    }
+    EXPECT_TRUE(defused);
+    EXPECT_EQ(defusal.match().score(game::Team::counter_terrorists), 1);
+    EXPECT_EQ(defusal.match().end_reason(), game::RoundEndReason::bomb_defused);
+
+    GameServerConfig clock = test_config(2);
+    clock.match_config.round_time = clock.tick_seconds;
+    GameServer expired{clock, test_rules(), CollisionWorld{}};
+    ASSERT_NE(expired.add_bot(game::Team::terrorists, "IdleT", false), 0u);
+    ASSERT_NE(expired.add_bot(game::Team::counter_terrorists, "IdleCT", false), 0u);
+    expired.tick(0.0);
+    expired.tick(0.0);
+    EXPECT_FALSE(expired.match().bomb().planted);
+    EXPECT_EQ(expired.match().score(game::Team::counter_terrorists), 1);
+    EXPECT_EQ(expired.match().end_reason(), game::RoundEndReason::time_expired);
+
+    WeaponDef gun = weapon_def(*find_weapon("rifle"));
+    gun.id = "test_bot_kill";
+    gun.name = "Test Bot Kill";
+    gun.team = WeaponTeam::both;
+    gun.price = 0;
+    gun.damage = 400;
+    gun.pellets = 1;
+    gun.first_shot_spread = 0.0f;
+    gun.spread_per_shot = 0.0f;
+    gun.moving_inaccuracy = 0.0f;
+    gun.jumping_inaccuracy = 0.0f;
+    gun.recoil_pattern.clear();
+    (void)add_weapon(gun);
+    const WeaponId weapon = *find_weapon("test_bot_kill");
+
+    GameServerConfig fight = test_config(2);
+    fight.match_config.starting_money = 0;
+    GameServer duel{fight, test_rules(), CollisionWorld{}};
+    ASSERT_EQ(duel.add_bot(game::Team::terrorists, "Target", false), 1u);
+    const Endpoint human{"127.0.0.1", 9965};
+    (void)connect(duel, human, 0.0);
+    ASSERT_EQ(session_by_id(duel, 2)->team, game::Team::counter_terrorists);
+    duel.tick(0.0);
+    deliver(duel, human, serialize_buy_request({1, weapon}), 0.0);
+    ASSERT_EQ(session_by_id(duel, 2)->active_weapon_id(), weapon);
+    wait_for_draw(duel);
+    send_still_input(duel, human, 1);
+    ShotRequest shot;
+    shot.sequence = 1;
+    shot.client_tick = 1;
+    shot.origin = session_by_id(duel, 2)->state.position + Vec3{0.0f, 0.0f, 64.0f};
+    shot.direction = {-1.0f, 0.0f, 0.0f};
+    shot.weapon_id = weapon;
+    deliver(duel, human, serialize_shot_request(shot), 0.0);
+    duel.tick(0.0);
+    EXPECT_EQ(session_by_id(duel, 2)->shots_rejected, 0u);
+    EXPECT_FALSE(session_by_id(duel, 1)->alive);
+    EXPECT_EQ(duel.match().score(game::Team::counter_terrorists), 1);
+    EXPECT_EQ(duel.match().end_reason(), game::RoundEndReason::elimination_counter_terrorists);
+}
+
+TEST(ListenServer, RepliesToAHello) {
+    ListenServer server{test_config(4), test_rules(), CollisionWorld{}};
+    ASSERT_NE(server.add_bot(game::Team::terrorists, "Planter", true), 0u);
+    std::string error;
+    ASSERT_TRUE(server.start(error)) << error;
+    ASSERT_NE(server.port(), 0);
+
+    UdpSocket socket;
+    ASSERT_TRUE(socket.open(error)) << error;
+    ASSERT_TRUE(socket.set_non_blocking(error)) << error;
+    const Endpoint dest{"127.0.0.1", server.port()};
+    ASSERT_TRUE(socket.send_to(dest, serialize_client_hello({}), error)) << error;
+
+    bool saw = false;
+    for (int i = 0; i < 40 && !saw; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        for (const ReceivedDatagram& packet : socket.receive_all(&error)) {
+            const auto type = peek_packet_type(packet.data);
+            if (type == PacketType::server_challenge || type == PacketType::server_welcome) {
+                saw = true;
+            }
+        }
+    }
+    EXPECT_TRUE(saw);
+    server.stop();
 }

@@ -163,15 +163,21 @@ TEST(Protocol, HelloWelcomeAndShotRoundTrip) {
     EXPECT_FALSE(deserialize_shot_request(bytes, decoded_shot));
 }
 
-TEST(Protocol, WelcomeCarriesTickRateAndCatalogHash) {
+TEST(Protocol, WelcomeCarriesTickRateCatalogAndMap) {
     ServerWelcome welcome;
     welcome.player_id = 3;
     welcome.tick_rate = 64;
     welcome.catalog_hash = 0xCAFEF00Du;
+    welcome.map_hash = 0x0A9B0001u;
     ServerWelcome decoded;
     ASSERT_TRUE(deserialize_server_welcome(serialize_server_welcome(welcome), decoded));
     EXPECT_EQ(decoded.tick_rate, 64);
     EXPECT_EQ(decoded.catalog_hash, 0xCAFEF00Du);
+    EXPECT_EQ(decoded.map_hash, 0x0A9B0001u);
+
+    auto extra = serialize_server_welcome(welcome);
+    extra.push_back(0);
+    EXPECT_FALSE(deserialize_server_welcome(extra, decoded));
 
     welcome.tick_rate = 0; // impossible rate
     EXPECT_FALSE(deserialize_server_welcome(serialize_server_welcome(welcome), decoded));
@@ -195,10 +201,12 @@ TEST(Protocol, InputCommandCarriesZoomAndRejectsUnknownFlags) {
     InputCommand command;
     command.sequence = 1;
     command.zoom = true;
+    command.use = true;
     InputCommand decoded;
     auto bytes = serialize_input_command(command);
     ASSERT_TRUE(deserialize_input_command(bytes, decoded));
     EXPECT_TRUE(decoded.zoom);
+    EXPECT_TRUE(decoded.use);
 
     // flags byte follows magic(4) version(1) type(1) sequence(4) tick(4) wish_dir(12)
     bytes[26] |= 0x80;
@@ -228,8 +236,11 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     snapshot.score_counter_terrorists = 4;
     snapshot.phase_time_left = 42.5f;
     snapshot.bomb.planted = true;
+    snapshot.bomb.dropped = true;
     snapshot.bomb.position = {12.0f, -3.0f, 0.0f};
     snapshot.bomb.timer = 33.0f;
+    snapshot.bomb.plant_progress = 0.4f;
+    snapshot.bomb.defuse_progress = 0.25f;
     snapshot.bomb.planter_id = 5;
 
     PlayerSnapshot player;
@@ -240,6 +251,7 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     player.active_weapon = 17;
     player.primary_weapon = 17;
     player.secondary_weapon = 2;
+    player.equipment_weapon = 9;
     player.ammo = 29;
     player.reserve = 61;
     player.reloading = true;
@@ -249,6 +261,10 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     player.deaths = 4;
     player.ping_ms = 41;
     player.last_killer_id = 3;
+    player.has_bomb = true;
+    player.has_defuse_kit = true;
+    player.helmet = true;
+    player.spectate_target = 9;
     snapshot.players.push_back(player);
 
     WorldSnapshot decoded;
@@ -260,7 +276,10 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     EXPECT_EQ(decoded.score_counter_terrorists, snapshot.score_counter_terrorists);
     EXPECT_FLOAT_EQ(decoded.phase_time_left, snapshot.phase_time_left);
     EXPECT_TRUE(decoded.bomb.planted);
+    EXPECT_TRUE(decoded.bomb.dropped);
     EXPECT_FLOAT_EQ(decoded.bomb.timer, snapshot.bomb.timer);
+    EXPECT_FLOAT_EQ(decoded.bomb.plant_progress, 0.4f);
+    EXPECT_FLOAT_EQ(decoded.bomb.defuse_progress, 0.25f);
     EXPECT_EQ(decoded.bomb.planter_id, 5u);
     ASSERT_EQ(decoded.players.size(), 1u);
     EXPECT_EQ(decoded.players[0].team, 1);
@@ -269,6 +288,7 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     EXPECT_EQ(decoded.players[0].active_weapon, 17);
     EXPECT_EQ(decoded.players[0].primary_weapon, 17);
     EXPECT_EQ(decoded.players[0].secondary_weapon, 2);
+    EXPECT_EQ(decoded.players[0].equipment_weapon, 9);
     EXPECT_EQ(decoded.players[0].ammo, 29);
     EXPECT_EQ(decoded.players[0].reserve, 61);
     EXPECT_TRUE(decoded.players[0].reloading);
@@ -278,6 +298,21 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     EXPECT_EQ(decoded.players[0].deaths, 4);
     EXPECT_EQ(decoded.players[0].ping_ms, 41);
     EXPECT_EQ(decoded.players[0].last_killer_id, 3u);
+    EXPECT_TRUE(decoded.players[0].has_bomb);
+    EXPECT_TRUE(decoded.players[0].has_defuse_kit);
+    EXPECT_TRUE(decoded.players[0].helmet);
+    EXPECT_EQ(decoded.players[0].spectate_target, 9u);
+
+    TeamRequest team{3, kTeamSpectate};
+    TeamRequest decoded_team;
+    ASSERT_TRUE(deserialize_team_request(serialize_team_request(team), decoded_team));
+    EXPECT_EQ(decoded_team.sequence, 3u);
+    EXPECT_EQ(decoded_team.team, kTeamSpectate);
+
+    DisconnectRequest leave{11};
+    DisconnectRequest decoded_leave;
+    ASSERT_TRUE(deserialize_disconnect(serialize_disconnect(leave), decoded_leave));
+    EXPECT_EQ(decoded_leave.sequence, 11u);
 
     BuyRequest buy{9, 1};
     BuyRequest decoded_buy;
@@ -290,7 +325,10 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     ASSERT_TRUE(deserialize_select_weapon(serialize_select_weapon(select), decoded_select));
     EXPECT_EQ(decoded_select.sequence, 4u);
     EXPECT_EQ(decoded_select.slot, 2);
-    SelectWeaponRequest bad_slot{5, 3};
+    SelectWeaponRequest equipment{6, 3};
+    ASSERT_TRUE(deserialize_select_weapon(serialize_select_weapon(equipment), decoded_select));
+    EXPECT_EQ(decoded_select.slot, 3);
+    SelectWeaponRequest bad_slot{5, 4};
     EXPECT_FALSE(deserialize_select_weapon(serialize_select_weapon(bad_slot), decoded_select));
 
     PlantRequest plant{3, {1.0f, 2.0f, 0.0f}};

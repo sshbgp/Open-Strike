@@ -14,27 +14,28 @@ Priorities:
 
 ## Stage 1: Trustworthy shooting and netcode correctness (P0/P1)
 
-> **Progress, 2026-12-06** (commit `c298553`, CI passed; **Stage 1 not complete**; checklist in [report §9](implementation/STAGE_1_SHOT_SECURITY.md); [report](implementation/STAGE_1_SHOT_SECURITY.md), [tests](implementation/STAGE_1_TEST_REPORT.md)).
+> **Progress, 2026-12-06** (commit `c298553`, CI passed; then an uncommitted follow-up the same day. **Stage 1 is not complete.** Checklist in [report §9](implementation/STAGE_1_SHOT_SECURITY.md). Linux `linux-server-release`: `os_tests` 319/319. Windows `ai-test` was not run for the follow-up.)
 >
 > **Done:**
 > - item 1 (server seed);
 > - item 2 (server scope with 0.1 s scope-in);
 > - item 3 (server eye origin, non-finite rejection, shots resolved at their input tick);
-> - item 4 (tick rate and weapon-catalog hash; **the map hash is still open**);
-> - item 9 (convex bullet tracing, after `5078c6d`);
+> - item 4 (tick rate, weapon-catalog hash, and map fingerprint in the welcome; protocol v12);
+> - item 5 (other players' boxes in prediction);
+> - item 6 (catch-up only while inputs applied are behind ticks simulated; a gap holds the last wish and does not double-step the late command);
+> - item 7 (tick-lateness histogram; Windows asks for a 1 ms timer). The five-minute p99 measurement is still open;
 > - item 8 (no per-tick world copy: about 220 → about 30 µs per tick);
+> - item 9 (convex bullet tracing, after `5078c6d`);
 > - enemy money hidden;
-> - inputs no longer sent before the welcome, which removes a permanent 1–3 tick input delay at connect;
-> - protocol fuzzing is still open, but malformed, replayed, future, stale and old-version shots are tested.
+> - inputs no longer sent before the welcome;
+> - randomized protocol fuzz (`ShotSecurity.FuzzedPacketsDoNotCrashOrChangeState`);
+> - `PredictingClient` against `GameServer` through `SimulatedNetwork` at 0/50/100 ms and 2% loss, prediction error under 0.1 while walking into another player.
 >
 > **Still open in Stage 1:**
-> - item 5 (player boxes in prediction);
-> - item 6, now narrowed to jitter catch-up: bounded so total inputs processed ≤ ticks elapsed;
-> - item 7 (high-resolution timer and tick histogram);
-> - map hash;
-> - randomized protocol fuzz test;
-> - integration tests against the real server under latency, loss and jitter;
+> - the five-minute two-client runtime, including the tick-lateness p99 under 1 ms;
 > - per-client position culling: **deferred to Stage 7** (needs PVS), not a Stage 1 blocker.
+>
+> A command that fills a hole within 4 ticks is inserted in order (`RejectsDuplicatesAndOutOfOrderCommands`). A duplicate or an older tick is still rejected. 100 legitimate glock shots are accepted and 100 shots with each forged field (origin, direction length, direction pitch, weapon id) are rejected (`LegitimateShotsAreAcceptedAndForgedFieldsAreRejected`). Linux `os_tests` 347/347. Windows `ai-test` was not run.
 
 **Objectives:** the server, not the client, decides every random and state-dependent part of a shot. Prediction matches the real server.
 
@@ -73,14 +74,14 @@ Priorities:
 **Objectives:** a full bomb-defusal round is playable online.
 
 **Work, in dependency order:**
-1. Bomb entity: carrier in the snapshot, dropped on death, pick-up, drop key.
-2. Timed plant (hold use, about 3 s, cancel on move or release).
-3. Timed defuse (10 s, 5 s with a kit) and a defuse-kit purchase.
+1. ~~Bomb entity: carrier in the snapshot, dropped on death or timeout, pick-up, drop key.~~ Done 2026-12-06, protocol v13. Linux `os_tests` 324/324. Plant and defuse are still instant.
+2. ~~Timed plant (hold use, 3.125 s, cancel on move or release).~~ Done 2026-12-06, protocol v14. Linux `os_tests` 325/325. Defuse is still instant.
+3. ~~Timed defuse (10 s, 5 s with a kit) and a defuse-kit purchase.~~ Done 2026-12-06, protocol v15. Linux `os_tests` 327/327. The kit is not dropped for a teammate to pick up.
 4. ~~Weapon deploy time (M2.3).~~ Done 2026-12-06; see `core-game-roadmap.md` M2.3.
-5. Kevlar-only versus Kevlar+helmet.
-6. Team and spectate packet; server spectator state; spectator HUD (M6.1).
-7. Disconnect packet.
-8. Offline mode runs `game::Match` with bots (F-13), so competitive play works offline.
+5. ~~Kevlar-only versus Kevlar+helmet.~~ Done 2026-12-06, protocol v16. Linux `os_tests` 329/329. Kevlar is $650. Kevlar + helmet is $1000, or $350 to add the helmet.
+6. ~~Team and spectate packet; server spectator state; spectator HUD (M6.1).~~ Done 2026-12-06, protocol v17. Linux `os_tests` 330/330. First person, free camera and overview. A dropped spectator slot on the map is still open.
+7. ~~Disconnect packet.~~ Done 2026-12-06, protocol v18. Linux `os_tests` 333/333. A living player drops the bomb and both guns. An emptied live team loses. The 10 s timeout still does not end the round.
+8. ~~Offline mode runs `game::Match` with bots (F-13), so competitive play works offline.~~ Done 2026-12-06. `start_mode competitive` hosts a local server. Objective bots plant and defuse. They do not shoot. The Windows client was not compiled here.
 
 **Dependencies:** Stage 1 (inventory and packet path).
 
@@ -95,15 +96,15 @@ Priorities:
 
 > **Progress, 2026-12-06** (started early at the owner's request; Stage 1 still has open items):
 > - **Implemented and tested:** items 1, 2, 4 and the HE/flash part of 3 (`GrenadeServer.*`, `GrenadeProtocol.*` in `tests/networking/grenade_server_tests.cpp`). A runtime run with the dedicated server and two `net_client`s (`--throw-tick`) bought, threw and damaged both players through the server.
-> - **Not implemented:** smoke blocking anything on the server; molotov/incendiary and decoy (item 5); a networked throw test through `SimulatedNetwork`.
+> - **Implemented:** a throw delayed 50 ms on `SimulatedNetwork` is not applied early, then damages the other player (`GrenadeServer.ThrowThroughSimulatedNetworkDamagesTheOtherPlayer`). Molotov, incendiary and decoy are on the server (protocol v19). Smoke blocks bot sight and flashbangs.
 > - **Not tested in the game client by a person:** the online throw, buy cards and rendering in `game/client` are built but not manually played.
 
 **Work:**
 1. `throw_request` (the server uses its own eye position and view).
 2. Grenade entities and detonations in snapshots.
-3. HE damage, per-player flash strength, smoke volumes on the server (blocking bot vision).
+3. ~~HE damage, per-player flash strength, smoke volumes on the server (blocking bot vision).~~ Done 2026-12-06. A bloomed smoke blocks bot sight and flashbangs. Bullets and HE still pass through. The cloud blocks from 0.6 s after it pops until the last 1.5 s.
 4. Grenade purchases and inventory (at most 4, one per type).
-5. Then molotov / incendiary (fire area, damage over time, extinguished by smoke) and decoy.
+5. ~~Then molotov / incendiary (fire area, damage over time, extinguished by smoke) and decoy.~~ Done 2026-12-06, protocol v19. Linux `os_tests` 341/341. Fire ignores armor. A smoke puts the patch out, including one that pops the same tick. A decoy turns an idle objective bot that can see it. Offline practice still does not apply molotov damage locally.
 
 **Dependencies:** Stages 1 and 2 (inventory, purchases).
 
@@ -111,7 +112,7 @@ Priorities:
 - server tests: throw → bounce → detonate damage;
 - flash behind a wall gives 0;
 - smoke blocks bot line of sight;
-- a networked throw test through `SimulatedNetwork`.
+- ~~a networked throw test through `SimulatedNetwork`.~~ Done 2026-12-06. A 50 ms delay holds the throw, then the other player takes damage.
 
 **Done when:** all six grenade types work online with the server deciding damage and blindness.
 
@@ -119,11 +120,11 @@ Priorities:
 
 **Work:**
 1. Authored spray patterns plus a Weapon Maker pattern editor (M2.1).
-2. Accurate-speed inaccuracy curve (M2.2).
+2. ~~Accurate-speed inaccuracy curve (M2.2).~~ Done 2026-12-06. Moving inaccuracy is 0 until 34% of the weapon's max speed, then linear. Landing adds the airborne penalty and fades it over 0.25 s. There is no ladder, so there is no ladder penalty.
 3. Skeleton-attached hitboxes driven by the server pose (M2.4; needs the Stage 5 skeleton).
-4. Per-weapon sounds (sample-based, with the synthesized sounds kept as fallback).
-5. Roster expansion with one template per category: pistols, SMGs, rifles, snipers, shotguns, machine guns, Zeus.
-6. Remove orphan assets; make the AK-47 and the Default Rifle distinct, or retire one.
+4. Per-weapon sounds (sample-based, with the synthesized sounds kept as fallback). A synthesized `shot_<id>` clip is generated for every catalog gun, and `assets/audio/shot_<id>.wav` replaces it. Category clips remain the fallback. `shot_smg.wav`, `shot_lmg.wav` and `shot_zeus.wav` are authored samples. The other guns still use the synth. The synth is not in the Linux server suite. The Windows client compiled, and those wavs were not played.
+5. ~~Roster expansion with one template per category: pistols, SMGs, rifles, snipers, shotguns, machine guns, Zeus.~~ Templates are in the catalog as of 2026-12-06 (protocol v20 for the Zeus). Compact SMG and Squad Gun have their own world meshes and viewmodel rigs. The Zeus is equipment, both teams, $200, one charge, 160-unit range, and it is not dropped. It has its own short pronged mesh.
+6. ~~Remove orphan assets; make the AK-47 and the Default Rifle distinct, or retire one.~~ The rifles are distinct as of 2026-12-06. AK-47 is attackers only (36 damage, 600 rpm, $2700). Defender Rifle is defenders only (32 damage, 640 rpm, $2900). Orphan `pistol` / `sniper` / `knife` glbs are still unused.
 
 **Dependencies:** Stage 1 (catalog hash), part of Stage 5.
 
@@ -212,18 +213,18 @@ Then optimise:
 | 1 | ~~Server-derived spread seed~~ (done, `c298553`) | P0 | 1 |
 | 2 | ~~Server-side scope state~~ (done) | P0 | 1 |
 | 3 | ~~Shot origin from the server eye; reject non-finite vectors~~ (done) | P1 | 1 |
-| 4 | Welcome carries ~~tick rate, catalog hash~~ (done) and map hash (open) | P1 | 1 |
-| 5 | `GameServer` + `PredictingClient` integration tests (loopback done; latency, loss open) | P1 | 1 |
-| 6 | Player boxes in prediction | P1 | 1 |
-| 7 | Bullet tracing against convex brushes | P1 | 1 |
-| 8 | High-resolution server timer plus tick histogram | P1 | 1/9 |
+| 4 | ~~Welcome carries tick rate, catalog hash and map hash~~ (done, protocol v12) | P1 | 1 |
+| 5 | ~~`GameServer` + `PredictingClient` at 0/50/100 ms and 2% loss~~ (done on Linux). ~~Forged-field shot batch~~ (done, Linux `os_tests`) | P1 | 1 |
+| 6 | ~~Player boxes in prediction~~ (done) | P1 | 1 |
+| 7 | ~~Bullet tracing against convex brushes~~ (done, `5078c6d`) | P1 | 1 |
+| 8 | Tick histogram and Windows 1 ms timer (done). Five-minute p99 under 1 ms not measured | P1 | 1/9 |
 | 9 | ~~Remove the per-tick collision-world copy~~ (done) | P1 | 1 |
-| 10 | Input queue depth control | P1 | 1 |
-| 11 | Bomb entity (carry, drop, pick up) | P1 | 2 |
-| 12 | Timed plant, timed defuse, defuse kit | P1 | 2 |
+| 10 | ~~Input queue depth control~~ (done). A command that fills a hole within 4 ticks is kept | P1 | 1 |
+| 11 | ~~Bomb entity (carry, drop, pick up)~~ (done, protocol v13) | P1 | 2 |
+| 12 | Timed plant and timed defuse done (protocol v15). A dropped kit on the ground is still open | P1 | 2 |
 | 13 | ~~Weapon deploy time~~ (done) | P1 | 2 |
-| 14 | Offline competitive mode on `game::Match` | P1 | 2 |
-| 15 | Server-side grenades (HE, flash, smoke): HE/flash/smoke simulated on the server, smoke has no server effect yet | P1 | 3 |
+| 14 | ~~Offline competitive mode on `game::Match`~~ (done, local server + objective bots) | P1 | 2 |
+| 15 | ~~Server-side grenades~~ (protocol v19, including a delayed throw through `SimulatedNetwork`) | P1 | 3 |
 | 16 | Authored spray patterns plus pattern editor | P1 | 4 |
 | 17 | Client smoke test and asset validator in CI | P1 | 9/6 |
 | 18 | Per-client snapshot filtering (enemy money done; positions need PVS) | P2 | 1/7 |
@@ -232,10 +233,7 @@ Then optimise:
 
 ## First feature to implement
 
-**Stage 1, items 1–3: the shot trust fix.**
-- It is small (one server function, one protocol field, about 4 tests).
-- It closes the two P0 holes.
-- It sets the pattern (the client asks, the server decides) that grenades, the bomb and new weapons will reuse.
+**Retire the unused pistol, sniper and knife glbs.** The Compact SMG, the Squad Gun and the Zeus each have their own world mesh and viewmodel rig. `shot_smg.wav`, `shot_lmg.wav` and `shot_zeus.wav` are authored samples. Orphan viewmodel glbs (`pistol`, `sniper`, `knife`) are still unused. Linux `os_tests` 350/350. The five-minute two-client p99 is still unmeasured.
 
 ## Test commands
 

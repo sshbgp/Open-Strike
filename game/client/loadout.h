@@ -23,7 +23,7 @@ class LocalLoadout {
     // Knife + team pistol, pistol in hand (team: 1 attackers, 2 defenders).
     void reset_defaults(uint8_t team) {
         team_ = team;
-        slots_ = {kNoWeapon, kNoWeapon, kNoWeapon};
+        slots_.fill(kNoWeapon);
         give(default_melee(team), false);
         give(default_pistol(team), true);
     }
@@ -41,17 +41,18 @@ class LocalLoadout {
         }
     }
 
-    // Removes the held gun (knives stay) and switches to the best remaining slot. Returns the
+    // Removes the held gun (the knife and equipment stay) and switches to the best remaining slot. Returns the
     // dropped weapon with its ammo, or kNoWeapon when nothing can be dropped.
     WeaponId drop_active(WeaponState& dropped) {
         const WeaponId id = slots_[index(active_)];
-        if (!is_valid_weapon(id) || active_ == WeaponSlot::melee) {
+        if (!is_valid_weapon(id) || active_ == WeaponSlot::melee ||
+            active_ == WeaponSlot::equipment) {
             return kNoWeapon;
         }
         dropped = states_[index(active_)];
         slots_[index(active_)] = kNoWeapon;
-        for (const WeaponSlot next :
-             {WeaponSlot::primary, WeaponSlot::secondary, WeaponSlot::melee}) {
+        for (const WeaponSlot next : {WeaponSlot::primary, WeaponSlot::secondary,
+                                      WeaponSlot::equipment, WeaponSlot::melee}) {
             if (select(next)) {
                 break;
             }
@@ -88,8 +89,8 @@ class LocalLoadout {
             slot = previous_;
             return true;
         }
-        for (const WeaponSlot next :
-             {WeaponSlot::primary, WeaponSlot::secondary, WeaponSlot::melee}) {
+        for (const WeaponSlot next : {WeaponSlot::primary, WeaponSlot::secondary,
+                                      WeaponSlot::equipment, WeaponSlot::melee}) {
             if (next != active_ && has(next)) {
                 slot = next;
                 return true;
@@ -99,9 +100,11 @@ class LocalLoadout {
     }
 
     // Mirrors the authoritative inventory. A slot whose weapon changed gets a fresh state.
-    void sync_from_server(WeaponId active, WeaponId primary, WeaponId secondary) {
+    void sync_from_server(WeaponId active, WeaponId primary, WeaponId secondary,
+                          WeaponId equipment = kNoWeapon) {
         sync_slot(WeaponSlot::primary, primary);
         sync_slot(WeaponSlot::secondary, secondary);
+        sync_slot(WeaponSlot::equipment, equipment);
         if (slots_[index(WeaponSlot::melee)] == kNoWeapon) {
             give(default_melee(team_), false);
         }
@@ -186,8 +189,9 @@ class LocalLoadout {
     }
 
     std::vector<Weapon> arsenal_;
-    std::array<WeaponId, 3> slots_{kNoWeapon, kNoWeapon, kNoWeapon};
-    std::array<WeaponState, 3> states_{};
+    std::array<WeaponId, static_cast<std::size_t>(WeaponSlot::count)> slots_{
+        kNoWeapon, kNoWeapon, kNoWeapon, kNoWeapon};
+    std::array<WeaponState, static_cast<std::size_t>(WeaponSlot::count)> states_{};
     uint8_t team_ = 2;
     WeaponSlot active_ = WeaponSlot::secondary;
     WeaponSlot previous_ = WeaponSlot::melee;

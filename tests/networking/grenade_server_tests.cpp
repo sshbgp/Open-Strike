@@ -1,6 +1,7 @@
 // Server-authoritative grenades (protocol v11): inventory, throws, simulation and effects are
 // decided by GameServer; the client only sends the aim.
 #include "engine/networking/protocol.h"
+#include "engine/networking/simulated_network.h"
 #include "engine/weapons/grenade.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "server/simulation/game_server.h"
@@ -20,6 +21,9 @@ using namespace ose::net;
 constexpr uint8_t kHe = 0;
 constexpr uint8_t kFlash = 1;
 constexpr uint8_t kSmoke = 2;
+constexpr uint8_t kMolotov = 3;
+constexpr uint8_t kIncendiary = 4;
+constexpr uint8_t kDecoy = 5;
 
 [[nodiscard]] MovementRules rules128() {
     MovementRules rules;
@@ -92,7 +96,8 @@ struct Arena {
     }
     void buy(const Endpoint& who, uint8_t grenade) {
         deliver(game, who,
-                serialize_buy_request({1, static_cast<uint8_t>(kBuyGrenadeFirst + grenade)}));
+                serialize_buy_request(
+                    {1, grenade_buy_code(static_cast<GrenadeType>(grenade))}));
     }
     // Throws on A's latest input tick and resolves it on the next tick.
     void throw_a(uint8_t grenade, Vec3 direction, bool lob = false) {
@@ -137,7 +142,7 @@ TEST(GrenadeServer, BuyRespectsPricesAndCarryLimits) {
     arena.buy(arena.a, kFlash);
     arena.buy(arena.a, kFlash); // limit 2
     arena.buy(arena.a, kSmoke);
-    EXPECT_EQ(arena.A().grenades, (std::array<uint8_t, 3>{1, 2, 1}));
+    EXPECT_EQ(arena.A().grenades, (std::array<uint8_t, kGrenadeTypes>{1, 2, 1}));
     EXPECT_EQ(arena.money_a(), start - kGrenadePrice[0] - 2 * kGrenadePrice[1] - kGrenadePrice[2]);
     EXPECT_EQ(arena.A().actions_rejected, 2u);
 }
@@ -218,6 +223,46 @@ TEST(GrenadeServer, FlashBlindsOnlyPlayersWithLineOfSight) {
     walled.step(kFuseTicks, 180.0f);
     EXPECT_EQ(walled.B().flash_serial, 0);
     EXPECT_EQ(walled.A().flash_serial, 1); // the thrower sees his own flash
+}
+
+TEST(GrenadeServer, SmokeBlocksBotSightAndFlash) {
+    Arena arena{arena_config(Vec3{0.0f, 300.0f, 0.0f})};
+    const Vec3 eye_b = arena.B().state.position + Vec3{0.0f, 0.0f, 64.0f};
+    const Vec3 through = arena.A().state.position + Vec3{0.0f, 0.0f, 64.0f};
+    const Vec3 beside = eye_b + Vec3{400.0f, 0.0f, 0.0f};
+
+    arena.buy(arena.a, kSmoke);
+    arena.throw_a(kSmoke, kDown);
+    for (int i = 0; i < 6 * 128 &&
+                    (arena.game.grenades().empty() || arena.game.grenades().front().detonated_at < 0.0);
+         ++i) {
+        arena.step();
+    }
+    ASSERT_FALSE(arena.game.grenades().empty());
+    ASSERT_GE(arena.game.grenades().front().detonated_at, 0.0);
+    EXPECT_TRUE(arena.game.bot_can_see(eye_b, through)); // popped, still blooming
+
+    arena.step(static_cast<int>(kSmokeBloomSeconds * 128.0f) + 4);
+    EXPECT_FALSE(arena.game.bot_can_see(eye_b, through));
+    EXPECT_TRUE(arena.game.bot_can_see(eye_b, beside));
+
+    arena.buy(arena.a, kFlash);
+    arena.throw_a(kFlash, kDown);
+    arena.step(kFuseTicks, -90.0f); // B looks back at the cloud
+    EXPECT_EQ(arena.B().flash_serial, 0);
+    EXPECT_EQ(arena.B().flash_amount, 0);
+
+    // The cloud has thinned out: the same look is clear again, and a wall still blocks.
+    arena.step(static_cast<int>(kSmokeDuration * 128.0f));
+    EXPECT_TRUE(arena.game.bot_can_see(eye_b, through));
+
+    GameServerConfig walled = arena_config(Vec3{0.0f, 300.0f, 0.0f});
+    StaticMaterialBox wall;
+    wall.box = Aabb{{-20.0f, 40.0f, 0.0f}, {20.0f, 80.0f, 200.0f}};
+    walled.combat_walls.push_back(wall);
+    GameServer behind{walled, rules128(), CollisionWorld{}};
+    EXPECT_FALSE(behind.bot_can_see({0.0f, 0.0f, 64.0f}, {0.0f, 300.0f, 64.0f}));
+    EXPECT_TRUE(behind.bot_can_see({0.0f, 0.0f, 64.0f}, {200.0f, 0.0f, 64.0f}));
 }
 
 TEST(GrenadeServer, SmokeDeploysAtRestAndExpires) {
@@ -317,7 +362,7 @@ TEST(GrenadeProtocol, ThrowRequestRoundTripsAndRejectsBadValues) {
     EXPECT_EQ(peek_packet_type(serialize_throw_request(request)), PacketType::throw_grenade);
 
     std::vector<uint8_t> bytes = serialize_throw_request(request);
-    bytes[14] = 3; // unknown grenade type (header 6 + sequence 4 + tick 4)
+    bytes[14] = static_cast<uint8_t>(GrenadeType::count); // past the last grenade type
     EXPECT_FALSE(deserialize_throw_request(bytes, parsed));
     bytes = serialize_throw_request(request);
     bytes.back() = 2; // lob flag must be 0 or 1
@@ -341,16 +386,20 @@ TEST(GrenadeProtocol, SnapshotCarriesGrenadesCountsAndFlash) {
     player.flash_amount = 200;
     snapshot.players.push_back(player);
     snapshot.grenades.push_back({42, kSmoke, GrenadeState::smoking, {1.0f, 2.0f, 3.0f}, 3});
+    snapshot.grenades.push_back({43, kMolotov, GrenadeState::burning, {4.0f, 5.0f, 6.0f}, 3});
+    snapshot.grenades.push_back({44, kDecoy, GrenadeState::decoying, {7.0f, 8.0f, 9.0f}, 3});
     WorldSnapshot parsed;
     ASSERT_TRUE(deserialize_snapshot(serialize_snapshot(snapshot), parsed));
     ASSERT_EQ(parsed.players.size(), 1u);
-    EXPECT_EQ(parsed.players[0].grenades, (std::array<uint8_t, 3>{1, 2, 1}));
+    EXPECT_EQ(parsed.players[0].grenades, (std::array<uint8_t, kGrenadeTypes>{1, 2, 1}));
     EXPECT_EQ(parsed.players[0].flash_serial, 5);
     EXPECT_EQ(parsed.players[0].flash_amount, 200);
-    ASSERT_EQ(parsed.grenades.size(), 1u);
+    ASSERT_EQ(parsed.grenades.size(), 3u);
     EXPECT_EQ(parsed.grenades[0].id, 42);
     EXPECT_EQ(parsed.grenades[0].state, GrenadeState::smoking);
     EXPECT_EQ(parsed.grenades[0].thrower_id, 3u);
+    EXPECT_EQ(parsed.grenades[1].state, GrenadeState::burning);
+    EXPECT_EQ(parsed.grenades[2].state, GrenadeState::decoying);
 
     std::vector<uint8_t> bytes = serialize_snapshot(snapshot);
     bytes.push_back(0);
@@ -375,4 +424,150 @@ TEST(GrenadeServer, HeKillIsCreditedToTheThrower) {
     EXPECT_EQ(arena.B().last_killer_id, arena.A().player_id);
     EXPECT_EQ(arena.game.match().find_player(arena.A().player_id)->kills, 1);
     EXPECT_GE(arena.money_a(), money_before + kHeKillReward);
+}
+
+TEST(GrenadeServer, FireAndDecoyAreBoughtByTheRightTeam) {
+    Arena arena{arena_config(Vec3{600.0f, 0.0f, 0.0f})};
+    const int32_t start_a = arena.money_a();
+    const int32_t start_b = arena.game.match().find_player(arena.B().player_id)->money;
+    arena.buy(arena.a, kMolotov);
+    arena.buy(arena.a, kMolotov);    // limit 1
+    arena.buy(arena.a, kIncendiary); // terrorists cannot
+    arena.buy(arena.a, kDecoy);
+    arena.buy(arena.b, kIncendiary);
+    arena.buy(arena.b, kMolotov); // counter-terrorists cannot
+    arena.buy(arena.b, kDecoy);
+    EXPECT_EQ(arena.A().grenades[kMolotov], 1);
+    EXPECT_EQ(arena.A().grenades[kIncendiary], 0);
+    EXPECT_EQ(arena.A().grenades[kDecoy], 1);
+    EXPECT_EQ(arena.B().grenades[kIncendiary], 1);
+    EXPECT_EQ(arena.B().grenades[kMolotov], 0);
+    EXPECT_EQ(arena.B().grenades[kDecoy], 1);
+    EXPECT_EQ(arena.money_a(), start_a - kGrenadePrice[kMolotov] - kGrenadePrice[kDecoy]);
+    EXPECT_EQ(start_b - arena.game.match().find_player(arena.B().player_id)->money,
+              kGrenadePrice[kIncendiary] + kGrenadePrice[kDecoy]);
+    EXPECT_EQ(arena.A().actions_rejected, 2u);
+    EXPECT_EQ(arena.B().actions_rejected, 1u);
+}
+
+TEST(GrenadeServer, MolotovBurnsTheThrowerAndIgnoresArmor) {
+    Arena arena{arena_config(Vec3{600.0f, 0.0f, 0.0f})};
+    deliver(arena.game, arena.a, serialize_buy_request({1, kBuyBodyArmor}));
+    arena.buy(arena.a, kMolotov);
+    ASSERT_EQ(arena.A().armor, 100.0f);
+    arena.throw_a(kMolotov, kDown);
+    for (int i = 0; i < 3 * 128 && (arena.game.grenades().empty() ||
+                                    arena.game.grenades().front().detonated_at < 0.0);
+         ++i) {
+        arena.step();
+    }
+    ASSERT_FALSE(arena.game.grenades().empty());
+    EXPECT_EQ(arena.game.build_snapshot().grenades.front().state, GrenadeState::burning);
+    const float health_at_pop = arena.A().health;
+    arena.step(128);
+    EXPECT_LT(arena.A().health, health_at_pop - 20.0f); // the patch rests a short throw from his feet
+    EXPECT_GT(arena.A().health, 0.0f);
+    EXPECT_EQ(arena.A().armor, 100.0f);
+    EXPECT_EQ(arena.B().health, 100.0f);
+}
+
+TEST(GrenadeServer, SmokePutsOutAMolotovBeforeItBurns) {
+    Arena arena{arena_config(Vec3{600.0f, 0.0f, 0.0f})};
+    arena.buy(arena.a, kSmoke);
+    arena.throw_a(kSmoke, kDown);
+    for (int i = 0; i < 6 * 128 && (arena.game.grenades().empty() ||
+                                    arena.game.grenades().front().detonated_at < 0.0);
+         ++i) {
+        arena.step();
+    }
+    ASSERT_EQ(arena.game.build_snapshot().grenades.front().state, GrenadeState::smoking);
+    arena.buy(arena.a, kMolotov);
+    arena.throw_a(kMolotov, kDown);
+    for (int i = 0; i < 3 * 128; ++i) {
+        arena.step();
+    }
+    ASSERT_EQ(arena.game.grenades().size(), 1u);
+    EXPECT_EQ(arena.game.grenades().front().grenade.type, GrenadeType::smoke);
+    EXPECT_EQ(arena.A().health, 100.0f);
+}
+
+TEST(GrenadeServer, DecoyDrawsAnIdleBotThatCanSeeIt) {
+    GameServerConfig config = arena_config(Vec3{0.0f, 300.0f, 0.0f});
+    config.max_clients = 4;
+    Arena arena{config};
+    ASSERT_NE(arena.game.add_bot(game::Team::counter_terrorists, "Ear", true), 0u);
+    arena.buy(arena.a, kDecoy);
+    arena.throw_a(kDecoy, kDown);
+    bool decoying = false;
+    for (int i = 0; i < 3 * 128 && !decoying; ++i) {
+        arena.step();
+        for (const GrenadeSnapshot& grenade : arena.game.build_snapshot().grenades) {
+            decoying = decoying || grenade.state == GrenadeState::decoying;
+        }
+    }
+    ASSERT_TRUE(decoying);
+    arena.step(); // drive_bot already ran on the tick the decoy started
+    const ClientSession* ear = nullptr;
+    for (const ClientSession& session : arena.game.sessions()) {
+        if (session.bot) {
+            ear = &session;
+        }
+    }
+    ASSERT_NE(ear, nullptr);
+    EXPECT_NEAR(ear->last_yaw_degrees, -90.0f, 12.0f);
+
+    GameServerConfig walled = arena_config(Vec3{0.0f, 300.0f, 0.0f});
+    walled.max_clients = 4;
+    StaticMaterialBox wall;
+    wall.box = Aabb{{-500.0f, 40.0f, 0.0f}, {500.0f, 80.0f, 200.0f}};
+    walled.combat_walls.push_back(wall);
+    Arena blocked{walled};
+    ASSERT_NE(blocked.game.add_bot(game::Team::counter_terrorists, "Ear", true), 0u);
+    blocked.buy(blocked.a, kDecoy);
+    blocked.throw_a(kDecoy, kDown);
+    for (int i = 0; i < 3 * 128; ++i) {
+        blocked.step();
+    }
+    blocked.step();
+    const ClientSession* deaf = nullptr;
+    for (const ClientSession& session : blocked.game.sessions()) {
+        if (session.bot) {
+            deaf = &session;
+        }
+    }
+    ASSERT_NE(deaf, nullptr);
+    EXPECT_NEAR(deaf->last_yaw_degrees, 0.0f, 0.1f);
+}
+
+TEST(GrenadeServer, ThrowThroughSimulatedNetworkDamagesTheOtherPlayer) {
+    Arena arena{arena_config(Vec3{80.0f, 0.0f, 0.0f})};
+    arena.buy(arena.a, kHe);
+    SimulatedNetwork link{{50.0, 0.0, 0.0}, 7};
+
+    ThrowRequest request;
+    request.sequence = 1;
+    request.client_tick = arena.tick;
+    request.grenade = kHe;
+    request.direction = normalized(kDown);
+    double now = 0.0;
+    link.send(serialize_throw_request(request), now);
+
+    bool accepted = false;
+    for (int i = 0; i < 16 && !accepted; ++i) {
+        now += 1.0 / 128.0;
+        for (const std::vector<uint8_t>& packet : link.receive(now)) {
+            deliver(arena.game, arena.a, packet);
+        }
+        if (i < 5) {
+            EXPECT_EQ(arena.A().throws_accepted, 0u);
+            EXPECT_TRUE(arena.game.grenades().empty());
+        }
+        arena.step();
+        accepted = arena.A().throws_accepted == 1u;
+    }
+    EXPECT_EQ(arena.A().throws_accepted, 1u);
+    EXPECT_EQ(arena.A().grenades[kHe], 0u);
+    arena.step(kFuseTicks);
+    EXPECT_LT(arena.B().health, 100.0f);
+    EXPECT_EQ(arena.B().last_killer_id, 0u); // hurt, not killed, at 80 units
 }

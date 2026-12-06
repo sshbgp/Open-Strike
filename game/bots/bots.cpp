@@ -155,16 +155,7 @@ const std::vector<std::string>& bot_names() {
 }
 
 bool smoke_blocks(const Vec3& from, const Vec3& to, const std::vector<Vec3>& smokes, float radius) {
-    const Vec3 segment = to - from;
-    const float length_sq = std::max(dot(segment, segment), 1e-6f);
-    for (const Vec3& centre : smokes) {
-        const float t = std::clamp(dot(centre - from, segment) / length_sq, 0.0f, 1.0f);
-        const Vec3 closest = from + segment * t;
-        if (length_squared(centre - closest) < radius * radius) {
-            return true;
-        }
-    }
-    return false;
+    return smoke_blocks_sight(from, to, smokes, radius);
 }
 
 bool line_of_sight(const CollisionWorld& world, const Vec3& from, const Vec3& to) {

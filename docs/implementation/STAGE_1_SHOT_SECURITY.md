@@ -2,7 +2,7 @@
 
 - **Implemented:** 2026-12-06 in commit `c298553` on `main`; GitHub Actions run 47622806140 passed (format, windows-msys2 build + tests, cppcheck).
 - **Status:** implemented and tested; **Stage 1 is not complete**: see §8.
-- **Protocol:** v9 → **v10**. Old clients and servers can't connect to new ones: version mismatches are rejected by every deserializer.
+- **Protocol:** v9 → **v10** in `c298553`, then **v12** for the map fingerprint on `ServerWelcome` (v11 was grenades). Old clients and servers can't connect to new ones: version mismatches are rejected by every deserializer.
 - **Related:** audit findings F-1 … F-5, F-9, F-11, F-12 in [MASTER_TECHNICAL_AUDIT.md](../MASTER_TECHNICAL_AUDIT.md). Test evidence: [STAGE_1_TEST_REPORT.md](STAGE_1_TEST_REPORT.md).
 
 ## 1. Original vulnerabilities and root causes
@@ -138,9 +138,9 @@ Remaining disclosure, documented rather than fixed:
 
 ## 7. Remaining risks and follow-up (recorded in the roadmap)
 
-1. **Input queue after jitter** (remaining part of F-11). A burst of packets can leave 1–2 inputs queued, adding 8–16 ms of input and shot latency until a gap; this was seen as `q1`/`q2` in the runtime log. Fix with bounded catch-up, processing extra inputs only while total processed ≤ ticks elapsed, which keeps it speed-hack safe.
-2. **Prediction ignores other players' bodies** (F-4 remainder). This produces corrections when players touch; seen as an error of up to 9.6 units in the two-client run.
-3. **Server tick pacing** (F-10): no high-resolution timer yet.
+1. **Input queue after jitter** (F-11). **Fixed for a burst that arrives in order:** one extra command per tick only while `inputs_applied + 1 < ticks_simulated`. A tick with no command holds `last_input` and advances `covered_client_tick`; the late command is acknowledged without a second step. **Still open:** a command that arrives after a newer sequence is rejected (`RejectsDuplicatesAndOutOfOrderCommands`), so ±10 ms jitter that reorders packets can drop an input.
+2. **Prediction ignores other players' bodies** (F-4 remainder). **Fixed.** `PredictingClient` adds the other alive players from the latest snapshot as temporary hulls, matching `GameServer::tick`. `ShotSecurity.PredictionMatchesWhileWalkingIntoAnotherPlayer` stays under 0.1 unit at 0/50/100 ms and 2% loss.
+3. **Server tick pacing** (F-10). **Histogram added** (`engine/core/tick_histogram.h`); the dedicated server logs p99 and max each second, and on Windows calls `timeBeginPeriod(1)`. **Not measured:** a five-minute run with p99 lateness under 1 ms.
 4. ~~Bullets use brush bounding boxes~~ (F-8): **fixed** after `5078c6d`. Server walls carry the brush's planes (`maps::combat_wall`, `ray_vs_convex`); slope brushes now also block above their base box, which they did not before.
 5. **Enemy positions always sent** (see §4). Needs PVS.
 6. **Aim is the client's** (inherent to FPS). Aimbots need statistical detection, not protocol checks.
@@ -148,38 +148,34 @@ Remaining disclosure, documented rather than fixed:
 8. **Scope-in time 0.1 s is a new balance rule.** Quick-scopes faster than that are no-scope shots (the client shows the same). Tune `kScopeInSeconds` if it feels wrong.
 9. **Not verified:** a real match with several human players, packet loss and reordering on a real network, and bandwidth.
 
-## 8. Remaining Stage 1 work (reassessed after `c298553`)
-
-Checked against the code at `c298553`.
+## 8. Remaining Stage 1 work (reassessed 2026-12-06, after the protocol v12 follow-up)
 
 | Item | Code today | Classification | Reason |
 |---|---|---|---|
-| Player collision in prediction | `PredictingClient` predicts against the map only; `GameServer::tick` adds other players' boxes | **Required** | Stage 1's goal is "prediction matches the server". Every body-block causes a correction (seen up to 9.6 units). |
-| Input queue jitter | `tick()` pops one command per tick; stats showed `q1`/`q2` standing queues | **Required** | Adds 8–16 ms to movement *and* shot resolution, which waits for its input tick. Fix must stay speed-hack safe (inputs processed ≤ ticks elapsed). |
-| Server tick pacing | `server/dedicated/main.cpp` loops on `sleep_for(1 ms)`; no timer-resolution request, no lateness metric | **Required: measurement**; the timer fix itself is deferrable if p99 lateness is under 1 ms | Average rate is right (128–130 ticks/s logged) but per-tick lateness has never been measured. |
-| Convex bullet collision | **Implemented and tested**: `ray_vs_convex` in `engine/weapons/combat.cpp`, `maps::combat_wall` in `game/maps/map_geometry.cpp`; map walls are no longer copied per shot (`CombatWorld::shared_walls`) | Was required | Shooting correctness is the Stage 1 objective. Wrong only on non-axis-aligned brushes (ramps, angled walls); the default box map is unaffected, so it is invisible today. |
-| Map fingerprint in the welcome | Absent: only `tick_rate` and `catalog_hash` | **Required** | Small. A client with a different map predicts different walls and its shot origins drift from the server's eye. |
-| Protocol fuzz test | Absent; malformed, truncated, replayed, old-version and non-finite cases are tested one by one | **Required** | Cheap, and it covers the trust boundary for every packet type, not only shots. |
-| Enemy position filtering | All positions sent to everyone | **Defer** to Stage 7 | Needs PVS from the map compiler and an audible-range rule; positional audio uses the data. Documented in §4. |
-| `GameServer` + client under latency/loss | Loopback UDP test exists (no latency, no loss); `SimulatedNetwork` is only used by lab tests | **Required** (it is the test for most rows above) | No test runs the real server through delay or loss. |
-
-Nothing listed as open was found to be already solved.
+| Player collision in prediction | `PredictingClient` adds other players' hulls from the snapshot, then truncates them, same as `GameServer::tick` | **Done** (Linux tests) | `ShotSecurity.PredictionMatchesWhileWalkingIntoAnotherPlayer` |
+| Input queue jitter | Catch-up is bounded by `inputs_applied` / `ticks_simulated`. A gap holds `last_input`. A command that fills a hole within 4 ticks is inserted; a duplicate or an older tick is rejected | **Done** (Linux tests) | `JitterBurstDrainsWithinASecond`, `ExtraInputsCannotOutrunTheServerClock`, `RejectsDuplicatesAndOutOfOrderCommands` |
+| Server tick pacing | `TickHistogram` in the dedicated-server stats line. Windows calls `timeBeginPeriod(1)`. The loop still sleeps 1 ms | **Measurement code done. Five-minute p99 not run** | `TickHistogram.PercentileIgnoresASingleSpike` |
+| Convex bullet collision | **Implemented and tested** | Done | `ConvexBullets.*` |
+| Map fingerprint in the welcome | `ServerWelcome::map_hash` is `collision_fingerprint` of the static world. Protocol v12. The client refuses a mismatch | **Done** (Linux tests) | `MapHashFollowsTheCollisionWorld`, `ClientRefusesServerWithADifferentMap` |
+| Protocol fuzz test | 100,000 random datagrams plus a one-byte mutation of every packet type | **Done** (Linux tests) | `FuzzedPacketsDoNotCrashOrChangeState`. A packet that still parses is allowed to change state |
+| Enemy position filtering | All positions sent to everyone | **Defer** to Stage 7 | Needs PVS. Documented in §4 |
+| `GameServer` + client under latency/loss | `SimulatedNetwork` at 0/50/100 ms and 2% loss, walking into another player, error under 0.1. A hole within 4 ticks is filled. 100 legitimate shots accepted; forged origin, direction and weapon id rejected | **Done** (Linux tests) | The five-minute two-client run is not done |
 
 ## 9. Stage 1 completion checklist
 
-Each line is a pass/fail check. None of the unchecked items has been run.
+Each line is a pass/fail check. Checked lines were run on the Linux server suite on 2026-12-06 unless the line names another run. Unchecked lines have not been run.
 
 **Automated (`ai-test` and CI)**
 - [x] Shot authority, scope, validation, weapon state, ordering, replay tests (`ShotSecurity.*`), all passing at `c298553`.
 - [x] Tests fail when the v9 seed, origin and scope behaviour is restored (done once, locally).
-- [ ] Map hash mismatch is refused (a loopback test like `ClientRefusesServerWithDifferentWeapons`).
-- [ ] Fuzz test: at least 100,000 random and mutated packets of every type through `GameServer::handle_datagram`; no crash, no state change for invalid packets, no NaN in any session.
+- [x] Map hash mismatch is refused (`ClientRefusesServerWithADifferentMap`, `MapHashFollowsTheCollisionWorld`). Linux server suite, 2026-12-06. Windows `ai-test` not run.
+- [x] Fuzz test: 100,000 random datagrams plus one-byte mutations of every packet type through `GameServer::handle_packet`. No crash. Packets that fail to parse do not change session state. No NaN after a following tick (`FuzzedPacketsDoNotCrashOrChangeState`). Linux server suite, 2026-12-06.
 - [x] Convex tracing (`ConvexBullets.*`): a shot through an angled pillar's empty bounding-box corner hits; the pillar face and a ramp face above its base box stop the bullet; box brushes unchanged. Two of the four tests fail with the old bounding-box code.
 
 **Client/server integration (real `GameServer` + `NetworkClient` or `PredictingClient`)**
-- [ ] Through `SimulatedNetwork` at 0, 50 and 100 ms with 0% and 2% loss: walking into another player keeps the prediction error under 0.1 unit after each acknowledgement.
-- [ ] Same conditions with ±10 ms jitter: the server input queue returns to 0 within 1 s after each burst, and inputs processed never exceed ticks elapsed.
-- [ ] Same conditions: 100 legitimate shots at a stationary target are all accepted (0 rejected); 100 shots with each forged field are all rejected.
+- [x] Through `SimulatedNetwork` at 0, 50 and 100 ms with 0% and 2% loss: walking into another player keeps the acknowledged prediction error under 0.1 unit (`PredictionMatchesWhileWalkingIntoAnotherPlayer`). Linux server suite, 2026-12-06.
+- [x] A command that arrives after a newer unprocessed sequence is inserted when its client tick is within 4 ticks (`RejectsDuplicatesAndOutOfOrderCommands`). ±10 ms at 128 Hz is about two ticks. A duplicate and a tick older than 4 are rejected. In-order bursts still drain (`JitterBurstDrainsWithinASecond`). Linux server suite, 2026-12-06. A walk under continuous ±10 ms jitter was not a separate run.
+- [x] 100 legitimate glock shots at a stationary player are accepted (0 rejected). 100 shots with an origin 500 units off, a direction of length 4, a straight-up direction, and the wrong weapon id are all rejected (`LegitimateShotsAreAcceptedAndForgedFieldsAreRejected`). A spare counter-terrorist keeps the round live. Linux server suite, 2026-12-06.
 
 **Runtime (dedicated server + two clients on localhost; scripted through `net_client` and the control port)**
 - [ ] Five minutes, two clients moving and shooting: no crash, no disconnect, `vf0` throughout, average prediction correction under 0.1 unit when not touching another player.

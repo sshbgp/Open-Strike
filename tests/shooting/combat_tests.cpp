@@ -112,6 +112,42 @@ TEST(Combat, ArmorReducesBodyDamage) {
     EXPECT_NEAR(world.targets.front().armor, 92.5f, 1.0e-3f);
 }
 
+TEST(Combat, HelmetIsRequiredForHeadArmor) {
+    CombatWorld bare;
+    CombatTarget no_helmet = make_target();
+    no_helmet.armor = 100.0f;
+    no_helmet.helmet = false;
+    bare.targets.push_back(no_helmet);
+    const ResolvedShot open = resolve_shot(shot_at(64.0f), damage_weapon(), bare);
+    ASSERT_TRUE(open.hit_target);
+    EXPECT_EQ(open.group, HitGroup::head);
+    EXPECT_NEAR(open.damage, 400.0f, 1.0e-3f);
+    EXPECT_NEAR(open.armor_damage, 0.0f, 1.0e-3f);
+    EXPECT_NEAR(bare.targets.front().armor, 100.0f, 1.0e-3f);
+
+    CombatWorld covered;
+    CombatTarget with_helmet = make_target();
+    with_helmet.armor = 100.0f;
+    with_helmet.helmet = true;
+    covered.targets.push_back(with_helmet);
+    const ResolvedShot reduced = resolve_shot(shot_at(64.0f), damage_weapon(), covered);
+    ASSERT_TRUE(reduced.hit_target);
+    EXPECT_EQ(reduced.group, HitGroup::head);
+    EXPECT_NEAR(reduced.damage, 340.0f, 1.0e-3f);
+    EXPECT_NEAR(reduced.armor_damage, 30.0f, 1.0e-3f);
+    EXPECT_NEAR(covered.targets.front().armor, 70.0f, 1.0e-3f);
+    EXPECT_TRUE(covered.targets.front().helmet);
+
+    CombatWorld broken;
+    CombatTarget thin = make_target();
+    thin.armor = 1.0f;
+    thin.helmet = true;
+    broken.targets.push_back(thin);
+    (void)resolve_shot(shot_at(64.0f), damage_weapon(), broken);
+    EXPECT_NEAR(broken.targets.front().armor, 0.0f, 1.0e-3f);
+    EXPECT_FALSE(broken.targets.front().helmet);
+}
+
 TEST(Combat, LegsIgnoreArmor) {
     CombatWorld world;
     CombatTarget target = make_target();

@@ -37,7 +37,9 @@ struct Mode {
 
 constexpr std::array<const char*, 4> kSections{"Play", "Practice", "Movement", "Online"};
 const std::array<std::vector<Mode>, 4> kModes{{
-    {{"Deathmatch", "Everyone for themselves against bots. Instant respawn.",
+    {{"Competitive", "Bomb defusal on a local server. Bots plant and defuse.",
+      SessionMode::competitive, true, true, false},
+     {"Deathmatch", "Everyone for themselves against bots. Instant respawn.",
       SessionMode::deathmatch, true, true, false},
      {"Team deathmatch", "Attackers against defenders, you and four bots per side.",
       SessionMode::team_deathmatch, true, true, false},

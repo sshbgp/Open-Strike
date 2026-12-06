@@ -69,16 +69,18 @@ Design rules:
 1. The platform layer samples keyboard state (physical scancodes) and raw mouse deltas.
 2. The client builds timestamped movement commands and predicts movement locally at
    a fixed **128 Hz**, independent of frame rate.
-3. Commands go to the server over UDP (protocol version 11; inputs carry look pitch and the
+3. Commands go to the server over UDP (protocol version 20; inputs carry look pitch, the use bit, and the
    wanted scope; new clients first answer a server challenge cookie so spoofed addresses cannot
-   take slots). The welcome tells the client the server's tick rate (it predicts at that rate)
-   and its weapon-catalog hash (a mismatch is refused). The server simulates movement, combat
-   and the match authoritatively.
+   take slots). The welcome tells the client the server's tick rate (it predicts at that rate),
+   its weapon-catalog hash and the static-collision fingerprint (a mismatch is refused). The
+   server simulates movement, combat and the match authoritatively.
    Shots are resolved by the server after their input tick has been simulated: from its own eye
    position, its own scope state and its own secret spread seed; the client's spread is cosmetic.
+   Moving inaccuracy is 0 until 34% of that weapon's max speed, then linear to full. A landing
+   adds the airborne penalty and fades it over 0.25 s. There is no ladder.
    See [implementation/STAGE_1_SHOT_SECURITY.md](implementation/STAGE_1_SHOT_SECURITY.md).
-4. Snapshots return to clients, one per team (the other team's money is hidden). The local player is reconciled (replay of unacknowledged
-   commands); remote players are interpolated between snapshots.
+4. Snapshots return to clients, one per team (the other team's money is hidden). They also say who carries the bomb and, when it is on the ground, where it lies. The local player is reconciled (replay of unacknowledged
+   commands) and predicts against the other players' hulls from that snapshot, the same boxes the server adds for the tick. Remote players are interpolated between snapshots.
 5. Hit registration uses lag compensation: the server rewinds player hitboxes to what
    the shooter saw.
 6. The renderer draws the interpolated world, GPU-skinned characters and the viewmodel.
@@ -114,17 +116,24 @@ when a screen needs more state.
 
 `engine/weapons/grenade.*` is the pure simulation: throw velocity (750 u/s plus 1.25× the
 thrower's velocity), flight with gravity 800, bounces through the same swept collision players
-use, fuses (HE/flash 1.6 s, smoke when it settles), HE damage falloff (98 → 0 over 350 units) and
+use, fuses (HE/flash/decoy 1.6 s, smoke when it settles, molotov and incendiary on landing or at 2 s), HE damage falloff (98 → 0 over 350 units), fire damage (40/s → 0 over 120 units, armor ignored) and
 flashbang strength (distance, view angle, walls). `game/client/grenades.*` handles equipping
 (key 4 cycles HE → Flash → Smoke), rendering of grenades, smoke clouds and blasts, and the
 white-out. `main()` applies detonations: HE damages bots and the player, flashes blind the
 player and bots (`Bot::blind_until`), and bots cannot see through smoke (`TickContext::smokes`).
 That local path is used offline only.
 
-Online, the server owns grenades (protocol v11, `server/simulation/game_server.cpp`):
-- **Buying:** `BuyRequest` items 250–252 buy HE, flash and smoke, with the prices and carry limits in `engine/weapons/grenade.h` (1 HE, 2 flashes, 1 smoke).
+Online, the server owns grenades (added in protocol v11; the current protocol is v20, `server/simulation/game_server.cpp`):
+- **Buying:** `BuyRequest` items 250–252 buy HE, flash and smoke. Item 248 is a molotov (terrorists, $400), 247 an incendiary (counter-terrorists, $600) and 246 a decoy (either team, $50). Prices and carry limits are in `engine/weapons/grenade.h` (1 HE, 2 flashes, 1 smoke, 1 molotov, 1 incendiary, 1 decoy). Item 253 buys a defuse kit ($400, counter-terrorists only). Item 254 buys kevlar ($650, body only). Item 249 buys kevlar and a helmet ($1000, or $350 if kevlar is already worn). Headshots ignore armor without the helmet. Armor breaking, or dying, removes the helmet. `team_request` (protocol v17) joins terrorist, counter-terrorist or spectator. A dead player or spectator follows a living teammate in first person; mouse 1 cycles the target and mouse 2 switches to a free camera or a top-down overview. The HUD reads SPECTATING. Leaving a live team drops the bomb and can end the round. `disconnect` (protocol v18) removes the player immediately: the bomb and both guns drop, and an emptied live team loses. Offline competitive (`start_mode competitive`) runs that same server on 127.0.0.1. Its bots walk to plant or defuse; they do not shoot.
 - **Throwing:** `ThrowRequest` carries only the type, aim, lob flag and input tick. Like a shot, it waits for that input tick and is thrown from the server's eye and velocity at that tick. The server checks a carried grenade, life, live round, a 0.9 s throw cooldown and the aim; after a throw, gun fire is blocked for 0.5 s.
 - **Simulation:** the server steps grenades with `step_grenade` every tick. On detonation it applies HE damage (walls block it; kills are credited to the thrower with a $300 reward) and flash strength per player (from the server's view angles and line of sight), and keeps smoke for `kSmokeDuration`.
-- **Snapshots:** they list grenades (flying, exploded or smoking), each player's grenade counts (hidden from the other team) and a flash serial and strength.
+- **Snapshots:** they list grenades (flying, exploded, smoking, burning or decoying). Each player's six grenade counts travel as 2 bits in one uint16 (hidden from the other team), plus a flash serial and strength.
 - **Client:** `GrenadeSystem::sync_network` renders the server's grenades and plays their sounds; the client blinds itself when its flash serial changes.
-- **Not yet on the server:** smoke does not block anything (there are no server bots, and players are not hidden in smoke), and molotov and decoy don't exist.
+- **Smoke:** once the cloud has bloomed (0.6 s) and until it thins (the last 1.5 s), `GameServer::bot_can_see` is false through it. Objective bots still walk and plant; they only turn to face a goal they can see. A flash behind the cloud does not blind. Bullets and HE are not blocked. Players are not hidden from each other's snapshots.
+- **Fire:** a molotov or incendiary burns for 7 s. Anyone whose feet are inside 120 units takes up to 40 damage per second, less toward the edge, and armor does not reduce it. A smoke whose centre is inside the smoke radius puts that patch out before the damage, including a smoke that pops on the same tick. A kill credits the thrower $300.
+- **Decoy:** after the 1.6 s fuse it makes a noise every 0.4 s for 15 s. An objective bot who is not planting, defusing or fetching the bomb looks toward a decoy it can see. Bots decide before grenades tick, so the look happens on the next tick.
+- **Offline practice** still applies HE and flash locally. Molotov damage and decoy noise are decided by the server, including the local competitive listen server. The client draws a fire or decoy as a coloured quad and reuses an existing sound.
+
+## Bomb
+
+The bomb lives on `game::Match` (`BombState`, `MatchPlayer::has_bomb`). The server drops it when the carrier dies in a live round or times out, at that player's feet. Another living terrorist within `kBombPickupRadius` (48 units) picks it up on the server tick; the dropper has to step outside that radius first. Counter-terrorists cannot pick it up. G drops the gun in hand, and drops the bomb when the knife or the Zeus is out. The Zeus is equipment (protocol v20) and is not dropped. Snapshots carry the carrier flag and the dropped position. The HUD shows "C4" to the carrier and the dropped bomb to the terrorist team. Planting takes `plant_time` (3.125 s, CS2's plant) of use held still on a bombsite; movement or release cancels it, and a missing command only pauses it. The snapshot reports `plant_progress`. Defusing takes 10 s of use held still within 64 units of the bomb, or 5 s with a kit. Movement or release cancels it, and a missing command only pauses it. A defuse packet cannot finish it. The snapshot reports `defuse_progress` and which players own a kit. The kit is not dropped on death.

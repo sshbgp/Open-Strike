@@ -2,6 +2,8 @@
 
 #include "engine/core/math.h"
 
+#include <bit>
+#include <cstdint>
 #include <vector>
 
 namespace ose {
@@ -110,5 +112,44 @@ class CollisionWorld {
     float ground_z_ = 0.0f;
     float walkable_normal_z_ = 0.7f;
 };
+
+// Stable fingerprint of the static collision (ground, boxes, slopes, convex planes).
+// The server sends it in the welcome; a client with different geometry is refused.
+// Dynamic player boxes must not be in `world` when this is called.
+[[nodiscard]] inline uint32_t collision_fingerprint(const CollisionWorld& world) {
+    uint32_t hash = 2166136261u;
+    const auto mix = [&hash](uint32_t value) { hash = (hash ^ value) * 16777619u; };
+    const auto mix_float = [&mix](float value) { mix(std::bit_cast<uint32_t>(value)); };
+    const auto mix_vec = [&mix_float](const Vec3& v) {
+        mix_float(v.x);
+        mix_float(v.y);
+        mix_float(v.z);
+    };
+    const auto mix_aabb = [&mix_vec](const Aabb& box) {
+        mix_vec(box.min);
+        mix_vec(box.max);
+    };
+    mix_float(world.ground_height());
+    mix_float(world.walkable_normal_z());
+    mix(static_cast<uint32_t>(world.boxes().size()));
+    for (const Aabb& box : world.boxes()) {
+        mix_aabb(box);
+    }
+    mix(static_cast<uint32_t>(world.slopes().size()));
+    for (const Slope& slope : world.slopes()) {
+        mix_aabb(slope.box);
+        mix_float(slope.rise);
+    }
+    mix(static_cast<uint32_t>(world.convex_brushes().size()));
+    for (const ConvexBrush& brush : world.convex_brushes()) {
+        mix_aabb(brush.bounds);
+        mix(static_cast<uint32_t>(brush.planes.size()));
+        for (const Plane& plane : brush.planes) {
+            mix_vec(plane.normal);
+            mix_float(plane.distance);
+        }
+    }
+    return hash == 0 ? 1u : hash; // 0 is reserved for "client is not checking"
+}
 
 } // namespace ose

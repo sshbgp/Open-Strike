@@ -44,6 +44,7 @@ enum class WeaponCategory : uint8_t {
     heavy,
     rifle,
     sniper,
+    equipment, // Zeus and anything else that is not a gun in the three weapon slots
     count,
 };
 
@@ -52,6 +53,7 @@ enum class WeaponSlot : uint8_t {
     primary = 0,
     secondary = 1,
     melee = 2,
+    equipment = 3, // key is slot5; slot4 stays the grenade
     count,
 };
 
@@ -78,6 +80,8 @@ enum class WeaponTeam : uint8_t {
         return "Rifles";
     case WeaponCategory::sniper:
         return "Snipers";
+    case WeaponCategory::equipment:
+        return "Equipment";
     case WeaponCategory::count:
         break;
     }

@@ -105,8 +105,9 @@ Tab scoreboard, `~` console. Rebind in Settings or with `bind` (see
 ## Tests
 
 GoogleTest (pinned v1.14.0) sources live in `tests/`, grouped by module. The single
-`os_tests` executable runs them all; `ctest` runs it for you. Tests are headless — no
-GPU or window is needed.
+`os_tests` executable runs them all; `ctest` runs it for you, with the source tree as
+the working directory so `assets/weapons` is visible. Tests are headless — no GPU or
+window is needed.
 
 ## Renderer notes
 
