@@ -79,3 +79,11 @@ openstrike.exe --exec "sensitivity 2.0; cl_showfps 1"
 openstrike.exe --map assets\maps\default.bsp
 openstrike.exe --connect 127.0.0.1:27015
 ```
+
+### Keyboard layouts (automatic)
+
+- Movement and default binds use physical key positions, so AZERTY gets ZQSD with no setup.
+- Every key name shown (settings, menu hints, `key_findbinding`) is the name on the player's own
+  layout: the menu shows `²  console` on AZERTY, `~  console` on QWERTY.
+- Typed binds use layout letters like CS (`bind a +jump` = the key printed A). Saved configs keep
+  physical names (they start with `cl_bind_layout 0`); after loading, `cl_bind_layout` is 1.

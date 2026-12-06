@@ -468,11 +468,22 @@ std::string Platform::scancode_display_name(int scancode) const {
     return result;
 }
 
-int Platform::scancode_from_name(std::string_view name) const {
+int Platform::scancode_from_name(std::string_view name, bool layout) const {
     if (name.empty()) {
         return -1;
     }
     const std::string text{name};
+    // Layout names (CS-style `bind a ...`): the key that types this character on the current
+    // layout, so `a` on AZERTY is the key printed A. Saved configs use physical names instead.
+    if (layout) {
+        const SDL_Keycode key = SDL_GetKeyFromName(text.c_str());
+        if (key != SDLK_UNKNOWN) {
+            const SDL_Scancode scancode = SDL_GetScancodeFromKey(key, nullptr);
+            if (scancode != SDL_SCANCODE_UNKNOWN) {
+                return static_cast<int>(scancode);
+            }
+        }
+    }
     const SDL_Scancode direct = SDL_GetScancodeFromName(text.c_str());
     if (direct != SDL_SCANCODE_UNKNOWN) {
         return static_cast<int>(direct);

@@ -27,6 +27,7 @@ struct MainMenuContext {
     std::string& player_name;
     std::function<bool(SessionMode, std::string)> start_session;
     std::function<bool(const std::string&, std::string&)> start_network;
+    std::string console_key; // the console key's name on this keyboard layout (² on AZERTY)
 };
 
 void draw_main_menu(MainMenuContext& ctx);

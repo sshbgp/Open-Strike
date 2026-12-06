@@ -57,7 +57,7 @@ class Platform {
     [[nodiscard]] int binding(InputAction action) const;
     [[nodiscard]] std::string scancode_name(int scancode) const;
     [[nodiscard]] std::string scancode_display_name(int scancode) const;
-    [[nodiscard]] int scancode_from_name(std::string_view name) const;
+    [[nodiscard]] int scancode_from_name(std::string_view name, bool layout = false) const;
     void clear_bindings();
     void reset_bindings();
     void set_relative_mouse(bool enabled);

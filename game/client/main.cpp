@@ -1650,7 +1650,8 @@ int main(int argc, char** argv) {
                 return;
             }
             if (args.size() == 2) {
-                const int scancode = platform.scancode_from_name(args[1]);
+                const int scancode =
+                    platform.scancode_from_name(args[1], console.get_bool("cl_bind_layout"));
                 if (scancode < 0) {
                     c.print("Unknown key: " + args[1]);
                     return;
@@ -1665,7 +1666,8 @@ int main(int argc, char** argv) {
                 c.print(args[1] + " = Unbound");
                 return;
             }
-            const int scancode = platform.scancode_from_name(args[1]);
+            const int scancode =
+                platform.scancode_from_name(args[1], console.get_bool("cl_bind_layout"));
             if (scancode < 0) {
                 c.print("Unknown key: " + args[1]);
                 return;
@@ -1690,7 +1692,8 @@ int main(int argc, char** argv) {
                                      c.print("usage: unbind <key>");
                                      return;
                                  }
-                                 const int scancode = platform.scancode_from_name(args[1]);
+                                 const int scancode = platform.scancode_from_name(
+                                     args[1], console.get_bool("cl_bind_layout"));
                                  if (scancode < 0) {
                                      c.print("Unknown key: " + args[1]);
                                      return;
@@ -1718,8 +1721,11 @@ int main(int argc, char** argv) {
             c.print(std::format("{} = {}", input_action_config_name(*action),
                                 platform.scancode_display_name(platform.binding(*action))));
         });
+    // Saved configs hold physical key names; typed binds use the keyboard layout's letters.
+    console.register_cvar("cl_bind_layout", "0", "bind reads layout key names (set after config)",
+                          CvarFlags::hidden);
     console.set_config_writer([&platform]() {
-        std::string text = "unbindall\n";
+        std::string text = "cl_bind_layout 0\nunbindall\n";
         for (int i = 0; i < static_cast<int>(InputAction::count); ++i) {
             const auto action = static_cast<InputAction>(i);
             const int scancode = platform.binding(action);
@@ -2219,6 +2225,7 @@ int main(int argc, char** argv) {
     // Configs saved before sv_cheats stopped being archived carry `sv_cheats 1`; like CS, the
     // saved config never turns cheats on. autoexec.cfg (written by the player) still may.
     (void)console.set_cvar("sv_cheats", "0", true);
+    (void)console.set_cvar("cl_bind_layout", "1", true); // from here, binds are layout names
     std::string autoexec_error;
     if (!console.exec_file(autoexec_path.string(), autoexec_error, true) &&
         !autoexec_error.empty()) {
@@ -3848,10 +3855,21 @@ int main(int argc, char** argv) {
             }
 
             if (main_menu_open) {
-                MainMenuContext menu_context{console,       now,         has_map,     running,
-                                             settings_open, menu_tab,    menu_card,   menu_map,
-                                             menu_address,  menu_status, player_name, start_session,
-                                             start_network};
+                MainMenuContext menu_context{
+                    console,
+                    now,
+                    has_map,
+                    running,
+                    settings_open,
+                    menu_tab,
+                    menu_card,
+                    menu_map,
+                    menu_address,
+                    menu_status,
+                    player_name,
+                    start_session,
+                    start_network,
+                    platform.scancode_display_name(platform.binding(InputAction::console))};
                 draw_main_menu(menu_context);
             }
 

@@ -123,7 +123,7 @@ int word_choice(const char* id, std::span<const char* const> words, int selected
 
 void draw_main_menu(MainMenuContext& ctx) {
     auto& [console, now, has_map, running, settings_open, menu_tab, menu_card, menu_map,
-           menu_address, menu_status, player_name, start_session, start_network] = ctx;
+           menu_address, menu_status, player_name, start_session, start_network, console_key] = ctx;
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     const float u = std::clamp(display.y / 1080.0f, 0.7f, 2.0f); // layout scale
 
@@ -307,8 +307,9 @@ void draw_main_menu(MainMenuContext& ctx) {
     }
     draw->AddLine({col_x, y}, {col_x + col_w, y}, kLine);
 
-    fe::text(draw, 0, 15.0f * u, {margin, display.y - 52.0f * u}, kSoft,
-             "Enter  start        ~  console        Esc  back");
+    const std::string hint =
+        "Enter  start        " + ctx.console_key + "  console        Esc  back";
+    fe::text(draw, 0, 15.0f * u, {margin, display.y - 52.0f * u}, kSoft, hint.c_str());
     ImGui::End();
     ImGui::PopStyleVar(2);
 }

@@ -78,7 +78,9 @@ void draw_settings_screen(SettingsContext& ctx) {
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {28.0f, 24.0f});
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4{0.035f, 0.045f, 0.06f, 0.78f});
+        ImGui::PushStyleColor(
+            ImGuiCol_WindowBg,
+            ImVec4{0.035f, 0.045f, 0.06f, 0.98f}); // opaque: the menu must not show through
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.03f, 0.04f, 0.05f, 0.55f});
         ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{1.0f, 1.0f, 1.0f, 0.07f});
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4{0.08f, 0.095f, 0.115f, 0.90f});
