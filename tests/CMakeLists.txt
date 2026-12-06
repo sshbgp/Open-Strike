@@ -12,6 +12,7 @@ FetchContent_MakeAvailable(googletest)
 
 add_executable(os_tests
     movement/movement_tests.cpp
+    movement/movement_measurement_tests.cpp
     movement/movement_advanced_tests.cpp
     input/input_tests.cpp
     shooting/weapon_tests.cpp

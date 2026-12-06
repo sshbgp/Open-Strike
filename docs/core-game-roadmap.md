@@ -51,6 +51,7 @@ Priority runs P0 (next) to P3 (later). Each milestone lists what it needs (Needs
 - Tasks: add `tools/movement_lab` scenarios for: time from 0 to 250 u/s; stopping time from 250; counter-strafe time to accurate speed (< 34% of max speed); jump distance standing / running; crouch-jump height; strafe-jump gain per jump.
 - Tests: one unit test per scenario, compared against CS:GO reference values.
 - Done when: every scenario is within 2% of the reference table in `docs/movement.md`.
+- Done (2026-12-06) except crouch-jump height: `tests/movement/movement_measurement_tests.cpp` against the independent model `tools/movement_lab/reference_model.py`.
 
 **M1.2 Surface properties (P2)**
 - Tasks: per-material friction (ladders, water and slippery surfaces later).
