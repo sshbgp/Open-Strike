@@ -63,3 +63,16 @@ Render-only; the aim still comes from the player's own yaw and pitch plus the we
 - **Shell casings:** a brass case flies out to the right on every shot (render only).
 - **Explosion shake:** HE blasts shake the view, fading with distance (none past 600 units) and over 0.7 s.
   A weaker bang never overrides a stronger one that is still running.
+
+## Arms and hold
+- **AK-47** arms are `tools/blender/build_fp_arm.py` (`for_viewmodel`). The hand is the traced
+  19.3 cm hand in `assets/source/arms/hand.json`. This path does not use MPFB. Do not re-pose the AK
+  with `fp_arms.py`.
+- The AK hold is the `hold` block in `assets/source/weapons/ak47.json`: right hand on `pistol_grip`
+  (index straight along the frame, three fingers around the grip, thumb over the top); left hand on
+  `lower_handguard` (heel under the wood, thumb along the near side, fingers on the far side).
+- **Other viewmodels** still use `tools/blender/fp_arms.py`: an MPFB arm with our hand mesh, posed by
+  `fp_hold` in `build_defaults.py`. Knives keep a fist. Those guns still need the MPFB add-on.
+- Gate: `blender -b --python tools/blender/check_viewmodel_clips.py -- assets/models/viewmodels`
+  prints `worst 0` for every clip. Preview in the open Blender with `live_glb.py` / `live_preview.py`.
+  Do not reset that scene.

@@ -193,9 +193,10 @@ speed as you move.
 For viewmodels the inspector has a **Hands (grip editor)** section: right/left hand and shoulder
 offsets in centimetres (view space: X right, Y forward, Z up). **Save** writes
 `assets_src/viewmodel_holds/<weapon>.json`; **Save & Rebuild in Blender** also runs the installed
-Blender in the background (`build_defaults.py -- viewmodel <weapon>`, or `build_ak47.py --
-viewmodel`), which re-poses the MPFB arms with IK, re-grips the fingers on the weapon surface and
-exports. The inspector reloads the result automatically. Needs Blender with the MPFB add-on.
+Blender in the background (`build_ak47.py -- viewmodel` for the AK, otherwise
+`build_defaults.py -- viewmodel <weapon>`) and exports. The AK arms are placed by
+`build_fp_arm.py` from the gun's named parts and do not need the MPFB add-on. Other viewmodels are
+still posed by `fp_arms.py`, which does. The inspector reloads the result automatically.
 
 ### Blender round trip
 

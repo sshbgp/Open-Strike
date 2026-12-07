@@ -1,4 +1,10 @@
 {
+  "hold": {
+    "support": "handguard",
+    "part": "lower_handguard",
+    "source": "USMC Weapons Training Battalion, ART.07 Positions and Slings: grasp the handguard by pinching it in the V of thumb and forefinger, handguard across the palm (https://www.trngcmd.marines.mil/Portals/207/Docs/wtbn/ART.07%20Positions%20and%20Slings%20RCO.doc)",
+    "notes": "heel of the hand under the handguard, thumb along the near side, fingers on the far side"
+  },
  "id": "ak47",
  "reference": "commons:File:AKM_automatkarbin,_Ryssland_-_7,62x39mm_-_Arm\u00e9museum.jpg (CC BY 4.0, Swedish Army Museum); lower (left-side) view cropped to assets/source/references/ak47/akm_left.jpg. Selector from the upper (right-side) view.",
  "ref_image": "assets/source/references/ak47/akm_left.jpg",
@@ -621,7 +627,7 @@
     ]
    ],
    "width": 0.004,
-   "y": -0.0165,
+   "y": 0.0165,
    "mat": "metal",
    "studs": [
     [

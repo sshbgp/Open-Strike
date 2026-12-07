@@ -17,6 +17,7 @@ CS:Source as design references (CS:GO/CS2 feel is the target).
   Read `docs/weapon-gold-standard.md` (agents: follow `docs/weapon-playbook-for-agents.md` step by step) before any weapon work; rebuild one gun with
   `tools/dev/weapon_pipeline.sh <id>` (headless Blender, outline check, export, tests, ~25 s).
 - Reference photos and .blend files are git-ignored (`assets/source/references/`, `*.blend`).
+- Open work list for first-person arms/hands: `docs/TODO-viewmodel-arms.md` (tick tasks as you finish them).
 - View feel (recoil punch, shot kick, shake, shell casings): `game/client/camera_feel.h`.
 - Never use the leaked CS:GO 2019 material or Valve assets/values.
 

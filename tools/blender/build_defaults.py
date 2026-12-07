@@ -588,8 +588,8 @@ def finish_material(name, kind, base_rgb, metallic, rough_base, seed):
     n1, n2 = noise(size, 64, seed), noise(size, 16, seed + 1)
     if kind == "blued":
         streak = np.repeat(noise(size, 4, seed + 2)[:1], size, 0)  # polish lines run along U
-        height = 0.15 * n1 + 0.1 * streak
-        shade = 0.92 + 0.16 * streak + 0.06 * (n1 - 0.5)
+        height = 0.02 * n1 + 0.03 * streak  # polished: almost no relief, or it reads as blotches
+        shade = 0.95 + 0.08 * streak + 0.03 * (n1 - 0.5)
         rough = rough_base + 0.12 * (n2 - 0.5) - 0.08 * streak
     elif kind == "wood":
         warp = 0.08 * noise(size, 128, seed + 3) + 0.02 * n2
@@ -1089,17 +1089,36 @@ def fp_hold(left="handguard"):
     V = Vector
 
     def hands(gr, gl, weapon_id=None):
-        right = dict(grip=gr + V((0.024, 0.0, -0.01)), fingers=V((0.0, 1.0, -0.35)), palm=V((-1.0, 0.0, 0.0)),
+        # Firing hand: knuckles down the front of the pistol grip, palm into its right face,
+        # so the three fingers wrap the grip instead of pointing down the barrel.
+        right = dict(grip=gr + V((0.028, 0.012, 0.0)), fingers=V((0.0, 0.78, -0.63)), palm=V((-1.0, 0.05, 0.05)),
                      shoulder=gr + V((0.13, -0.30, -0.16)), pole=gr + V((0.34, -0.24, -0.38)))
         if left == "handguard":
-            l = dict(grip=gl + V((-0.004, 0.0, -0.016)), fingers=V((0.30, 0.95, 0.05)), palm=V((0.25, 0.0, 1.0)),
+            # C-clamp: palm on the near (left) face of the handguard, knuckles underneath,
+            # fingers curl up the far side, thumb on top. Elbow stays down.
+            f = V((0.35, 0.15, -0.92)).normalized()
+            p = V((1.0, 0.0, 0.2))
+            p = (p - f * p.dot(f)).normalized()
+            l = dict(grip=gl + V((-0.04, 0.0, -0.015)), fingers=f, palm=p,
                      shoulder=gl + V((-0.33, -0.31, -0.20)), pole=gl + V((-0.61, -0.31, -0.44)))
         elif left == "pistol":
-            l = dict(grip=gl + V((-0.02, 0.0, 0.0)), fingers=V((0.25, 0.8, -0.45)), palm=V((1.0, 0.0, 0.25)),
+            # Thumbs-forward grip (Shooting Illustrated, "Thumbs-Forward Handgun Grip"): heel of the
+            # hand on the exposed left grip panel, fingers wrapped over the firing hand's fingers just
+            # under the trigger guard, canted down about 45 degrees.
+            f = V((0.55, 0.45, -0.70)).normalized()
+            p = V((1.0, 0.0, 0.2))
+            p = (p - f * p.dot(f)).normalized()
+            l = dict(grip=gr + V((-0.03, 0.0, -0.02)), fingers=f, palm=p, wrap_hand=True,  # left grip panel
                      shoulder=gl + V((-0.30, -0.28, -0.22)), pole=gl + V((-0.55, -0.25, -0.45)))
         else:
             l = dict(grip=gl, fingers=V((0.2, 1.0, 0.0)), palm=V((0.3, 0.0, 1.0)),
                      shoulder=gl + V((-0.30, -0.25, -0.15)), pole=gl + V((-0.55, -0.25, -0.40)))
+        if left == "pistol":  # the gun sits close to the eye: keep both shoulders (cut sleeve ends) off screen
+            right["shoulder"] = right["shoulder"] + V((0.05, -0.14, -0.08))
+            l["shoulder"] = l["shoulder"] + V((-0.05, -0.14, -0.08))
+        right["trigger"] = left != "away"  # guns: index straight on the frame; knives: full fist
+        if weapon_id == "ak47":
+            right["fit"] = l["fit"] = "ak47"
         out = {"r": right, "l": l}
         # Per-weapon adjustments edited in Wrench (Model Inspector > Hands): metre offsets in
         # view space added to the preset ("grip", "shoulder"), or replacement directions
@@ -1140,6 +1159,53 @@ def build_rifle_viewmodel_rig():
                         clips=rifle_viewmodel_clips(), fp_hands=fp_hold("handguard"))
 
 
+RIGHT_GRIP_PARTS = ("pistol_grip", "grip")
+LEFT_GRIP_PARTS = ("foregrip", "lower_handguard", "handguard", "forend", "pump", "fore_stock", "chassis")
+
+
+def hold_points(weapon_id):
+    """Hand points (weapon space) read from the gun's own trace (assets/source/weapons/<id>.json):
+    right = palm centre high on the pistol grip, left = middle of the support part (foregrip,
+    handguard, forend, or the front of a long chassis). None for a side the trace has no part for."""
+    import json
+    path = os.path.join(ROOT, "assets", "source", "weapons", f"{weapon_id}.json")
+    if not weapon_id or not os.path.exists(path):
+        return None, None
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import trace_weapon
+    spec = json.load(open(path, encoding="utf-8"))
+    _, P = trace_weapon._mapper(spec)
+    parts = spec["parts"]
+
+    def outline(names):
+        for n in names:
+            if n in parts and "profile" in parts[n]:
+                return n, [P(*q) for q in parts[n]["profile"]]
+        return None, None
+
+    right = left = None
+    _, pts = outline(RIGHT_GRIP_PARTS)
+    if pts:
+        top = max(z for _, z in pts)
+        h = top - min(z for _, z in pts)
+        band = [x for x, z in pts if z >= top - 0.45 * h]
+        right = (sum(band) / len(band), 0.0, top - min(0.35 * h, 0.045))
+    hold = spec.get("hold", {})  # researched hold (playbook step 2b) picks the support part first
+    left_parts = ((hold["part"],) if hold.get("part") else ()) + LEFT_GRIP_PARTS
+    name, pts = outline(left_parts) if hold.get("support") not in ("two_hand_pistol", "one_hand") else (None, None)
+    if pts:
+        xs, zs = [x for x, _ in pts], [z for _, z in pts]
+        lo, hi = min(xs), max(xs)  # -X is the muzzle end
+        x = lo + 0.35 * (hi - lo) if name == "chassis" else (lo + hi) / 2
+        if name == "foregrip":
+            z = max(zs) - 0.3 * (max(zs) - min(zs))
+        else:
+            near = [z for xx, z in pts if abs(xx - x) < 0.05 * (hi - lo) + 0.01] or zs
+            z = min(near) + 0.35 * (max(near) - min(near))  # the support hand holds the lower part
+        left = (x, 0.0, z)
+    return right, left
+
+
 def build_viewmodel_rig(weapon_id, parts_fn, roles, grip_r, grip_l, bones, clips, offset=None,
                         materials=None, sockets=None, keep_scene=False, mesh_hook=None, export=True, keep_uvs=False, shoulders=None, fp_hands=None):
     """Animated first-person rig: weapon parts whose names start with a key of `roles` are skinned to
@@ -1156,9 +1222,23 @@ def build_viewmodel_rig(weapon_id, parts_fn, roles, grip_r, grip_l, bones, clips
     sleeve = material("os_arms_sleeve", (0.10, 0.11, 0.12), 0.85)
     glove = material("os_arms_glove", (0.03, 0.03, 0.03), 0.7)
     groups = {"weapon": []}
+    part_boxes = {}
+    part_surfaces = {}
     for part in parts_fn(m):
         role = next((bone for prefix, bone in roles.items() if part.name.startswith(prefix)), "weapon")
         groups.setdefault(role, []).append(part)
+        if part.type == 'MESH' and part.data.vertices and weapon_id == "ak47":
+            # View-space vertices of this named part. The hands snap to these,
+            # not to a corner of the bounding box.
+            name = part.name.split(".")[0]
+            cloud = part_surfaces.setdefault(name, [])
+            for v in part.data.vertices:
+                cloud.append(to_view(part.matrix_world @ v.co))
+            lo = tuple(min(p[i] for p in cloud) for i in range(3))
+            hi = tuple(max(p[i] for p in cloud) for i in range(3))
+            part_boxes[name] = (lo, hi)
+    if part_boxes:
+        print("ak part list:", ", ".join(sorted(part_boxes)))
     meshes = {}
     for role, objs in groups.items():
         o = join(objs, "vm_" + role)
@@ -1170,13 +1250,25 @@ def build_viewmodel_rig(weapon_id, parts_fn, roles, grip_r, grip_l, bones, clips
         bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
         meshes[role] = o
 
+    auto_r, auto_l = hold_points(weapon_id)  # from the gun's own geometry when it is traced
+    if auto_r:
+        if not auto_l:  # no support part (pistols, knives): the left hand keeps its place relative to the right
+            grip_l = tuple(l + a - r for l, a, r in zip(grip_l, auto_r, grip_r))
+        grip_r = auto_r
+    if auto_l:
+        grip_l = auto_l
+    print(f"hold {weapon_id}: right {tuple(round(v, 3) for v in grip_r)} left {tuple(round(v, 3) for v in grip_l)}")
     grip_r = to_view(grip_r)
     grip_l = to_view(grip_l)
     fp = None
     if fp_hands:  # realistic MPFB arms posed onto this weapon, fingers gripping it
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        import fp_arms
-        fp = fp_arms.build_arms(list(meshes.values()), fp_hands(grip_r, grip_l, weapon_id))
+        if weapon_id == "ak47" and part_boxes:
+            import build_fp_arm
+            fp = build_fp_arm.for_viewmodel(part_boxes, part_surfaces)
+        else:
+            import fp_arms
+            fp = fp_arms.build_arms(list(meshes.values()), fp_hands(grip_r, grip_l, weapon_id), part_boxes or None)
 
     bpy.ops.object.armature_add(location=(0, 0, 0))
     arm = bpy.context.active_object

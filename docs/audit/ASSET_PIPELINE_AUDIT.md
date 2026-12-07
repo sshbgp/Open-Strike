@@ -2,6 +2,10 @@
 
 Commit `9e085c0`, 2026-12-06.
 
+> Correction (2026-12-07): the AK viewmodel arms are built by `tools/blender/build_fp_arm.py`
+> from the traced parts. `fp_arms.py` remains the builder for the other viewmodels. The table
+> below is the 2026-12-06 audit.
+
 ## 1. What exists
 
 | Piece | File | What it does | Verified |

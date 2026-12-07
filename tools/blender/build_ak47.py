@@ -38,10 +38,19 @@ BONES = {
     "magazine": (-0.168, 0.0, 0.006),     # front top of the magazine: it rocks about this lug
     "bolt": (-0.166, 0.023, 0.060),       # bolt carrier + charging handle
     "trigger": (-0.054, 0.0, -0.002),
-    "selector": (-0.020, -0.020, 0.027),
+    "selector": (-0.020, 0.0165, 0.027),
     "magrelease": (-0.099, 0.0, -0.007),
 }
-ROLES = {"magazine": "magazine", "bolt": "bolt"}
+# trigger_guard is listed before trigger so the guard stays on the weapon.
+# mag_catch is the paddle; its bone is magrelease.
+ROLES = {
+    "trigger_guard": "weapon",
+    "magazine": "magazine",
+    "bolt": "bolt",
+    "trigger": "trigger",
+    "selector": "selector",
+    "mag_catch": "magrelease",
+}
 SOCKETS = {
     "socket_muzzle": (-0.606, 0.0, 0.031),
     "socket_eject": (-0.129, 0.025, 0.052),

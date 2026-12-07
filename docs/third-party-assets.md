@@ -74,5 +74,6 @@ Used in assets/models/viewmodels/ak47.glb, assets/models/weapons/ak47.glb, asset
 Changes: rescaled to 880 mm, re-oriented, split into receiver/magazine/bolt, re-rigged with Open-Strike arms and animations; spare magazine and loose cartridges removed; textures resized to 512 px engine layers.
 This work is based on "Ak47" (https://sketchfab.com/3d-models/ak47-831519a097d84e079fd8bc4b15e5b57d) by wburton (https://sketchfab.com/wburton95) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
-## First-person arms (AK-47 viewmodel)
-Generated with MPFB (MakeHuman for Blender, extensions.blender.org); MakeHuman/MPFB output is CC0. Built by tools/blender/fp_arms.py (posed onto the weapon by IK, fingers auto-curled to the weapon surface).
+## First-person arms
+The AK-47 viewmodel arms are original geometry. `tools/blender/build_fp_arm.py` builds them from `assets/source/arms/hand.json` (proportions traced from a CC BY 4.0 glove photo; the photo is not shipped). They are not an MPFB body.
+Other viewmodels still start from an MPFB human (MakeHuman for Blender, extensions.blender.org; that output is CC0) in `tools/blender/fp_arms.py`, then replace the hand skin with the same traced hand.

@@ -64,10 +64,27 @@ def _orient(rig, side, fingers, palm):
     bpy.context.view_layer.update()
 
 
-def _grip_fingers(rig, side, bvh, palm):
-    """Curls every finger joint until the segment touches the weapon (or 95 degrees)."""
+# Relaxed minimum curl per joint (degrees): a finger resting on the gun at rest still bends.
+MIN_CURL = {"01": 15, "02": 25, "03": 15}
+
+
+def _grip_fingers(rig, side, bvh, palm, trigger_finger=False):
+    """Curls every finger joint until the segment touches the weapon (or 95 degrees).
+    trigger_finger: the right index stays almost straight along the frame (real rifle/pistol hold)."""
     for finger in FINGERS:
         for j in ("01", "02", "03"):
+            if trigger_finger and finger == "index":
+                pb = rig.pose.bones.get(f"index_{j}_{side}")
+                if pb is not None:
+                    tip = pb.tail.copy()
+                    pb.rotation_mode = 'XYZ'
+                    pb.rotation_euler.x = math.radians(10)
+                    bpy.context.view_layer.update()
+                    sign = 1.0 if (pb.tail - tip).dot(palm) > 0 else -1.0
+                    # Stay with the hand. Forcing the tip to world +Y twists the wrist.
+                    pb.rotation_euler.x = sign * math.radians(18 if j == "01" else 10)
+                    bpy.context.view_layer.update()
+                continue
             pb = rig.pose.bones.get(f"{finger}_{j}_{side}")
             if pb is None:
                 continue
@@ -78,19 +95,406 @@ def _grip_fingers(rig, side, bvh, palm):
             bpy.context.view_layer.update()
             sign = 1.0 if (pb.tail - tip).dot(palm) > 0 else -1.0
             pb.rotation_euler.x = 0.0
-            for step in range(0, 96, 3):
+            for step in range(MIN_CURL[j], 96, 3):
                 pb.rotation_euler.x = sign * math.radians(step)
                 bpy.context.view_layer.update()
                 head, tail = pb.head, pb.tail
                 d = tail - head
-                hit = bvh.ray_cast(head, d.normalized(), d.length + 0.009)
-                near = bvh.find_nearest(tail, 0.009)
-                if hit[0] is not None or near[0] is not None:
+                hit = bvh.ray_cast(head, d.normalized(), d.length + 0.012)
+                # A hit halfway along the bone stops the curl while the tip is still in the air.
+                # Only a hit near the tip, or the tip itself, counts as a grip.
+                tip_hit = hit[0] is not None and (hit[0] - tail).length < 0.018
+                near = bvh.find_nearest(tail, 0.012)
+                if tip_hit or near[0] is not None:
                     break
 
 
-def build_arms(weapon_meshes, hands):
+def _own_hands(rig, mesh):
+    """Swap MPFB's hand skin for our hand built from the traced spec (assets/source/arms/hand.json),
+    grown on the same bones, so posing, finger grip and clips work unchanged."""
+    import bmesh
+    import json
+    import os
+    import build_hand
+    spec_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "source", "arms", "hand.json")
+    spec = json.load(open(spec_path))
+    bone_names = {b.name for b in rig.data.bones}
+    gname = {g.index: g.name for g in mesh.vertex_groups}
+    hand_bones = {n for n in bone_names if n.startswith(("hand_",) + FINGERS)}
+    bm = bmesh.new()
+    bm.from_mesh(mesh.data)
+    layer = bm.verts.layers.deform.active
+    # Clean flat cut across each wrist (bone ownership zig-zags); the new hand's cuff covers it.
+    planes = []
+    for side in ("r", "l"):
+        wrist = rig.matrix_world @ rig.data.bones[f"hand_{side}"].head_local
+        elbow = rig.matrix_world @ rig.data.bones[f"lowerarm_{side}"].head_local
+        planes.append((wrist, (wrist - elbow).normalized()))
+    drop = []
+    for v in bm.verts:
+        past = any((v.co - w).dot(d) > -WRIST_CUT and (v.co - w).length < 0.25 for w, d in planes)
+        if past:  # plane only: ownership-based removal left ragged holes behind the cut
+            drop.append(v)
+    bmesh.ops.delete(bm, geom=drop, context='VERTS')
+    # The cut leaves small loose MPFB scraps near the wrists; they poke through the new hand.
+    seen = set()
+    scraps = []
+    for v in bm.verts:
+        if v in seen:
+            continue
+        isl, stack = [], [v]
+        seen.add(v)
+        while stack:
+            x = stack.pop()
+            isl.append(x)
+            for e in x.link_edges:
+                y = e.other_vert(x)
+                if y not in seen:
+                    seen.add(y)
+                    stack.append(y)
+        if len(isl) < 300 and any((isl[0].co - w).length < 0.3 for w, _ in planes):
+            scraps += isl
+    bmesh.ops.delete(bm, geom=scraps, context='VERTS')
+    print(f"own_hands: removed {len(scraps)} loose scrap verts near the wrists")
+    bm.to_mesh(mesh.data)
+    bm.free()
+    new = [build_hand.hand_on_bones(rig, side, spec) for side in ("r", "l")]
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in new:
+        o.select_set(True)
+    mesh.select_set(True)
+    bpy.context.view_layer.objects.active = mesh
+    bpy.ops.object.join()
+
+
+WRIST_CUT = 0.05  # sleeve skin ends inside the glove cuff, so the cut is not a visible ring
+PALM_GAP = 0.004  # metres between the support-hand grip point and the gun surface
+PALM_HALF = 0.015  # half the hand thickness (assets/source/arms/hand.json): palm surface to bone line
+WRIST_BEND = 20.0  # degrees between forearm and hand in a relaxed firm grip (real range ~10-30)
+
+
+def _natural_arm(rig, side, h):
+    """Arm laid out from the hand back, like a real one: forearm only WRIST_BEND degrees off the
+    hand's line (bent down and outward), elbow one forearm length back, shoulder one upper-arm
+    length behind and below the elbow. Overrides h["shoulder"] and h["pole"]."""
+    f, p = Vector(h["fingers"]).normalized(), Vector(h["palm"]).normalized()
+    wrist = Vector(h["grip"]) - f * 0.075 - p * PALM_HALF
+    out = 1.0 if side == "r" else -1.0
+    # Elbow below and behind the hand, forearm rising at roughly 40 degrees.
+    to_elbow = Vector((out * 0.35, -0.72, -0.60)).normalized()
+    fore_len = rig.data.bones["lowerarm_" + side].length
+    upper = rig.data.bones["upperarm_" + side].length
+    elbow = wrist + to_elbow * fore_len
+    to_shoulder = Vector((out * 0.12, -0.70, -0.70)).normalized()
+    h["shoulder"] = elbow + to_shoulder * upper * 0.97
+    h["pole"] = elbow + Vector((out * 0.2, 0.0, -1.0)).normalized() * 0.3
+    # The hand continues the forearm. Bend it toward the authored grip by at most
+    # WRIST_BEND, so the wrist is not kinked off the arm.
+    along = (wrist - elbow).normalized()
+    ang = along.angle(f)
+    limit = math.radians(WRIST_BEND)
+    if ang > limit:
+        axis = along.cross(f)
+        f = along if axis.length < 1e-6 else (Matrix.Rotation(limit, 3, axis) @ along).normalized()
+        h["fingers"] = f
+        p = Vector(h["palm"]) - f * Vector(h["palm"]).dot(f)
+        h["palm"] = (p if p.length > 1e-6 else Vector((0.0, 0.0, 1.0))).normalized()
+
+
+def _with_hand(bvh, tris_v, tris_f, mesh, side):
+    """Weapon BVH plus the posed hand of `side` (pistol support fingers wrap the firing hand)."""
+    ev = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    hand = {g.index for g in mesh.vertex_groups if g.name.endswith("_" + side) and g.name.startswith(("hand_",) + FINGERS)}
+    own = {v.index for v in mesh.data.vertices if v.groups and max(v.groups, key=lambda g: g.weight).group in hand}
+    if not own:
+        return bvh
+    base = len(tris_v)
+    verts = tris_v + [mesh.matrix_world @ v.co for v in ev.data.vertices]
+    faces = tris_f + [[base + i for i in p.vertices] for p in ev.data.polygons if all(i in own for i in p.vertices)]
+    return BVHTree.FromPolygons(verts, faces)
+
+
+def _ak_finger_targets(weapon_meshes):
+    """Where each AK finger lands, from the gun's own shape. Right hand wraps the pistol grip
+    (index along the frame, three fingers on the far face, thumb over the top). Left hand is a
+    C-clamp on the lower handguard (fingers on the far side, thumb on top)."""
+    pts = []
+    deps = bpy.context.evaluated_depsgraph_get()
+    for o in weapon_meshes:
+        ev = o.evaluated_get(deps)
+        pts += [o.matrix_world @ v.co for v in ev.data.vertices]
+    if len(pts) < 50:
+        return None
+    y0, y1 = min(p.y for p in pts), max(p.y for p in pts)
+    z0, z1 = min(p.z for p in pts), max(p.z for p in pts)
+
+    def at(t, a, b):
+        return a + (b - a) * t
+
+    grip = [p for p in pts if at(0.18, y0, y1) < p.y < at(0.42, y0, y1) and p.z < at(0.45, z0, z1)]
+    guard = [p for p in pts if at(0.50, y0, y1) < p.y < at(0.72, y0, y1)
+             and at(0.35, z0, z1) < p.z < at(0.75, z0, z1)]
+    if len(grip) < 30 or len(guard) < 30:
+        print("ak fingers: could not find grip or handguard", len(grip), len(guard))
+        return None
+
+    def bounds(sel):
+        return tuple((min(p[i] for p in sel), max(p[i] for p in sel)) for i in range(3))
+
+    (gx0, gx1), (gy0, gy1), (gz0, gz1) = bounds(grip)
+    (hx0, hx1), (hy0, hy1), (hz0, hz1) = bounds(guard)
+    gy, gz = (gy0 + gy1) / 2, gz1 - gz0
+    hy, hz = hy1 - hy0, hz1 - hz0
+    # Tips land on the near faces. A target on the far side makes the finger try to pass through the gun.
+    # Fingertip rests just off the surface. Right hand: index on the frame, three fingers
+    # on the front of the pistol grip, thumb on top. Left hand: four fingers under the
+    # handguard, thumb on top.
+    right = {
+        "index": Vector((gx1 + 0.01, gy1 - 0.02, gz1 + 0.015)),
+        "middle": Vector(((gx0 + gx1) / 2, gy1 + 0.012, gz0 + 0.55 * gz)),
+        "ring": Vector(((gx0 + gx1) / 2, gy + 0.01, gz0 + 0.35 * gz)),
+        "pinky": Vector(((gx0 + gx1) / 2, gy - 0.01, gz0 + 0.18 * gz)),
+        "thumb": Vector(((gx0 + gx1) / 2, gy0 + 0.015, gz1 + 0.01)),
+    }
+    left = {
+        "index": Vector(((hx0 + hx1) / 2, hy0 + 0.70 * hy, hz0 - 0.01)),
+        "middle": Vector(((hx0 + hx1) / 2, hy0 + 0.52 * hy, hz0 - 0.01)),
+        "ring": Vector(((hx0 + hx1) / 2, hy0 + 0.36 * hy, hz0 - 0.008)),
+        "pinky": Vector(((hx0 + hx1) / 2, hy0 + 0.20 * hy, hz0 - 0.008)),
+        "thumb": Vector(((hx0 + hx1) / 2, hy0 + 0.55 * hy, hz1 + 0.01)),
+    }
+    print("ak fingers: grip", tuple(round(v, 3) for v in (gx0, gy0, gz0)), "handguard", tuple(round(v, 3) for v in (hx0, hy0, hz0)))
+    return {"r": right, "l": left}
+
+
+def _in_reach(bvh, knuckle, target, reach):
+    """Pull a grip mark back onto the gun and inside what this finger can reach."""
+    aim = Vector(target) - knuckle
+    if aim.length < 1e-5:
+        return Vector(target)
+    direction = aim.normalized()
+    dist = min(aim.length, reach * 0.90)
+    hit = bvh.ray_cast(knuckle + direction * 0.008, direction, dist)
+    if hit[0] is not None:
+        return hit[0] - direction * 0.006  # just off the surface, on the knuckle side
+    near = bvh.find_nearest(knuckle + direction * dist, 0.05)
+    if near[0] is not None and (near[0] - knuckle).length <= reach:
+        return Vector(near[0])
+    return knuckle + direction * dist
+
+
+def _ak_right_from_knuckles(rig, boxes):
+    """Right-hand marks from the posed knuckles and the named parts.
+    Index reaches the trigger from the right, still pointing forward.
+    The other three wrap to the far side of the pistol grip, in each finger's own plane."""
+    def box(name):
+        for key, val in boxes.items():
+            if key == name or key.startswith(name + "."):
+                return val
+        return None
+
+    grip, trig = box("pistol_grip"), box("trigger")
+    if not grip:
+        return {}
+    (gx0, gy0, gz0), (gx1, gy1, gz1) = grip
+    gh = max(gz1 - gz0, 1e-4)
+    out = {}
+    kn = rig.pose.bones["index_01_r"].head
+    if trig:
+        (tx0, ty0, tz0), (tx1, ty1, tz1) = trig
+        out["index"] = Vector((min(kn.x, tx1 + 0.004), (ty0 + ty1) * 0.5, (tz0 + tz1) * 0.5))
+    for finger, drop in (("middle", 0.012), ("ring", 0.018), ("pinky", 0.024)):
+        kn = rig.pose.bones[f"{finger}_01_r"].head
+        # Just past the front-left corner, so the curl crosses the front face
+        # instead of taking a straight line through the grip.
+        y = min(kn.y + 0.010, gy1 + 0.008)
+        z = max(kn.z - drop, gz0 + 0.012)
+        out[finger] = Vector((gx0 + 0.001, y, z))
+    for finger, at in out.items():
+        kn = rig.pose.bones[f"{finger}_01_r"].head
+        print(f"ak mark {finger}: knuckle ({kn.x:.3f},{kn.y:.3f},{kn.z:.3f})"
+              f" target ({at.x:.3f},{at.y:.3f},{at.z:.3f})")
+    return out
+
+
+def _aim_finger(rig, side, finger, target, palm):
+    """Point a finger at a mark. One axis is not enough on this rig: its hinge
+    swings through the grip instead of around the front, so each joint picks
+    the local axis that moves the tip toward the mark without turning back."""
+    joints = [rig.pose.bones[f"{finger}_{j}_{side}"] for j in ("01", "02", "03")]
+    tipb = joints[-1]
+    knuckle = joints[0].head.copy()
+    for pb in joints:
+        pb.rotation_mode = 'XYZ'
+        pb.rotation_euler = (0.0, 0.0, 0.0)
+    bpy.context.view_layer.update()
+    mark = Vector(target)
+
+    def cost(tip):
+        d = (tip - mark).length
+        direction = tip - tipb.head
+        if finger == "index":
+            if tip.x < mark.x - 0.008:
+                d += 0.06
+            if tip.z > mark.z + 0.010:
+                d += 0.05
+            if tip.y < knuckle.y - 0.005:
+                d += 0.05
+            if direction.y < 0.0:
+                d += 0.025
+            if direction.z > 0.012:
+                d += 0.02
+        else:
+            if tip.y < knuckle.y - 0.006:
+                d += 0.06
+            if tip.x > knuckle.x + 0.008:
+                d += 0.04
+            if direction.y < -0.004:
+                d += 0.04
+        return d
+
+    for _ in range(2):
+        for pb in joints:
+            base = (pb.rotation_euler.x, pb.rotation_euler.y, pb.rotation_euler.z)
+            best = (cost(tipb.tail), base)
+            for axis in range(3):
+                for deg in range(-60, 65, 5):
+                    ang = [base[0], base[1], base[2]]
+                    ang[axis] = base[axis] + math.radians(deg)
+                    pb.rotation_euler = ang
+                    bpy.context.view_layer.update()
+                    d = cost(tipb.tail.copy())
+                    if d < best[0] - 1e-5:
+                        best = (d, tuple(ang))
+            pb.rotation_euler = best[1]
+            bpy.context.view_layer.update()
+    bpy.context.view_layer.update()
+    tip = tipb.tail
+    direction = tip - tipb.head
+    print(f"ak curl {finger}_{side}: {round((tip - mark).length * 1000)} mm"
+          f"  tipdir ({direction.x:.3f},{direction.y:.3f},{direction.z:.3f})"
+          f"  at ({tip.x:.3f},{tip.y:.3f},{tip.z:.3f})")
+
+
+def _ik_fingers(rig, side, aimed, bvh, palm=None):
+    """Finger IK, stretch off. The right index and the three grip fingers are
+    flexed on their hinge instead, so they cannot fold backward."""
+    posed = []
+    made = []
+    used = {}
+    for finger, target in aimed.items():
+        names = [f"{finger}_{j}_{side}" for j in ("01", "02", "03")]
+        bones = [rig.pose.bones.get(n) for n in names]
+        if any(b is None for b in bones):
+            continue
+        if side == "r" and finger != "thumb":
+            _aim_finger(rig, side, finger, target, palm)
+            continue
+        used[finger] = target
+        tip = bones[-1]
+        e = bpy.data.objects.new(f"ft_{finger}_{side}", None)
+        bpy.context.scene.collection.objects.link(e)
+        e.location = Vector(target)
+        made.append(e)
+        pole = bpy.data.objects.new(f"fpole_{finger}_{side}", None)
+        bpy.context.scene.collection.objects.link(pole)
+        if side == "r" and finger != "thumb":
+            # Pole sits off the chain, on the side the pre-bend already curled toward.
+            # A pole on the chain itself leaves the bend plane undefined and it flips.
+            knuckle, mid, tip_pos = bones[0].head, bones[1].tail, bones[2].tail
+            span = tip_pos - knuckle
+            along = span.dot(mid - knuckle) / max(span.length_squared, 1e-8)
+            bend = (mid - knuckle) - span * along
+            if bend.length < 1e-4:
+                bend = Vector(palm) if palm is not None else Vector((0.0, 0.0, -1.0))
+            pole.location = mid + bend.normalized() * 0.08
+        else:
+            pole.location = Vector(target) + Vector((0.0, 0.0, -0.12))
+        made.append(pole)
+        ik = tip.constraints.new('IK')
+        ik.target = e
+        ik.pole_target = pole
+        ik.chain_count = 3
+        ik.use_stretch = False
+        posed.append(bones)
+    for _ in range(3):
+        bpy.context.view_layer.update()
+    solved = [(pb, pb.matrix.copy()) for chain in posed for pb in chain]
+    for chain in posed:
+        for c in list(chain[-1].constraints):
+            if c.type == 'IK':
+                chain[-1].constraints.remove(c)
+    for pb, mat in solved:
+        pb.matrix = mat
+        bpy.context.view_layer.update()
+    for e in made:
+        bpy.data.objects.remove(e, do_unlink=True)
+    for finger, target in used.items():
+        tip = rig.pose.bones.get(f"{finger}_03_{side}")
+        if tip is not None:
+            forward = (tip.tail - tip.head).dot(Vector((0.0, 1.0, 0.0)))
+            print(f"ak finger {finger}_{side}: {round((tip.tail - Vector(target)).length * 1000)} mm"
+                  f"  forward {round(forward, 3)}")
+
+
+def _targets_from_parts(boxes):
+    """Finger marks taken from the named AK parts, not from a box around the whole gun.
+    Right: index above the trigger guard, three fingers down the front of the pistol grip,
+    thumb over the top of the grip. Left: fingers under the lower handguard, thumb on the
+    upper handguard."""
+    def box(name):
+        for key, val in boxes.items():
+            if key == name or key.startswith(name + "."):
+                return val
+        return None
+
+    grip, guard, trig, low, up = (box("pistol_grip"), box("trigger_guard"), box("trigger"),
+                                  box("lower_handguard"), box("upper_handguard"))
+    if not grip or not low:
+        print("ak parts missing", sorted(boxes))
+        return None
+    (gx0, gy0, gz0), (gx1, gy1, gz1) = grip
+    gh = gz1 - gz0
+    if trig:
+        (tx0, ty0, tz0), (tx1, ty1, tz1) = trig
+        # Pad on the trigger, approached from the grip (behind, -Y), not past it.
+        index_r = Vector(((tx0 + tx1) / 2, (ty0 + ty1) / 2, (tz0 + tz1) / 2))
+    elif guard:
+        (qx0, qy0, qz0), (qx1, qy1, qz1) = guard
+        index_r = Vector((qx1 + 0.004, qy1 - 0.004, qz1 + 0.012))
+    else:
+        index_r = Vector((gx1 + 0.006, gy1, gz1 + 0.008))
+    # Tips on the far side, near the front of the grip, so the curl goes around
+    # the muzzle side of the grip instead of back toward the stock.
+    gy = gy0 + 0.88 * (gy1 - gy0)
+    right = {
+        "index": index_r,
+        "middle": Vector((gx0 - 0.010, gy, gz0 + 0.68 * gh)),
+        "ring": Vector((gx0 - 0.010, gy - 0.004, gz0 + 0.46 * gh)),
+        "pinky": Vector((gx0 - 0.008, gy - 0.008, gz0 + 0.26 * gh)),
+        "thumb": Vector((gx0 + 0.002, gy0 + 0.012, gz1 - 0.002)),
+    }
+    (lx0, ly0, lz0), (lx1, ly1, lz1) = low
+    span = ly1 - ly0
+    if up:
+        (ux0, uy0, uz0), (ux1, uy1, uz1) = up
+        thumb_l = Vector(((ux0 + ux1) / 2, (uy0 + uy1) / 2, uz1 + 0.004))
+    else:
+        thumb_l = Vector(((lx0 + lx1) / 2, (ly0 + ly1) / 2, lz1 + 0.004))
+    left = {
+        "index": Vector(((lx0 + lx1) / 2, ly0 + 0.72 * span, lz0 + 0.004)),
+        "middle": Vector(((lx0 + lx1) / 2, ly0 + 0.54 * span, lz0 + 0.003)),
+        "ring": Vector(((lx0 + lx1) / 2, ly0 + 0.36 * span, lz0 + 0.003)),
+        "pinky": Vector(((lx0 + lx1) / 2, ly0 + 0.18 * span, lz0 + 0.004)),
+        "thumb": thumb_l,
+    }
+    print("ak parts used: pistol_grip trigger_guard lower_handguard", "upper_handguard" if up else "(no upper)")
+    return {"r": right, "l": left}
+
+
+def build_arms(weapon_meshes, hands, part_boxes=None):
     rig, mesh = _human()
+    _own_hands(rig, mesh)
     bpy.context.view_layer.objects.active = rig
     bpy.ops.object.mode_set(mode='POSE')
     depsgraph = bpy.context.evaluated_depsgraph_get()
@@ -101,15 +505,47 @@ def build_arms(weapon_meshes, hands):
         tris_v += [o.matrix_world @ v.co for v in ev.data.vertices]
         tris_f += [[base + i for i in p.vertices] for p in ev.data.polygons]
     bvh = BVHTree.FromPolygons(tris_v, tris_f)
+    if any(h.get("fit") == "ak47" for h in hands.values()):
+        aimed = _targets_from_parts(part_boxes) if part_boxes else None
+        if not aimed:
+            aimed = _ak_finger_targets(weapon_meshes)
+        if aimed:
+            for side, h in hands.items():
+                h["finger_targets"] = aimed
+        # Palm on the part, not on whatever is in front of it. The trigger guard sits
+        # in front of the pistol grip, and a ray from the knuckle hits the guard first.
+        if part_boxes:
+            grip = part_boxes.get("pistol_grip")
+            low = part_boxes.get("lower_handguard")
+            if grip and "r" in hands:
+                (x0, y0, z0), (x1, y1, z1) = grip
+                # Palm on the back half of the grip. With the fingers aimed mostly
+                # down, they curl onto the front face instead of into the trigger guard.
+                hands["r"]["grip"] = Vector((x1 + 0.006, y0 + 0.30 * (y1 - y0), z0 + 0.58 * (z1 - z0)))
+                hands["r"]["palm"] = Vector((-1.0, 0.05, 0.0))
+                hands["r"]["fingers"] = Vector((-0.05, 0.28, -0.96))
+            if low and "l" in hands:
+                (x0, y0, z0), (x1, y1, z1) = low
+                hands["l"]["grip"] = Vector((x0 - 0.006, (y0 + y1) * 0.55, z0 + 0.08 * (z1 - z0)))
+                hands["l"]["palm"] = Vector((0.25, 0.0, 1.0)).normalized()
+                hands["l"]["fingers"] = Vector((0.15, 0.15, -0.98)).normalized()
     targets = []
     for side, h in hands.items():
+        if not h.get("no_contact"):
+            # Slide the hand along its palm normal until the palm rests on the gun.
+            p = Vector(h["palm"]).normalized()
+            g = Vector(h["grip"])
+            hit = bvh.ray_cast(g - p * 0.10, p, 0.25)
+            if hit[0] is not None:
+                h["grip"] = hit[0] - p * PALM_GAP
+        _natural_arm(rig, side, h)
         # Shoulder: move the clavicle so the upper arm starts where asked (body is discarded).
         clav = rig.pose.bones["clavicle_" + side]
         delta = Vector(h["shoulder"]) - rig.pose.bones["upperarm_" + side].head
         clav.matrix = Matrix.Translation(delta) @ clav.matrix
         bpy.context.view_layer.update()
         f, p = Vector(h["fingers"]).normalized(), Vector(h["palm"]).normalized()
-        wrist = Vector(h["grip"]) - f * 0.075 - p * 0.03
+        wrist = Vector(h["grip"]) - f * 0.075 - p * PALM_HALF
         for name, at in (("ik", wrist), ("pole", Vector(h["pole"]))):
             e = bpy.data.objects.new(f"fp_{name}_{side}", None)
             bpy.context.scene.collection.objects.link(e)
@@ -128,8 +564,38 @@ def build_arms(weapon_meshes, hands):
         for pb, m in zip(chain, solved):
             pb.matrix = m
             bpy.context.view_layer.update()
+        # Use the forearm the IK actually solved, not the one we hoped for.
+        along = (chain[1].tail - chain[1].head).normalized()
+        f = Vector(h["fingers"]).normalized()
+        ang = along.angle(f)
+        limit = math.radians(WRIST_BEND)
+        # The AK hand has to turn onto the pistol grip. Clamping it to the forearm
+        # leaves the palm on the trigger guard.
+        if h.get("fit") == "ak47":
+            ang = 0.0
+        if ang > limit:
+            axis = along.cross(f)
+            f = along if axis.length < 1e-6 else (Matrix.Rotation(limit, 3, axis) @ along).normalized()
+            h["fingers"] = f
+            palm = Vector(h["palm"]) - f * Vector(h["palm"]).dot(f)
+            h["palm"] = (palm if palm.length > 1e-6 else Vector((0.0, 0.0, 1.0))).normalized()
         _orient(rig, side, Vector(h["fingers"]), Vector(h["palm"]))
-        _grip_fingers(rig, side, bvh, Vector(h["palm"]).normalized())
+        # Forearm roll (pronation/supination) takes the hand's twist, so the wrist does not wring.
+        fa, hb = rig.pose.bones["lowerarm_" + side], rig.pose.bones["hand_" + side]
+        q = (fa.matrix.to_3x3().inverted() @ hb.matrix.to_3x3()).to_quaternion()
+        twist = 2.0 * math.atan2(q.y, q.w)
+        fa.matrix = fa.matrix @ Matrix.Rotation(twist, 4, 'Y')
+        bpy.context.view_layer.update()
+        _orient(rig, side, Vector(h["fingers"]), Vector(h["palm"]))
+        touch = _with_hand(bvh, tris_v, tris_f, mesh, "r") if h.get("wrap_hand") else bvh
+        aimed = (h.get("finger_targets") or {}).get(side)
+        if aimed and side == "r" and h.get("fit") == "ak47" and part_boxes:
+            aimed = dict(aimed)
+            aimed.update(_ak_right_from_knuckles(rig, part_boxes))
+        if aimed:
+            _ik_fingers(rig, side, aimed, bvh, Vector(h["palm"]))
+        else:
+            _grip_fingers(rig, side, touch, Vector(h["palm"]).normalized(), trigger_finger=h.get("trigger", side == "r"))
     bpy.ops.object.mode_set(mode='OBJECT')
     # Bake: posed mesh becomes the mesh, posed skeleton becomes the rest skeleton.
     bpy.ops.object.select_all(action='DESELECT')
@@ -159,6 +625,26 @@ def build_arms(weapon_meshes, hands):
         return max(weights, key=lambda gw: gw[1])[0] if weights else None
     drop = [v for v in bm.verts if any(g in helper for g in v[layer].keys()) or owner(v) not in keep]
     bmesh.ops.delete(bm, geom=drop, context='VERTS')
+    # The cut leaves small loose MPFB scraps near the wrists; they poke through the new hand.
+    seen = set()
+    scraps = []
+    for v in bm.verts:
+        if v in seen:
+            continue
+        isl, stack = [], [v]
+        seen.add(v)
+        while stack:
+            x = stack.pop()
+            isl.append(x)
+            for e in x.link_edges:
+                y = e.other_vert(x)
+                if y not in seen:
+                    seen.add(y)
+                    stack.append(y)
+        if len(isl) < 300 and any((isl[0].co - w).length < 0.3 for w, _ in planes):
+            scraps += isl
+    bmesh.ops.delete(bm, geom=scraps, context='VERTS')
+    print(f"own_hands: removed {len(scraps)} loose scrap verts near the wrists")
     bm.to_mesh(mesh.data)
     bm.free()
     for g in list(mesh.vertex_groups):
@@ -178,14 +664,16 @@ def build_arms(weapon_meshes, hands):
     mesh.data.materials.clear()
     mesh.data.materials.append(sleeve)
     mesh.data.materials.append(glove)
-    gloved = {g.index for g in mesh.vertex_groups if g.name.startswith(("hand",) + FINGERS)}
+    # Glove past a flat plane 1 cm up the forearm from each wrist (a straight cuff line).
+    cuffs = []
+    for side in ("r", "l"):
+        wrist = rig.matrix_world @ rig.data.bones[f"hand_{side}"].head_local
+        elbow = rig.matrix_world @ rig.data.bones[f"lowerarm_{side}"].head_local
+        d = (wrist - elbow).normalized()
+        cuffs.append((wrist - d * (WRIST_CUT + 0.006), d))  # everything past the cut is our hand: glove
     for poly in mesh.data.polygons:
-        weights = {}
-        for vi in poly.vertices:
-            for ge in mesh.data.vertices[vi].groups:
-                weights[ge.group] = weights.get(ge.group, 0) + ge.weight
-        top = max(weights, key=weights.get) if weights else None
-        poly.material_index = 1 if top in gloved else 0
+        c = mesh.matrix_world @ poly.center
+        poly.material_index = 1 if any((c - w).dot(d) > 0 and (c - w).length < 0.3 for w, d in cuffs) else 0
         poly.use_smooth = True
     bones = []
     for b in rig.data.bones:

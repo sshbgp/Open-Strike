@@ -12,12 +12,21 @@ Background: `docs/weapon-gold-standard.md`.
 
 ## Steps
 1. **Real name.** Find the real gun the game weapon is based on (search the web). Example: the
-   AWP is the Accuracy International AWM (German Army G22); the AK-47 is an AKM.
+   AWP is the Accuracy International AWM (German Army G22). For `ak47`, follow
+   `assets/source/weapons/ak47.json` — its trace and its `hold` block. Do not swap the variant.
 2. **Photo.** Find a straight SIDE view (not angled) with the whole gun visible. Try Wikimedia
    Commons with every name the gun has (military codes too):
    `python3 tools/dev/commons_refs.py <id> "<name>" 6` then look at the images.
    If you hit "HTTP 429", wait 30 s and retry. Save the chosen photo in
    `assets/source/references/<id>/` and crop/resize it to about 2000 px wide.
+2b. **How it is held.** Search the manufacturer manual, an army field manual or a training video for
+   how a shooter holds THIS gun (where the support hand goes: handguard, vertical foregrip, magazine
+   well, pump; pistols: two-hand wrap). Write it in the JSON:
+   `"hold": {"support": "handguard", "part": "lower_handguard", "source": "<URL or manual name>",
+   "notes": "heel under the handguard, thumb along the near side, fingers on the far side"}`.
+   Copy the researched hold. The AK's notes are the line above; a thumb-on-top C-clamp is a different gun.
+   `support` is one of handguard, foregrip, magwell, pump, two_hand_pistol, one_hand; `part` is the
+   traced part the left hand holds (it is placed on it automatically). Never invent it: no source, ask.
 3. **Grid.** `python3 tools/dev/ref_grid.py <photo> /tmp/grid_<id>` and look at every tile.
 4. **Write the JSON.** Fill `id`, `reference` (file name + licence), `ref_image`, `notes`
    (real length + source), `scale` (`length_m`, `px_from` = butt end x, `px_to` = muzzle end x),
@@ -31,6 +40,11 @@ Background: `docs/weapon-gold-standard.md`.
    `engine/weapons/weapon_catalog.cpp` for awp/usp_s/glock17/rifle):
    x += (0.22 - X) * depth * 0.899 ; z += (-0.30 - Y) * depth * 0.506 ; rerun.
 9. **Report** the overlay image, the test summary line, and the list of guessed values.
+
+## Part names the hands need (they are placed automatically from these)
+- Right hand: a part named `pistol_grip` or `grip`.
+- Left hand: `foregrip`, `lower_handguard`, `handguard`, `forend`, `pump`, `fore_stock` or `chassis`.
+Use these exact names, or the hands fall back to fixed family positions (build log line `hold <id>: ...`).
 
 ## Common mistakes
 - Width in millimetres (30) instead of metres (0.03): the checker catches it.

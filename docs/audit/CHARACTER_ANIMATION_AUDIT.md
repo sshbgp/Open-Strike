@@ -2,6 +2,9 @@
 
 Commit `9e085c0`, 2026-12-06. Clip lists were read directly from the GLB files.
 
+> Correction (2026-12-07): the AK viewmodel arms are built by `tools/blender/build_fp_arm.py`.
+> `fp_arms.py` is still the path for the other guns. The rows below describe the 2026-12-06 tree.
+
 ## 1. Third-person characters
 
 | Item | Status | Evidence |

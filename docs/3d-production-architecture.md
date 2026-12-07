@@ -122,7 +122,7 @@ Regression tests:
 ## Not built yet (in priority order)
 
 1. **Hand-modelled weapon art.** Current weapons are built from code primitives. Next is sculpted or modelled meshes with bevels and baked normal maps. The pipeline above carries them unchanged.
-2. **Skinned arms with fingers.** Today the hands are rigid gloves; next is a finger rig shared by all weapons, with per-weapon grip poses.
+2. **Grip polish on the remaining guns.** Viewmodels already have skinned arms, five fingers and the six clips. The AK grip is placed by `tools/blender/build_fp_arm.py` from the gun's named parts. The other guns are still posed by `tools/blender/fp_arms.py`.
 3. **More weapons.** Compact SMG, Squad Gun and Zeus are built (world mesh and viewmodel rig). Still open: clips that match mechanics the templates do not have yet (revolver, dual pistols).
 4. **Third-person weapon actions:** upper-body fire, reload and throw layers on the character skeleton.
 5. **LODs** (`_LOD1` / `_LOD2`), `UCX_` collision meshes, and a generated asset registry with completeness flags shown in Wrench.

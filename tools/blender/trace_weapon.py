@@ -100,6 +100,31 @@ def _picatinny(ob):
                        name=f"{ob.name}_slot_{i}")
 
 
+def _escaped(ob, margin=0.01):
+    """Evaluated vertices outside the base mesh's box: a bevel that blew up on a tiny step."""
+    lo = [min(v.co[i] for v in ob.data.vertices) - margin for i in range(3)]
+    hi = [max(v.co[i] for v in ob.data.vertices) + margin for i in range(3)]
+    me = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+    bad = sum(1 for v in me.vertices if any(not (lo[i] <= v.co[i] <= hi[i]) for i in range(3)))
+    ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh_clear()
+    return bad
+
+
+def _guard_bevels(ob):
+    """Drop the design bevel, then every bevel, while the part has exploded vertices."""
+    bpy.context.view_layer.update()
+    for drop in ("design", "all"):
+        bad = _escaped(ob)
+        if not bad:
+            return
+        bevels = [m for m in ob.modifiers if m.type == 'BEVEL']
+        doomed = [m for m in bevels if m.limit_method == 'WEIGHT'] if drop == "design" else bevels
+        print(f"warning: {ob.name}: {bad} vertices escaped the part; removing {drop} bevel(s)")
+        for m in doomed:
+            ob.modifiers.remove(m)
+        bpy.context.view_layer.update()
+
+
 def build(spec_path, out_blend=None):
     with open(spec_path, encoding="utf-8") as f:
         spec = json.load(f)
@@ -171,6 +196,7 @@ def build(spec_path, out_blend=None):
             HS.hard_surface_stack(ob, micro_width=micro, micro_segments=2, design_width=rnd, design_segments=6)
         else:
             HS.hard_surface_stack(ob, micro_width=micro, micro_segments=2)
+        _guard_bevels(ob)
     bpy.context.view_layer.update()
     meshes = [o for o in col.objects if o.type == 'MESH']
     xs = [(o.matrix_world @ Vector(c)).x for o in meshes for c in o.bound_box]

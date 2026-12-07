@@ -11,6 +11,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 MATS = {"metal", "steel", "wood", "bakelite", "polymer", "green", "accent", "blade"}
 
 
+HOLD_SUPPORTS = {"handguard", "foregrip", "magwell", "pump", "two_hand_pistol", "one_hand"}
+
+
 def check(spec, root=ROOT):
     errs = []
     for key in ("id", "reference", "ref_image", "scale", "origin_px", "parts"):
@@ -28,6 +31,15 @@ def check(spec, root=ROOT):
         errs.append("scale.px_from/px_to must be the gun's two ends in the photo, far apart")
     if spec.get("muzzle", "right") not in ("left", "right"):
         errs.append("muzzle must be 'left' or 'right' (where the barrel points in the photo)")
+    hold = spec.get("hold")
+    if hold is not None:  # researched real-world hold (playbook step 2b)
+        if hold.get("support") not in HOLD_SUPPORTS:
+            errs.append(f"hold.support must be one of {sorted(HOLD_SUPPORTS)}")
+        if not hold.get("source"):
+            errs.append("hold.source must name where the hold came from (manual, manufacturer, training video URL)")
+        part = hold.get("part")
+        if part and part not in spec["parts"]:
+            errs.append(f"hold.part '{part}' is not a part of this gun")
     for name, p in spec["parts"].items():
         where = f"part '{name}'"
         if ("profile" in p) == ("tube" in p):
@@ -71,8 +83,9 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--self-test":
         good = json.load(open(os.path.join(ROOT, "assets/source/weapons/ak47.json")))
         assert check(good) == [], check(good)
-        bad = dict(good, parts={"x": {"profile": [[0, 0], [1, 1]], "width": 30, "mat": "gold"}})
+        bad = dict(good, hold=None, parts={"x": {"profile": [[0, 0], [1, 1]], "width": 30, "mat": "gold"}})
         assert len(check(bad)) == 3, check(bad)
+        assert len(check(dict(good, hold={"support": "elbow"}))) == 2  # bad support + no source
         print("self-test OK")
     else:
         main()
