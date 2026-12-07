@@ -72,7 +72,11 @@ Render-only; the aim still comes from the player's own yaw and pitch plus the we
   (index straight along the frame, three fingers around the grip, thumb over the top); left hand on
   `lower_handguard` (heel under the wood, thumb along the near side, fingers on the far side).
 - **Other viewmodels** still use `tools/blender/fp_arms.py`: an MPFB arm with our hand mesh, posed by
-  `fp_hold` in `build_defaults.py`. Knives keep a fist. Those guns still need the MPFB add-on.
+  `fp_hold` in `build_defaults.py`. Generic fingers are curled against the nearby weapon surface
+  before non-stretching fingertip IK; if IK misses by more than 3 mm, the curled pose is retained
+  rather than stretching the finger. Build output reports fingertip skin gaps. Knives keep a fist.
+  A weapon without a traced support part still uses its family fallback and needs a sourced hold
+  point before its support-hand contact can be considered verified.
 - Gate: `blender -b --python tools/blender/check_viewmodel_clips.py -- assets/models/viewmodels`
   prints `worst 0` for every clip. Preview in the open Blender with `live_glb.py` / `live_preview.py`.
   Do not reset that scene.

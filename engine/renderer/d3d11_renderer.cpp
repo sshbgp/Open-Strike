@@ -431,16 +431,16 @@ struct Renderer::Impl {
             }
             UINT64 start = 0;
             UINT64 end = 0;
-            const HRESULT start_ready = context->GetData(
-                slot.begin_ts, &start, sizeof(start), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+            const HRESULT start_ready = context->GetData(slot.begin_ts, &start, sizeof(start),
+                                                         D3D11_ASYNC_GETDATA_DONOTFLUSH);
             const HRESULT end_ready =
                 context->GetData(slot.end_ts, &end, sizeof(end), D3D11_ASYNC_GETDATA_DONOTFLUSH);
             if (start_ready != S_OK || end_ready != S_OK) {
                 continue;
             }
             slot.issued = false;
-            const double ms = gpu_elapsed_ms(start, end, disjoint.Frequency,
-                                             disjoint.Disjoint != FALSE);
+            const double ms =
+                gpu_elapsed_ms(start, end, disjoint.Frequency, disjoint.Disjoint != FALSE);
             if (ms >= 0.0) {
                 last_gpu_ms = ms;
             }
@@ -840,7 +840,7 @@ struct Renderer::Impl {
         desc.ArraySize = layer_count;
         const bool compress = kind != LayerMap::orm;
         const BcKind bc_kind = kind == LayerMap::normal ? BcKind::bc5 : BcKind::bc7;
-        desc.Format = kind == LayerMap::color   ? DXGI_FORMAT_BC7_UNORM_SRGB
+        desc.Format = kind == LayerMap::color    ? DXGI_FORMAT_BC7_UNORM_SRGB
                       : kind == LayerMap::normal ? DXGI_FORMAT_BC5_UNORM
                                                  : DXGI_FORMAT_R8G8B8A8_UNORM;
         desc.SampleDesc.Count = 1;

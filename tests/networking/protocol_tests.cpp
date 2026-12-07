@@ -247,6 +247,8 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     player.player_id = 5;
     player.team = 1;
     player.alive = false;
+    player.position_known = false;
+    player.audible = true;
     player.money = 2500;
     player.active_weapon = 17;
     player.primary_weapon = 17;
@@ -284,6 +286,8 @@ TEST(Protocol, MatchSnapshotAndActionsRoundTrip) {
     ASSERT_EQ(decoded.players.size(), 1u);
     EXPECT_EQ(decoded.players[0].team, 1);
     EXPECT_FALSE(decoded.players[0].alive);
+    EXPECT_FALSE(decoded.players[0].position_known);
+    EXPECT_TRUE(decoded.players[0].audible);
     EXPECT_EQ(decoded.players[0].money, 2500);
     EXPECT_EQ(decoded.players[0].active_weapon, 17);
     EXPECT_EQ(decoded.players[0].primary_weapon, 17);

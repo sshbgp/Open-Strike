@@ -87,6 +87,27 @@ TEST(Networking, PredictionMatchesAuthoritativeServerAtZeroLatency) {
     }
 }
 
+TEST(Networking, PredictionIgnoresRedactedEnemyPosition) {
+    const MovementRules rules = test_rules();
+    PredictingClient client{1, rules, CollisionWorld{}, kDt};
+    WorldSnapshot snapshot;
+    PlayerSnapshot local;
+    local.player_id = 1;
+    local.position = {};
+    snapshot.players.push_back(local);
+    PlayerSnapshot hidden_enemy;
+    hidden_enemy.player_id = 2;
+    hidden_enemy.alive = true;
+    hidden_enemy.position_known = false;
+    hidden_enemy.audible = true;
+    hidden_enemy.position = {};
+    snapshot.players.push_back(hidden_enemy);
+    client.apply_snapshot(snapshot);
+
+    client.predict(client.make_command(forward_input()));
+    EXPECT_GT(client.predicted_state().position.x, 0.0f);
+}
+
 TEST(Networking, ReconciliationReplaysUnacknowledgedCommands) {
     const MovementRules rules = test_rules();
     const CollisionWorld world;

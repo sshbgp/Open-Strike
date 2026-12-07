@@ -15,7 +15,8 @@ TEST(CameraFeel, AimPunchFollowsPartOfTheRecoil) {
 TEST(CameraFeel, ShotKickDecaysAndScalesByWeapon) {
     EXPECT_GT(shot_kick_degrees(WeaponCategory::sniper, 0.0f),
               shot_kick_degrees(WeaponCategory::rifle, 0.0f));
-    EXPECT_LT(shot_kick_degrees(WeaponCategory::rifle, 0.1f), shot_kick_degrees(WeaponCategory::rifle, 0.0f));
+    EXPECT_LT(shot_kick_degrees(WeaponCategory::rifle, 0.1f),
+              shot_kick_degrees(WeaponCategory::rifle, 0.0f));
     EXPECT_EQ(shot_kick_degrees(WeaponCategory::rifle, 1.0f), 0.0f);
     EXPECT_EQ(shot_kick_degrees(WeaponCategory::melee, 0.0f), 0.0f);
 }

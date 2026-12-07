@@ -13,6 +13,7 @@
 #include "editor/wrench/movement_panel.h"
 #include "editor/wrench/playtest.h"
 #include "editor/wrench/scene.h"
+#include "editor/wrench/startup.h"
 #include "editor/wrench/theme.h"
 #include "editor/wrench/toolbar.h"
 #include "editor/wrench/ui_widgets.h"
@@ -22,6 +23,7 @@
 
 #include "editor/wrench/compiler.h"
 #include "editor/wrench/document.h"
+#include "editor/wrench/document_actions.h"
 #include "editor/wrench/hub.h"
 #include "editor/wrench/interop.h"
 #include "editor/wrench/recent.h"
@@ -80,28 +82,6 @@ constexpr const char* kMapPath = "assets/maps/wrench_map.wmap";
 constexpr const char* kAutosavePath = "assets/maps/wrench_autosave.wmap";
 constexpr const char* kWeaponPath = "assets/weapons/custom_rifle.osweapon";
 
-void ensure_repository_root() {
-    std::error_code ec;
-    if (std::filesystem::exists("assets", ec)) {
-        return;
-    }
-    std::filesystem::path current = std::filesystem::current_path(ec);
-    if (ec) {
-        return;
-    }
-    while (current.has_parent_path()) {
-        if (std::filesystem::exists(current / "assets", ec)) {
-            std::filesystem::current_path(current, ec);
-            return;
-        }
-        const std::filesystem::path parent = current.parent_path();
-        if (parent == current) {
-            break;
-        }
-        current = parent;
-    }
-}
-
 void forward_sdl_event(const void* event) {
     ImGui_ImplSDL3_ProcessEvent(static_cast<const SDL_Event*>(event));
 }
@@ -132,82 +112,16 @@ void SDLCALL file_dialog_callback(void* userdata, const char* const* filelist, i
 int main(int argc, char** argv) {
     using namespace ose;
 
-    ensure_repository_root();
-
-    bool start_template = false;
-    bool export_template = false;
-    bool start_3d = true;
-    std::string compile_input;
-    std::string compile_output;
-    std::string validate_input;
-    std::string startup_map;
-    std::string startup_weapon;
-    std::string startup_model; // --inspect <model.glb>: opens the Model Inspector
-    for (int i = 1; i < argc; ++i) {
-        if (std::string_view{argv[i]} == "--export-template") {
-            export_template = true;
-        } else if (std::string_view{argv[i]} == "--template") {
-            start_template = true;
-        } else if (std::string_view{argv[i]} == "--3d") {
-            start_3d = true;
-        } else if (std::string_view{argv[i]} == "--2d") {
-            start_3d = false;
-        } else if (std::string_view{argv[i]} == "--compile" && i + 2 < argc) {
-            compile_input = argv[++i];
-            compile_output = argv[++i];
-        } else if (std::string_view{argv[i]} == "--validate" && i + 1 < argc) {
-            validate_input = argv[++i];
-        } else if (std::string_view{argv[i]} == "--map" && i + 1 < argc) {
-            startup_map = argv[++i];
-        } else if (std::string_view{argv[i]} == "--inspect" && i + 1 < argc) {
-            startup_model = argv[++i];
-        } else if (std::string_view{argv[i]} == "--weapon" && i + 1 < argc) {
-            startup_weapon = argv[++i];
-        } else if (std::string_view{argv[i]}.ends_with(".wmap")) {
-            startup_map = argv[i]; // positional path, e.g. double-clicked file
-        }
+    editor::ensure_repository_root();
+    const editor::StartupOptions startup = editor::parse_startup_options(argc, argv);
+    if (const std::optional<int> exit_code = editor::run_startup_command(startup)) {
+        return *exit_code;
     }
-
-    if (!compile_input.empty() || !validate_input.empty()) {
-        const std::string input = !compile_input.empty() ? compile_input : validate_input;
-        editor::WrenchMap map;
-        std::string load_error;
-        if (!editor::load_map(input, map, load_error)) {
-            std::fprintf(stderr, "Could not load %s: %s\n", input.c_str(), load_error.c_str());
-            return 1;
-        }
-        const editor::CompileResult result = editor::compile_document(map);
-        for (const std::string& issue : result.issues) {
-            std::fprintf(stderr, "error: %s\n", issue.c_str());
-        }
-        std::printf("brushes=%zu spawns=%zu zones=%zu lights=%zu props=%zu checksum=%016llx\n",
-                    result.stats.brushes, result.stats.spawns, result.stats.zones,
-                    result.stats.lights, result.stats.props,
-                    static_cast<unsigned long long>(result.checksum));
-        if (!compile_input.empty()) {
-            if (!result.ok) {
-                return 2;
-            }
-            std::string write_error;
-            if (!editor::write_compiled_document(compile_output, map, write_error)) {
-                std::fprintf(stderr, "Compile failed: %s\n", write_error.c_str());
-                return 1;
-            }
-            std::printf("Wrote %s\n", compile_output.c_str());
-        }
-        return result.ok ? 0 : 2;
-    }
-
-    if (export_template) {
-        const editor::WrenchMap sample = make_blockout_template();
-        std::string save_error;
-        if (!editor::save_map("assets/maps/default.wmap", sample, save_error)) {
-            log::error("Could not export template: {}", save_error);
-            return 1;
-        }
-        log::info("Exported assets/maps/default.wmap");
-        return 0;
-    }
+    const bool start_template = startup.start_template;
+    const bool start_3d = startup.start_3d;
+    const std::string& startup_map = startup.startup_map;
+    const std::string& startup_weapon = startup.startup_weapon;
+    const std::string& startup_model = startup.startup_model;
 
     PlatformConfig config;
     config.title = "Wrench — Briscard Editor";
@@ -302,15 +216,6 @@ int main(int argc, char** argv) {
     float mouse_world_x = 0.0f;
     float mouse_world_y = 0.0f;
 
-    struct UndoEntry {
-        editor::WrenchMap map;
-        std::vector<std::string> selection;
-        std::string label;
-    };
-    std::vector<UndoEntry> undo_stack;
-    std::vector<UndoEntry> redo_stack;
-    std::vector<editor::MapObject> clipboard;
-    bool has_clipboard = false;
     bool move_dragging = false;
     bool drag_select_additive = false;
     float selection_offset[3] = {0.0f, 0.0f, 0.0f};
@@ -380,30 +285,6 @@ int main(int argc, char** argv) {
     std::unique_ptr<FileDialogResult> file_dialog;
     FileAction pending_file_action = FileAction::none;
 
-    const auto capture_selection = [&] {
-        std::vector<std::string> ids;
-        ids.reserve(selection.size());
-        for (const int index : selection) {
-            if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                ids.push_back(map.objects[static_cast<std::size_t>(index)].id);
-            }
-        }
-        return ids;
-    };
-    const auto restore_selection = [&](const std::vector<std::string>& ids) {
-        selection.clear();
-        selected = -1;
-        for (const std::string& id : ids) {
-            const auto it =
-                std::find_if(map.objects.begin(), map.objects.end(),
-                             [&](const editor::MapObject& object) { return object.id == id; });
-            if (it != map.objects.end()) {
-                const int index = static_cast<int>(std::distance(map.objects.begin(), it));
-                selection.push_back(index);
-                selected = index;
-            }
-        }
-    };
     const auto find_layer = [&](const std::string& id) -> editor::MapLayer* {
         const auto it = std::find_if(map.layers.begin(), map.layers.end(),
                                      [&](const editor::MapLayer& layer) { return layer.id == id; });
@@ -416,52 +297,6 @@ int main(int argc, char** argv) {
         const editor::MapLayer* layer = find_layer(object.layer);
         return layer == nullptr || layer->visible;
     };
-    const auto object_locked = [&](const editor::MapObject& object) {
-        if (object.locked) {
-            return true;
-        }
-        const editor::MapLayer* layer = find_layer(object.layer);
-        return layer != nullptr && layer->locked;
-    };
-    auto push_undo_state = [&](const editor::WrenchMap& state, std::string label) {
-        undo_stack.push_back(UndoEntry{state, capture_selection(), std::move(label)});
-        if (undo_stack.size() > 128) {
-            undo_stack.erase(undo_stack.begin());
-        }
-        redo_stack.clear();
-        dirty = true;
-        map_preview_dirty = true;
-        first_person_world_dirty = true;
-    };
-    auto push_undo = [&](std::string label = "Edit") { push_undo_state(map, std::move(label)); };
-    auto undo = [&] {
-        if (undo_stack.empty()) {
-            return;
-        }
-        const UndoEntry entry = std::move(undo_stack.back());
-        undo_stack.pop_back();
-        redo_stack.push_back(UndoEntry{map, capture_selection(), entry.label});
-        map = entry.map;
-        restore_selection(entry.selection);
-        dirty = true;
-        map_preview_dirty = true;
-        first_person_world_dirty = true;
-        status = "Undo: " + entry.label;
-    };
-    auto redo = [&] {
-        if (redo_stack.empty()) {
-            return;
-        }
-        const UndoEntry entry = std::move(redo_stack.back());
-        redo_stack.pop_back();
-        undo_stack.push_back(UndoEntry{map, capture_selection(), entry.label});
-        map = entry.map;
-        restore_selection(entry.selection);
-        dirty = true;
-        map_preview_dirty = true;
-        first_person_world_dirty = true;
-        status = "Redo: " + entry.label;
-    };
     auto set_relative_mouse = [&](bool enabled) {
         if (relative_mouse_active == enabled) {
             return;
@@ -469,38 +304,6 @@ int main(int argc, char** argv) {
         platform.set_relative_mouse(enabled);
         relative_mouse_active = enabled;
     };
-    auto save_to = [&](const std::string& path) {
-        std::string save_error;
-        if (editor::save_map(path, map, save_error)) {
-            current_map_path = path;
-            recent_files.add(path);
-            dirty = false;
-            status = std::string{"Saved "} + path;
-        } else {
-            status = "Save failed: " + save_error;
-        }
-    };
-    auto save_current = [&] { save_to(current_map_path); };
-    auto load_from = [&](const std::string& path) {
-        std::string load_error;
-        if (editor::load_map(path, map, load_error)) {
-            current_map_path = path;
-            recent_files.add(path);
-            dirty = false;
-            hub_state.open = false;
-            selection.clear();
-            selected = -1;
-            status = std::string{"Loaded "} + path;
-            center_pending = true;
-            map_preview_dirty = true;
-            fly_initialized = false;
-            first_person_initialized = false;
-            first_person_world_dirty = true;
-        } else {
-            status = "Load failed: " + load_error;
-        }
-    };
-    auto load_current = [&] { load_from(current_map_path); };
     auto begin_file_dialog = [&](FileAction action) {
         if (file_dialog) {
             return;
@@ -535,309 +338,64 @@ int main(int argc, char** argv) {
         file_dialog = std::move(result);
         pending_file_action = action;
     };
-    auto delete_selected = [&] {
-        if (selection.empty()) {
-            return;
-        }
-        push_undo("Delete");
-        std::sort(selection.begin(), selection.end(), std::greater<int>());
-        std::size_t count = 0;
-        for (const int index : selection) {
-            if (index >= 0 && index < static_cast<int>(map.objects.size()) &&
-                !object_locked(map.objects[static_cast<std::size_t>(index)])) {
-                map.objects.erase(map.objects.begin() + index);
-                ++count;
-            }
-        }
-        selection.clear();
-        selected = -1;
-        status = count > 0 ? "Deleted " + std::to_string(count) + " object(s)."
-                           : "No unlocked objects to delete.";
+    editor::DocumentActions document_actions({
+        map,
+        weapon,
+        current_map_path,
+        current_weapon_path,
+        selection,
+        selected,
+        active_layer,
+        status,
+        dirty,
+        center_pending,
+        map_preview_dirty,
+        fly_initialized,
+        first_person_initialized,
+        first_person_world_dirty,
+        hub_state,
+        asset_database,
+        recent_files,
+        validation_issues,
+        show_validation,
+        mouse_world_x,
+        mouse_world_y,
+        snap_enabled,
+        snap_size,
+    });
+    auto push_undo = [&](std::string label = "Edit") {
+        document_actions.push_undo(std::move(label));
     };
-    auto copy_selected = [&] {
-        clipboard.clear();
-        for (const int index : selection) {
-            if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                clipboard.push_back(map.objects[static_cast<std::size_t>(index)]);
-            }
-        }
-        has_clipboard = !clipboard.empty();
-        status = has_clipboard ? std::to_string(clipboard.size()) + " object(s) copied."
-                               : "Nothing to copy.";
+    auto push_undo_state = [&](const editor::WrenchMap& state, std::string label) {
+        document_actions.push_undo_state(state, std::move(label));
     };
-    auto paste_clipboard = [&] {
-        if (!has_clipboard) {
-            return;
-        }
-        push_undo();
-        const int first = static_cast<int>(map.objects.size());
-        for (editor::MapObject copy : clipboard) {
-            copy.id = editor::generate_id();
-            copy.x += snap_size;
-            copy.y += snap_size;
-            map.objects.push_back(std::move(copy));
-        }
-        selection.clear();
-        for (int i = first; i < static_cast<int>(map.objects.size()); ++i) {
-            selection.push_back(i);
-        }
-        selected = selection.empty() ? -1 : selection.back();
-        status = std::to_string(clipboard.size()) + " object(s) pasted.";
-    };
-    auto duplicate_selected = [&] {
-        copy_selected();
-        paste_clipboard();
-    };
-    auto hollow_selected = [&] {
-        const auto selected_brush = [&](int index) {
-            return index >= 0 && index < static_cast<int>(map.objects.size()) &&
-                   map.objects[static_cast<std::size_t>(index)].kind == editor::ObjectKind::brush &&
-                   std::find(selection.begin(), selection.end(), index) != selection.end();
-        };
-        if (std::none_of(selection.begin(), selection.end(), selected_brush)) {
-            status = "Select at least one brush to hollow.";
-            return;
-        }
-        push_undo("Hollow brushes");
-        std::vector<editor::MapObject> result;
-        std::vector<std::string> generated_ids;
-        result.reserve(map.objects.size() + selection.size() * 6);
-        for (int i = 0; i < static_cast<int>(map.objects.size()); ++i) {
-            const editor::MapObject& object = map.objects[static_cast<std::size_t>(i)];
-            if (selected_brush(i)) {
-                const auto parts = editor::hollow_brush(object, std::max(1.0f, snap_size * 0.5f));
-                for (const editor::MapObject& part : parts) {
-                    generated_ids.push_back(part.id);
-                    result.push_back(part);
-                }
-            } else {
-                result.push_back(object);
-            }
-        }
-        map.objects = std::move(result);
-        selection.clear();
-        selected = -1;
-        for (const std::string& id : generated_ids) {
-            const auto it =
-                std::find_if(map.objects.begin(), map.objects.end(),
-                             [&](const editor::MapObject& object) { return object.id == id; });
-            if (it != map.objects.end()) {
-                const int index = static_cast<int>(std::distance(map.objects.begin(), it));
-                selection.push_back(index);
-                selected = index;
-            }
-        }
-        map_preview_dirty = true;
-        status = "Hollowed selected brush(es).";
-    };
-    auto subtract_selected = [&] {
-        if (selection.size() < 2) {
-            status = "Select a target brush and at least one cutter.";
-            return;
-        }
-        const int target_index = selection.front();
-        if (target_index < 0 || target_index >= static_cast<int>(map.objects.size()) ||
-            map.objects[static_cast<std::size_t>(target_index)].kind != editor::ObjectKind::brush) {
-            status = "The first selected object must be a brush target.";
-            return;
-        }
-        std::vector<editor::MapObject> cutters;
-        for (std::size_t i = 1; i < selection.size(); ++i) {
-            const int index = selection[i];
-            if (index >= 0 && index < static_cast<int>(map.objects.size()) &&
-                map.objects[static_cast<std::size_t>(index)].kind == editor::ObjectKind::brush) {
-                cutters.push_back(map.objects[static_cast<std::size_t>(index)]);
-            }
-        }
-        if (cutters.empty()) {
-            status = "No brush cutters selected.";
-            return;
-        }
-        push_undo("Subtract brushes");
-        std::vector<editor::MapObject> pieces{map.objects[static_cast<std::size_t>(target_index)]};
-        for (const editor::MapObject& cutter : cutters) {
-            std::vector<editor::MapObject> next;
-            for (const editor::MapObject& piece : pieces) {
-                const auto split = editor::subtract_brush(piece, cutter);
-                next.insert(next.end(), split.begin(), split.end());
-            }
-            pieces = std::move(next);
-        }
-        std::vector<int> erase_indices = selection;
-        std::sort(erase_indices.begin(), erase_indices.end(), std::greater<int>());
-        for (const int index : erase_indices) {
-            if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                map.objects.erase(map.objects.begin() + index);
-            }
-        }
-        const int first_new = static_cast<int>(map.objects.size());
-        for (editor::MapObject& piece : pieces) {
-            piece.id = editor::generate_id();
-            map.objects.push_back(std::move(piece));
-        }
-        selection.clear();
-        for (int i = first_new; i < static_cast<int>(map.objects.size()); ++i) {
-            selection.push_back(i);
-        }
-        selected = selection.empty() ? -1 : selection.back();
-        map_preview_dirty = true;
-        status = "Subtracted cutters from target brush.";
-    };
-    auto create_prefab_from_selection = [&] {
-        if (selection.empty()) {
-            status = "Select objects before creating a prefab.";
-            return;
-        }
-        editor::WrenchMap prefab;
-        prefab.name = "wrench_prefab";
-        prefab.author = map.author;
-        prefab.layers = map.layers;
-        for (const int index : selection) {
-            if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                prefab.objects.push_back(map.objects[static_cast<std::size_t>(index)]);
-            }
-        }
-        std::error_code ec;
-        std::filesystem::create_directories("assets/prefabs", ec);
-        int suffix = static_cast<int>(prefab.objects.size());
-        std::string path;
-        do {
-            path = "assets/prefabs/prefab_" + std::to_string(suffix++) + ".wprefab";
-        } while (std::filesystem::exists(path, ec));
-        std::string save_error;
-        if (!editor::save_map(path, prefab, save_error)) {
-            status = "Prefab save failed: " + save_error;
-            return;
-        }
-        asset_database.refresh();
-        status = "Created " + path;
-    };
-    auto is_selected = [&](int index) {
-        return std::find(selection.begin(), selection.end(), index) != selection.end();
-    };
-    auto clear_selection = [&] {
-        selection.clear();
-        selected = -1;
-    };
-    auto select_only = [&](int index) {
-        selection.clear();
-        if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-            selection.push_back(index);
-            selected = index;
-        } else {
-            selected = -1;
-        }
-    };
+    auto undo = [&] { document_actions.undo(); };
+    auto redo = [&] { document_actions.redo(); };
+    auto save_to = [&](const std::string& path) { document_actions.save_to(path); };
+    auto save_current = [&] { document_actions.save_current(); };
+    auto load_from = [&](const std::string& path) { document_actions.load_from(path); };
+    auto load_current = [&] { document_actions.load_current(); };
+    auto delete_selected = [&] { document_actions.delete_selected(); };
+    auto copy_selected = [&] { document_actions.copy_selected(); };
+    auto paste_clipboard = [&] { document_actions.paste_clipboard(); };
+    auto duplicate_selected = [&] { document_actions.duplicate_selected(); };
+    auto hollow_selected = [&] { document_actions.hollow_selected(); };
+    auto subtract_selected = [&] { document_actions.subtract_selected(); };
+    auto create_prefab_from_selection = [&] { document_actions.create_prefab_from_selection(); };
+    auto is_selected = [&](int index) { return document_actions.is_selected(index); };
+    auto clear_selection = [&] { document_actions.clear_selection(); };
+    auto select_only = [&](int index) { document_actions.select_only(index); };
     auto toggle_selection = [&](int index, bool additive, bool toggle) {
-        if (index < 0 || index >= static_cast<int>(map.objects.size())) {
-            return;
-        }
-        if (!additive) {
-            select_only(index);
-            return;
-        }
-        const auto it = std::find(selection.begin(), selection.end(), index);
-        if (it != selection.end()) {
-            if (toggle) {
-                selection.erase(it);
-                selected = selection.empty() ? -1 : selection.back();
-            } else {
-                selected = index;
-            }
-            return;
-        }
-        selection.push_back(index);
-        selected = index;
+        document_actions.toggle_selection(index, additive, toggle);
     };
-    auto snap_value = [&](float value) {
-        return snap_enabled ? std::round(value / snap_size) * snap_size : value;
+    auto snap_value = [&](float value) { return document_actions.snap_value(value); };
+    auto object_locked = [&](const editor::MapObject& object) {
+        return document_actions.object_locked(object);
     };
     auto handle_asset = [&](const editor::AssetEntry& asset) {
-        switch (asset.kind) {
-        case editor::AssetKind::model: {
-            editor::MapObject object =
-                make_object(Tool::prop, snap_value(mouse_world_x), snap_value(mouse_world_y));
-            object.layer = active_layer;
-            object.model = asset.relative_path;
-            object.name = std::filesystem::path(asset.relative_path).stem().string();
-            push_undo("Place model asset");
-            map.objects.push_back(std::move(object));
-            select_only(static_cast<int>(map.objects.size()) - 1);
-            map_preview_dirty = true;
-            status = "Placed " + asset.relative_path;
-            break;
-        }
-        case editor::AssetKind::texture:
-        case editor::AssetKind::material:
-            if (selection.empty()) {
-                status = "Select a brush before applying a material.";
-                break;
-            }
-            push_undo("Apply material asset");
-            for (const int index : selection) {
-                if (index >= 0 && index < static_cast<int>(map.objects.size())) {
-                    editor::MapObject& object = map.objects[static_cast<std::size_t>(index)];
-                    if (is_volume(object.kind)) {
-                        object.material = asset.relative_path;
-                    }
-                }
-            }
-            map_preview_dirty = true;
-            status = "Applied " + asset.relative_path + " to selection.";
-            break;
-        case editor::AssetKind::map:
-            load_from(asset.relative_path);
-            break;
-        case editor::AssetKind::weapon: {
-            std::string load_error;
-            if (editor::load_weapon(asset.relative_path, weapon, load_error)) {
-                current_weapon_path = asset.relative_path;
-                status = "Loaded " + asset.relative_path;
-            } else {
-                status = "Weapon load failed: " + load_error;
-            }
-            break;
-        }
-        case editor::AssetKind::audio:
-            status = "Audio assets can be imported, but the audio backend is not connected yet.";
-            break;
-        case editor::AssetKind::prefab: {
-            editor::WrenchMap prefab;
-            std::string load_error;
-            if (!editor::load_map(asset.relative_path, prefab, load_error)) {
-                status = "Prefab load failed: " + load_error;
-                break;
-            }
-            push_undo("Instantiate prefab");
-            const int first = static_cast<int>(map.objects.size());
-            for (editor::MapObject object : prefab.objects) {
-                object.id = editor::generate_id();
-                object.x += snap_value(mouse_world_x);
-                object.y += snap_value(mouse_world_y);
-                object.layer = active_layer;
-                map.objects.push_back(std::move(object));
-            }
-            selection.clear();
-            for (int i = first; i < static_cast<int>(map.objects.size()); ++i) {
-                selection.push_back(i);
-            }
-            selected = selection.empty() ? -1 : selection.back();
-            map_preview_dirty = true;
-            status = "Instantiated prefab " + asset.relative_path;
-            break;
-        }
-        case editor::AssetKind::other:
-            status = "Asset has no editor handler yet.";
-            break;
-        }
+        document_actions.handle_asset(asset);
     };
-    auto validate_current = [&] {
-        validation_issues = validate_map(map);
-        show_validation = true;
-        status = validation_issues.empty()
-                     ? "Map validation passed."
-                     : std::to_string(validation_issues.size()) + " validation issue(s).";
-    };
+    auto validate_current = [&] { document_actions.validate_current(); };
     auto playtest_current = [&] {
         save_current();
         std::filesystem::path bsp_path{current_map_path};

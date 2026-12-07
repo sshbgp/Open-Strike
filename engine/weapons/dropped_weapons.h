@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace ose {
@@ -34,15 +36,47 @@ class DroppedWeapons {
 
     using Floor = std::function<float(float x, float y, float z)>;
 
+    DroppedWeapons();
+
     // Drops `weapon` at `eye` thrown along `yaw_degrees` (plus the thrower's velocity).
     const DroppedWeapon& drop(WeaponId weapon, int ammo_in_mag, int reserve_ammo,
                               const std::array<float, 3>& from, float yaw_degrees,
                               const std::array<float, 3>& carrier_velocity);
     // Gravity, floor contact with friction, ageing; removes expired weapons.
-    void step(float dt, const Floor& floor);
+    template <typename FloorFn> void step(float dt, FloorFn&& floor) {
+        using Function = std::remove_reference_t<FloorFn>;
+        if constexpr (requires { static_cast<bool>(floor); }) {
+            if (!static_cast<bool>(floor)) {
+                step_impl(dt, nullptr, nullptr);
+                return;
+            }
+        }
+        step_impl(dt, const_cast<void*>(static_cast<const void*>(&floor)),
+                  [](void* context, float x, float y, float z) {
+                      return (*static_cast<Function*>(context))(x, y, z);
+                  });
+    }
+    void step(float dt, std::nullptr_t) {
+        step_impl(dt, nullptr, nullptr);
+    }
     // Takes the nearest weapon within reach of `feet` that `wanted` accepts (e.g. a free slot).
-    std::optional<DroppedWeapon> take_near(const std::array<float, 3>& feet,
-                                           const std::function<bool(WeaponId)>& wanted);
+    template <typename WantedFn>
+    std::optional<DroppedWeapon> take_near(const std::array<float, 3>& feet, WantedFn&& wanted) {
+        using Function = std::remove_reference_t<WantedFn>;
+        return take_near_impl(feet, const_cast<void*>(static_cast<const void*>(&wanted)),
+                              [](void* context, WeaponId weapon) {
+                                  auto& function = *static_cast<Function*>(context);
+                                  if constexpr (requires { static_cast<bool>(function); }) {
+                                      if (!static_cast<bool>(function)) {
+                                          return true;
+                                      }
+                                  }
+                                  return function(weapon);
+                              });
+    }
+    std::optional<DroppedWeapon> take_near(const std::array<float, 3>& feet, std::nullptr_t) {
+        return take_near_impl(feet, nullptr, nullptr);
+    }
     [[nodiscard]] const std::vector<DroppedWeapon>& items() const {
         return items_;
     }
@@ -51,6 +85,12 @@ class DroppedWeapons {
     }
 
   private:
+    using FloorCallback = float (*)(void*, float, float, float);
+    using WantedCallback = bool (*)(void*, WeaponId);
+    void step_impl(float dt, void* context, FloorCallback floor);
+    std::optional<DroppedWeapon> take_near_impl(const std::array<float, 3>& feet, void* context,
+                                                WantedCallback wanted);
+
     std::vector<DroppedWeapon> items_;
     uint16_t next_serial_ = 1;
 };

@@ -9,6 +9,8 @@ namespace ose::net {
 
 struct InterpolatedPlayer {
     bool valid = false;
+    bool position_known = true;
+    bool audible = true;
     Vec3 position{};
     Vec3 velocity{};
     float ducking = 0.0f;

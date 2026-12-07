@@ -103,7 +103,9 @@ BSP node (24 bytes): `front` int32 (−1 = leaf), `back` int32 (−1 = leaf),
 `distance` float32.
 
 The loader rejects wrong magic or version, truncated sections, oversized counts and
-checksum mismatches. Not yet included: visibility (PVS), lightmaps, navmesh.
+checksum mismatches. Not yet included: compiled visibility (PVS), lightmaps, navmesh.
+The server currently filters opponent snapshots with runtime wall/smoke line-of-sight checks;
+this is independent of the OSBSP1 brush-centre tree and does not provide renderer occlusion.
 
 ## Importing from TrenchBroom
 

@@ -1112,7 +1112,8 @@ def fp_hold(left="handguard"):
                      shoulder=gl + V((-0.30, -0.28, -0.22)), pole=gl + V((-0.55, -0.25, -0.45)))
         else:
             l = dict(grip=gl, fingers=V((0.2, 1.0, 0.0)), palm=V((0.3, 0.0, 1.0)),
-                     shoulder=gl + V((-0.30, -0.25, -0.15)), pole=gl + V((-0.55, -0.25, -0.40)))
+                     shoulder=gl + V((-0.30, -0.25, -0.15)), pole=gl + V((-0.55, -0.25, -0.40)),
+                     no_contact=left == "away")
         if left == "pistol":  # the gun sits close to the eye: keep both shoulders (cut sleeve ends) off screen
             right["shoulder"] = right["shoulder"] + V((0.05, -0.14, -0.08))
             l["shoulder"] = l["shoulder"] + V((-0.05, -0.14, -0.08))

@@ -54,8 +54,8 @@ class PredictingClient {
     }
 
   private:
-    // Another player's hull, taken from the latest snapshot. Prediction blocks on these the same
-    // way the server blocks on session boxes, so walking into someone does not need a correction.
+    // Visible players' hulls, taken from the latest snapshot. Hidden enemies are omitted rather
+    // than creating false collision boxes from their redacted or quantized audio positions.
     struct RemoteBody {
         Vec3 feet{};
         float ducking = 0.0f;

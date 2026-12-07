@@ -11,11 +11,8 @@
 namespace ose::client {
 namespace {
 
-constexpr float kStepStride = 78.0f;      // units between footsteps while running
-constexpr float kSilentSpeed = 140.0f;    // walking (Shift) and crouching are silent
-constexpr float kFootstepRange = 1100.0f; // how far enemy footsteps carry
-constexpr float kGunshotRange = 4500.0f;
-
+constexpr float kStepStride = 78.0f;   // units between footsteps while running
+constexpr float kSilentSpeed = 140.0f; // walking (Shift) and crouching are silent
 } // namespace
 
 void GameAudio::init() {
@@ -115,7 +112,7 @@ void GameAudio::shot(const WeaponDef& weapon, const Vec3& position, bool local) 
     if (local) {
         play(name, 0.55f);
     } else {
-        play_at(name, position, 0.9f, kGunshotRange);
+        play_at(name, position, 0.9f, audio::kGunshotRange);
     }
 }
 
@@ -127,7 +124,7 @@ void GameAudio::movement(std::uint32_t id, const Vec3& position, const Vec3& vel
     if (grounded && !track.grounded && track.fall_speed > 350.0f) {
         const float impact = std::min(1.0f, track.fall_speed / 700.0f);
         local ? play("land", gain * impact * 1.6f)
-              : play_at("land", position, gain * impact, kFootstepRange);
+              : play_at("land", position, gain * impact, audio::kFootstepRange);
         track.stride = 0.0f;
     }
     track.grounded = grounded;
@@ -144,14 +141,14 @@ void GameAudio::movement(std::uint32_t id, const Vec3& position, const Vec3& vel
     track.stride = 0.0f;
     track.step = (track.step + 1) % 4;
     const std::string name = "footstep_" + std::to_string(track.step + 1);
-    local ? play(name, gain) : play_at(name, position, gain, kFootstepRange);
+    local ? play(name, gain) : play_at(name, position, gain, audio::kFootstepRange);
 }
 
 bool GameAudio::remote_ammo(std::uint32_t id, std::uint8_t weapon, std::uint16_t ammo,
-                            const Vec3& position) {
+                            const Vec3& position, bool audible) {
     Track& track = tracks_[id];
     const bool fired = weapon == track.weapon && ammo < track.ammo && is_valid_weapon(weapon);
-    if (fired) {
+    if (fired && audible) {
         shot(weapon_def(weapon), position, false);
     }
     track.weapon = weapon;

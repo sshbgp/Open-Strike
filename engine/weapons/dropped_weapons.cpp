@@ -10,6 +10,10 @@ constexpr float kGravity = 800.0f;
 constexpr float kRestHeight = 2.0f; // the model lies on its side, centre ~2 units up
 } // namespace
 
+DroppedWeapons::DroppedWeapons() {
+    items_.reserve(kMaxDropped);
+}
+
 const DroppedWeapon& DroppedWeapons::drop(WeaponId weapon, int ammo_in_mag, int reserve_ammo,
                                           const std::array<float, 3>& from, float yaw_degrees,
                                           const std::array<float, 3>& carrier_velocity) {
@@ -34,7 +38,7 @@ const DroppedWeapon& DroppedWeapons::drop(WeaponId weapon, int ammo_in_mag, int 
     return items_.back();
 }
 
-void DroppedWeapons::step(float dt, const Floor& floor) {
+void DroppedWeapons::step_impl(float dt, void* context, FloorCallback floor) {
     dt = std::clamp(dt, 0.0f, 0.1f);
     for (DroppedWeapon& item : items_) {
         item.age += dt;
@@ -49,7 +53,8 @@ void DroppedWeapons::step(float dt, const Floor& floor) {
         item.yaw_degrees +=
             220.0f * dt * std::min(1.0f, std::hypot(item.velocity[0], item.velocity[1]) / 200.0f);
         const float ground =
-            (floor ? floor(item.position[0], item.position[1], item.position[2] + 16.0f) : 0.0f) +
+            (floor ? floor(context, item.position[0], item.position[1], item.position[2] + 16.0f)
+                   : 0.0f) +
             kRestHeight;
         if (item.position[2] <= ground) {
             item.position[2] = ground;
@@ -64,13 +69,12 @@ void DroppedWeapons::step(float dt, const Floor& floor) {
     std::erase_if(items_, [](const DroppedWeapon& item) { return item.age > kLifetimeSeconds; });
 }
 
-std::optional<DroppedWeapon>
-DroppedWeapons::take_near(const std::array<float, 3>& feet,
-                          const std::function<bool(WeaponId)>& wanted) {
+std::optional<DroppedWeapon> DroppedWeapons::take_near_impl(const std::array<float, 3>& feet,
+                                                            void* context, WantedCallback wanted) {
     auto best = items_.end();
     float best_distance = kPickupRadius;
     for (auto it = items_.begin(); it != items_.end(); ++it) {
-        if (it->age < kPickupDelaySeconds || (wanted && !wanted(it->weapon))) {
+        if (it->age < kPickupDelaySeconds || (wanted != nullptr && !wanted(context, it->weapon))) {
             continue;
         }
         const float d = std::hypot(it->position[0] - feet[0], it->position[1] - feet[1],

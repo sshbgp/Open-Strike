@@ -37,7 +37,7 @@ class GameAudio {
     // Remote players: a drop in the magazine of the same weapon means they fired.
     // Returns true when that drop means a shot (callers draw its flash and impact).
     bool remote_ammo(std::uint32_t id, std::uint8_t weapon, std::uint16_t ammo,
-                     const Vec3& position);
+                     const Vec3& position, bool audible = true);
 
   private:
     struct Track {

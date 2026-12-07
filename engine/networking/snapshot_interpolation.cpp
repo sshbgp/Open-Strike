@@ -41,10 +41,12 @@ InterpolatedPlayer SnapshotInterpolator::interpolate_player(uint32_t player_id,
 
     if (target_time <= snapshots_.front().server_time) {
         const PlayerSnapshot* player = find_player(snapshots_.front(), player_id);
-        if (player == nullptr) {
+        if (player == nullptr || (!player->position_known && !player->audible)) {
             return result;
         }
         result.valid = true;
+        result.position_known = player->position_known;
+        result.audible = player->audible;
         result.position = player->position;
         result.velocity = player->velocity;
         result.ducking = player->ducking;
@@ -56,10 +58,12 @@ InterpolatedPlayer SnapshotInterpolator::interpolate_player(uint32_t player_id,
 
     if (target_time >= snapshots_.back().server_time) {
         const PlayerSnapshot* player = find_player(snapshots_.back(), player_id);
-        if (player == nullptr) {
+        if (player == nullptr || (!player->position_known && !player->audible)) {
             return result;
         }
         result.valid = true;
+        result.position_known = player->position_known;
+        result.audible = player->audible;
         result.position = player->position;
         result.velocity = player->velocity;
         result.ducking = player->ducking;
@@ -78,7 +82,8 @@ InterpolatedPlayer SnapshotInterpolator::interpolate_player(uint32_t player_id,
     const WorldSnapshot& newer = snapshots_[index + 1];
     const PlayerSnapshot* a = find_player(older, player_id);
     const PlayerSnapshot* b = find_player(newer, player_id);
-    if (a == nullptr || b == nullptr) {
+    if (a == nullptr || b == nullptr ||
+        ((!a->position_known && !a->audible) || (!b->position_known && !b->audible))) {
         return result;
     }
 
@@ -87,6 +92,8 @@ InterpolatedPlayer SnapshotInterpolator::interpolate_player(uint32_t player_id,
         span > 1.0e-9 ? static_cast<float>((target_time - older.server_time) / span) : 0.0f;
 
     result.valid = true;
+    result.position_known = a->position_known && b->position_known;
+    result.audible = a->audible && b->audible;
     result.position = a->position + (b->position - a->position) * t;
     result.velocity = a->velocity + (b->velocity - a->velocity) * t;
     result.ducking = a->ducking + (b->ducking - a->ducking) * t;

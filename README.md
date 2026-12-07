@@ -53,30 +53,9 @@ Full instructions and troubleshooting: [docs/building.md](docs/building.md).
 
 ## Documentation
 
-| Document | Contents |
-|---|---|
-| [docs/building.md](docs/building.md) | Toolchain, build presets, tests, running every executable |
-| [docs/architecture.md](docs/architecture.md) | Modules, data flow, invariants, repository layout |
-| [docs/movement.md](docs/movement.md) | Movement reference measurements and the independent model they are checked against |
-| [docs/linux-server.md](docs/linux-server.md) | Building and running the dedicated server on a Linux VPS (systemd) |
-| [docs/wrench.md](docs/wrench.md) | Editor guide: tools, shortcuts, brushes, faces, playtest |
-| [docs/map-format.md](docs/map-format.md) | `.wmap` source format, OSBSP1 `.bsp` package, map conventions |
-| [docs/content-pipeline.md](docs/content-pipeline.md) | Materials, models, prefabs, Blender scripts, audio |
-| [docs/3d-production-architecture.md](docs/3d-production-architecture.md) | Blender → Wrench → game for 3D art, animated viewmodels, design policy |
-| [docs/asset-completeness-report.md](docs/asset-completeness-report.md) | Per-asset status (what is really finished) |
-| [docs/asset-pipeline.md](docs/asset-pipeline.md) | Blender → Wrench → game workflow, Blender add-on, conventions, status, roadmap |
-| [docs/weapon-gold-standard.md](docs/weapon-gold-standard.md) | **Weapon modelling standard** (AK-47 template): reference photo → JSON trace → outline gate → export; one-command `tools/dev/weapon_pipeline.sh`; camera feel |
-| [docs/weapon-references.md](docs/weapon-references.md) | Real-gun references, trace JSON format, per-weapon status |
-| [docs/console.md](docs/console.md) | Developer console, config files, key bindings |
-| [docs/performance.md](docs/performance.md) | `r_perf_overlay` and the `--frames` baseline |
-| [docs/console-reference.md](docs/console-reference.md) | Every command and cvar (generated) |
-| [docs/tools.md](docs/tools.md) | Movement lab, shooting lab, network simulator, net client |
-| [docs/core-game-roadmap.md](docs/core-game-roadmap.md) | **Central roadmap**: gameplay/graphics audit, milestones, priorities |
-| [docs/online.md](docs/online.md) | Online play and matchmaking plan for a self-hosted VPS |
-| [docs/steam-integration.md](docs/steam-integration.md) | Steamworks readiness audit, architecture and roadmap |
-| [CONTRIBUTING.md](.github/CONTRIBUTING.md) | How to contribute, code style, checks |
-| [SECURITY.md](.github/SECURITY.md) | Reporting vulnerabilities |
-| [third-party-assets.md](docs/third-party-assets.md) | Provenance and licence of every bundled asset |
+The [documentation index](docs/README.md) points to the current guides, references, and plans.
+Start with [building](docs/building.md), [architecture](docs/architecture.md), or the
+[Wrench guide](docs/wrench.md).
 
 ## Contributing
 

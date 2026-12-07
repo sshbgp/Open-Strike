@@ -8,6 +8,7 @@ CS:Source as design references (CS:GO/CS2 feel is the target).
 - `docs/architecture.md` — module layout, dependencies, data flow.
 - `docs/automation.md` — drive the game/Wrench from tools (control ports, MCP). Prefer it to screenshots.
 - `docs/building.md` — toolchain, presets, running. Other guides are indexed in `README.md`.
+- `docs/README.md` — documentation index and canonical references.
 - Update the matching doc in `docs/` whenever behaviour changes.
 
 ## Current state (2026-12-07)
@@ -42,7 +43,7 @@ CS:Source as design references (CS:GO/CS2 feel is the target).
 
 ## How to work (local AI)
 1. Read this file, then the doc for the area: `docs/architecture.md`, `docs/coding-conventions.md`,
-   `docs/technical-decisions.md`, `docs/MASTER_DEVELOPMENT_ROADMAP.md`, `docs/building.md`.
+   `docs/technical-decisions.md`, `docs/core-game-roadmap.md`, `docs/building.md`.
 2. Search (`grep`/`glob`) and read every file you will change, plus its callers, before editing.
    Reuse existing functions; do not add a second implementation of something that exists.
 3. Follow the naming in `docs/coding-conventions.md` (snake_case functions, PascalCase types,

@@ -7,6 +7,9 @@
 
 namespace ose::audio {
 
+inline constexpr float kFootstepRange = 1100.0f;
+inline constexpr float kGunshotRange = 4500.0f;
+
 struct Spatial {
     float gain = 0.0f;       // 0..1, already includes distance falloff
     float pan = 0.0f;        // -1 left .. 1 right

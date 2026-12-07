@@ -1,9 +1,8 @@
 # 3D production architecture: Blender → Wrench → Open-Strike
 
-This document covers how 3D art (weapons, arms, characters, props) is made, checked and loaded. Related docs:
-- [asset-pipeline.md](asset-pipeline.md): conventions and workflows;
-- [content-pipeline.md](content-pipeline.md): folders and material files;
-- [core-game-roadmap.md](core-game-roadmap.md): priorities.
+This document covers runtime and rigging details for 3D art (weapons, arms, characters, props).
+For authoring conventions and workflows, see [content-pipeline.md](content-pipeline.md); for
+current priorities, see [core-game-roadmap.md](core-game-roadmap.md).
 
 ## Design policy
 
@@ -119,11 +118,9 @@ Regression tests:
 - `DefaultContent.*`: default assets load; the rifle rig has all clips and its reload moves the pose.
 - `ViewmodelAnimator.*`: one-shot clips, fallback, stretched reload.
 
-## Not built yet (in priority order)
+## Current work
 
-1. **Hand-modelled weapon art.** Current weapons are built from code primitives. Next is sculpted or modelled meshes with bevels and baked normal maps. The pipeline above carries them unchanged.
-2. **Grip polish on the remaining guns.** Viewmodels already have skinned arms, five fingers and the six clips. The AK grip is placed by `tools/blender/build_fp_arm.py` from the gun's named parts. The other guns are still posed by `tools/blender/fp_arms.py`.
-3. **More weapons.** Compact SMG, Squad Gun and Zeus are built (world mesh and viewmodel rig). Still open: clips that match mechanics the templates do not have yet (revolver, dual pistols).
-4. **Third-person weapon actions:** upper-body fire, reload and throw layers on the character skeleton.
-5. **LODs** (`_LOD1` / `_LOD2`), `UCX_` collision meshes, and a generated asset registry with completeness flags shown in Wrench.
-6. **Cosmetics:** material-override files per weapon (finish, wear mask), kept separate from geometry.
+This file is an implementation reference, not a status checklist. Current content priorities
+are tracked in the [development roadmap](core-game-roadmap.md), weapon-specific requirements
+in the [weapon gold standard](weapon-gold-standard.md), and first-person hand tasks in the
+[viewmodel arms worklist](TODO-viewmodel-arms.md).

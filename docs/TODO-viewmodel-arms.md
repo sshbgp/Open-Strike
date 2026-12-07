@@ -81,6 +81,7 @@ Read `AGENTS.md` first. Run `ai-test` after any code change and paste the summar
         trace_weapon._guard_bevels now drops a bevel that throws vertices out of its part, for every gun.
 - [~] C1. Fix finger contact in `_grip_fingers`: no finger inside the gun mesh (check with BVH
       overlap), no gap over 3 mm. Add a small self-check that prints the worst gap per finger.
+      → improved: generic fingers pre-curl against nearby geometry, then use non-stretching IK; a missed IK target keeps the curled pose. Rebuilt all 36 non-AK viewmodels; clip check reports `worst 0` throughout. Contact is still not verified on every weapon: P90 has no traced support-grip part, and its left pinky reports a 50.6 mm miss. Keep C1 partial.
 - [x] C2. Trigger finger: right index straight on the frame at rest (pose) and on the trigger in
       the `fire` clip. Add a `trigger` point per weapon (from its trace JSON) if needed.
 - [ ] C3. Thumbs: right thumb over the grip; left thumb along the handguard (rifle) or forward
@@ -110,6 +111,8 @@ Read `AGENTS.md` first. Run `ai-test` after any code change and paste the summar
         hand points from the trace JSON (E1).
 
 ### F. Finish
-- [ ] F1. `ai-test` passes (paste the summary line). Viewmodel placement still prints `0.22 -0.30`.
-- [ ] F2. Update `docs/weapon-gold-standard.md` with an "Arms and hold" section, and tick this file.
+- [~] F1. `ai-test` passes (paste the summary line). Viewmodel placement still prints `0.22 -0.30`.
+      → `ai-test`: 421 tests passed. Some placement readouts remain off-target, so F1 stays partial.
+- [x] F2. Update `docs/weapon-gold-standard.md` with an "Arms and hold" section, and tick this file.
+      → done: documented the generic contact solve and its fallback; source-backed hold points remain required for missing support parts.
 - [ ] F3. Report to the user: screenshots, what was guessed, what is still wrong.

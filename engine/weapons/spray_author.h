@@ -121,8 +121,7 @@ inline constexpr SprayRecipe kSprayRecipes[] = {
             break;
         case SprayKind::lmg: {
             pitch = recipe.pitch * t;
-            const float envelope =
-                t < 0.25f ? (t / 0.25f) : std::exp(-(t - 0.25f) * 3.0f);
+            const float envelope = t < 0.25f ? (t / 0.25f) : std::exp(-(t - 0.25f) * 3.0f);
             yaw = recipe.yaw * envelope * std::sin((t * 6.0f + recipe.lean) * 3.14159265f);
             break;
         }

@@ -1,5 +1,6 @@
 #include "server/simulation/game_server.h"
 
+#include "engine/audio/spatial.h"
 #include "engine/core/log.h"
 #include "engine/movement/movement_validation.h"
 #include "engine/weapons/combat.h"
@@ -21,12 +22,9 @@ static_assert(ose::grenade_buy_code(ose::GrenadeType::decoy) == ose::net::kBuyDe
 namespace ose::server {
 namespace {
 
-constexpr std::size_t kMaxQueuedCommands = 64;
-constexpr std::size_t kMaxCommandTicks = 256;
 // The bullet always starts at the server's eye position. The client's reported origin is only a
 // tamper check: honest clients predict the same position (errors are a few units at most).
 constexpr float kMaxShotOriginError = 64.0f;
-constexpr std::size_t kMaxPendingActions = 32;
 constexpr uint32_t kMaxShotLeadTicks = 16; // shot tick ahead of the newest input received
 constexpr uint32_t kMaxShotAgeTicks = 256; // shot tick behind the newest simulated input
 constexpr uint32_t kPendingTimeoutTicks = 256;
@@ -34,6 +32,52 @@ constexpr uint32_t kPendingTimeoutTicks = 256;
 constexpr float kMaxShotDirectionZ = 0.99985f; // sin(89.0 deg) rounded up
 constexpr double kMaxRewindSeconds = 0.2;
 constexpr float kMaxDefuseDistance = 64.0f;
+constexpr float kAudiblePositionGrid = 128.0f;
+constexpr float kAudibleVelocityGrid = 64.0f;
+
+[[nodiscard]] float quantize_to_grid(float value, float grid) {
+    return std::round(value / grid) * grid;
+}
+
+void hide_enemy_snapshot_state(net::PlayerSnapshot& player, bool audible) {
+    player.position_known = false;
+    player.audible = audible;
+    if (audible) {
+        player.position = {quantize_to_grid(player.position.x, kAudiblePositionGrid),
+                           quantize_to_grid(player.position.y, kAudiblePositionGrid),
+                           quantize_to_grid(player.position.z, kAudiblePositionGrid)};
+        player.velocity = {quantize_to_grid(player.velocity.x, kAudibleVelocityGrid),
+                           quantize_to_grid(player.velocity.y, kAudibleVelocityGrid),
+                           quantize_to_grid(player.velocity.z, kAudibleVelocityGrid)};
+        player.ducking = player.ducking >= 0.5f ? 1.0f : 0.0f;
+    } else {
+        player.position = {};
+        player.velocity = {};
+        player.ducking = 0.0f;
+        player.grounded = false;
+        player.active_weapon = 0xFF;
+        player.ammo = 0;
+    }
+    player.health = 0.0f;
+    player.armor = 0.0f;
+    player.money = net::kMoneyHidden;
+    player.primary_weapon = 0xFF;
+    player.secondary_weapon = 0xFF;
+    player.equipment_weapon = 0xFF;
+    player.reserve = 0;
+    player.reloading = false;
+    player.jump_held = false;
+    player.last_processed_command = 0;
+    player.yaw_degrees = 0.0f;
+    player.pitch_degrees = 0;
+    player.grenades = {};
+    player.flash_serial = 0;
+    player.flash_amount = 0;
+    player.has_bomb = false;
+    player.has_defuse_kit = false;
+    player.helmet = false;
+    player.spectate_target = 0;
+}
 
 [[nodiscard]] ClientSession* find_session_by_id(std::vector<ClientSession>& sessions,
                                                 uint32_t player_id) {
@@ -99,6 +143,20 @@ constexpr float kMaxDefuseDistance = 64.0f;
 GameServer::GameServer(GameServerConfig config, MovementRules rules, CollisionWorld world)
     : config_(config), movement_(rules), world_(std::move(world)), history_(config.history_ticks),
       match_(config.match_config) {
+    sessions_.reserve(config_.max_clients);
+    history_.reserve_players(config_.max_clients);
+    world_.reserve_boxes(world_.boxes().size() + config_.max_clients);
+    combat_world_scratch_.targets.reserve(config_.max_clients);
+    grenades_.reserve(net::kMaxGrenadesPerSnapshot);
+    snapshot_packet_views_.reserve(config_.max_clients);
+    snapshot_scratch_.resize(config_.max_clients);
+    snapshot_buffers_.resize(config_.max_clients);
+    for (std::size_t i = 0; i < snapshot_scratch_.size(); ++i) {
+        snapshot_scratch_[i].players.reserve(config_.max_clients);
+        snapshot_scratch_[i].dropped.reserve(DroppedWeapons::kMaxDropped);
+        snapshot_scratch_[i].grenades.reserve(net::kMaxGrenadesPerSnapshot);
+        snapshot_buffers_[i].reserve(16 * 1024);
+    }
     map_hash_ = collision_fingerprint(world_);
     for (const WeaponDef& def : weapon_catalog()) {
         weapons_.emplace_back(def);
@@ -195,7 +253,9 @@ ClientSession* GameServer::find_or_create_session(const net::Endpoint& endpoint,
     }
 
     give_default_loadout(created);
+    history_.register_player(created.player_id);
     sessions_.push_back(std::move(created));
+    prepare_snapshot_player_slot(sessions_.size() - 1, sessions_.back().name);
     log::info("Client connected: {} as player {} ({})", endpoint.to_string(),
               sessions_.back().player_id,
               sessions_.back().team == game::Team::terrorists ? "T" : "CT");
@@ -669,9 +729,10 @@ void GameServer::apply_zoom_input(ClientSession& session, const net::InputComman
 }
 
 uint32_t GameServer::server_tick_for(const ClientSession& session, uint32_t client_tick) const {
-    for (auto it = session.command_ticks.rbegin(); it != session.command_ticks.rend(); ++it) {
-        if (it->first <= client_tick) {
-            return it->second;
+    for (std::size_t i = session.command_ticks.size(); i > 0; --i) {
+        const auto& command_tick = session.command_ticks[i - 1];
+        if (command_tick.first <= client_tick) {
+            return command_tick.second;
         }
     }
     return server_tick_;
@@ -742,18 +803,21 @@ void GameServer::handle_input_command(ClientSession& session, const net::InputCo
         return;
     }
 
-    auto place = session.commands.begin();
-    for (; place != session.commands.end(); ++place) {
-        if (place->sequence == command.sequence) {
+    std::size_t place = 0;
+    for (; place < session.commands.size(); ++place) {
+        if (session.commands[place].sequence == command.sequence) {
             ++session.commands_rejected;
             return;
         }
-        if (place->sequence > command.sequence) {
+        if (session.commands[place].sequence > command.sequence) {
             break;
         }
     }
     session.last_client_tick = std::max(session.last_client_tick, command.client_tick);
-    session.commands.insert(place, command);
+    if (!session.commands.insert(place, command)) {
+        ++session.commands_rejected;
+        return;
+    }
     ++session.commands_received;
 
     while (session.commands.size() > kMaxQueuedCommands) {
@@ -986,7 +1050,9 @@ uint32_t GameServer::add_bot(game::Team team, std::string name, bool objective) 
         last_round_number_ = match_.round_number();
     }
     give_default_loadout(created);
+    history_.register_player(created.player_id);
     sessions_.push_back(std::move(created));
+    prepare_snapshot_player_slot(sessions_.size() - 1, sessions_.back().name);
     log::info("Bot joined: {} as player {} ({})", sessions_.back().name, sessions_.back().player_id,
               team == game::Team::terrorists ? "T" : "CT");
     return sessions_.back().player_id;
@@ -1056,17 +1122,18 @@ bool GameServer::bot_can_see(const Vec3& from, const Vec3& to) const {
     if (segment_blocked(from, to, config_.combat_walls)) {
         return false;
     }
-    std::vector<Vec3> centres;
+    std::array<Vec3, net::kMaxGrenadesPerSnapshot> centres{};
+    std::size_t count = 0;
     for (const ServerGrenade& live : grenades_) {
         if (live.grenade.type != GrenadeType::smoke || live.detonated_at < 0.0) {
             continue;
         }
         const double age = server_time_ - live.detonated_at;
         if (age > kSmokeBloomSeconds && age < kSmokeDuration - kSmokeFadeSeconds) {
-            centres.push_back(live.grenade.position);
+            centres[count++] = live.grenade.position;
         }
     }
-    return !smoke_blocks_sight(from, to, centres);
+    return !smoke_blocks_sight(from, to, std::span<const Vec3>{centres.data(), count});
 }
 
 void GameServer::handle_plant(ClientSession& session, const net::PlantRequest& request) {
@@ -1188,13 +1255,14 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
         fire_context.seconds_since_land = static_cast<float>(age);
     }
     fire_context.scoped = false;
-    for (auto it = shooter.scope_history.rbegin(); it != shooter.scope_history.rend(); ++it) {
-        if (it->client_tick <= shot.client_tick) {
+    for (std::size_t i = shooter.scope_history.size(); i > 0; --i) {
+        const ClientSession::ScopeSample& sample = shooter.scope_history[i - 1];
+        if (sample.client_tick <= shot.client_tick) {
             const bool fresh_scope =
-                !shooter.has_scoped_shot || it->start_tick > shooter.last_scoped_shot_tick;
+                !shooter.has_scoped_shot || sample.start_tick > shooter.last_scoped_shot_tick;
             fire_context.scoped =
-                fresh_scope &&
-                scope_settled(it->scoped, it->start_tick, shot.client_tick, config_.tick_seconds);
+                fresh_scope && scope_settled(sample.scoped, sample.start_tick, shot.client_tick,
+                                             config_.tick_seconds);
             break;
         }
     }
@@ -1230,7 +1298,10 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
     const uint32_t min_tick = server_tick_ > max_rewind_ticks ? server_tick_ - max_rewind_ticks : 0;
     rewind_tick = std::clamp(rewind_tick, min_tick, server_tick_);
 
-    CombatWorld world;
+    // Resolve along the server-computed direction so authoritative spread and recoil
+    // apply; the client only supplies its view direction. Damage accumulates across pellets.
+    combat_world_scratch_.targets.clear();
+    CombatWorld& world = combat_world_scratch_;
     world.shared_walls = &config_.combat_walls;
     for (const ClientSession& other : sessions_) {
         if (other.player_id == shooter.player_id || !other.alive) {
@@ -1250,23 +1321,39 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
         world.targets.push_back(target);
     }
 
-    // Resolve along the server-computed direction so authoritative spread and recoil
-    // apply; the client only supplies its view direction.
-    // Every pellet (one for most weapons) is resolved along the server-computed
-    // spread/recoil-adjusted direction; the client only supplies its view direction.
-    // Damage accumulates in `world`, so a shotgun blast sums all pellet hits.
-    for (const Vec3& pellet_direction : weapon.pellet_directions(fired)) {
-        ShotEvent event;
-        event.origin = eye;
-        event.direction = pellet_direction;
-        event.seed = fired.seed;
-        event.time = server_time_;
-        const ResolvedShot result = resolve_shot(event, weapon.def(), world);
-        if (result.hit_target) {
-            log::info("player {} hit player {} {} for {:.1f} (rewind {})", shooter.player_id,
-                      result.target_id, hit_group_name(result.group), result.damage, rewind_tick);
-        }
-    }
+    struct PelletContext {
+        CombatWorld* world;
+        const WeaponDef* definition;
+        uint32_t rewind_tick;
+        uint32_t shooter_id;
+        double server_time;
+        Vec3 eye;
+        uint64_t seed;
+    } pellet_context{&world,       &weapon.def(), rewind_tick, shooter.player_id,
+                     server_time_, eye,           fired.seed};
+    weapon.for_each_pellet_direction(
+        fired, &pellet_context, [](void* opaque, const Vec3& pellet_direction) {
+            auto& context = *static_cast<PelletContext*>(opaque);
+            ShotEvent event;
+            event.origin = context.eye;
+            event.direction = pellet_direction;
+            event.seed = context.seed;
+            event.time = context.server_time;
+            const ResolvedShot result = resolve_shot(event, *context.definition, *context.world);
+            if (result.hit_target) {
+                std::array<char, 192> message{};
+                const auto formatted = std::format_to_n(
+                    message.data(), message.size(),
+                    "player {} hit player {} {} for {:.1f} (rewind {})", context.shooter_id,
+                    result.target_id, hit_group_name(result.group), result.damage,
+                    context.rewind_tick);
+                log::write(
+                    log::Level::info,
+                    std::string_view{message.data(),
+                                     std::min<std::size_t>(static_cast<std::size_t>(formatted.size),
+                                                           message.size())});
+            }
+        });
 
     for (const CombatTarget& resolved_target : world.targets) {
         ClientSession* target = find_session_by_id(sessions_, resolved_target.id);
@@ -1626,16 +1713,10 @@ void GameServer::tick(double now) {
                     session.last_pitch_degrees = command.pitch_degrees;
                     session.last_processed_client_tick = command.client_tick;
                     apply_zoom_input(session, command);
-                    session.scope_history.push_back(
+                    session.scope_history.push_back_overwrite(
                         {command.client_tick, session.scoped, session.scope_start_client_tick});
-                    while (session.scope_history.size() > kMaxCommandTicks) {
-                        session.scope_history.pop_front();
-                    }
                     ++session.inputs_applied;
-                    session.command_ticks.emplace_back(command.client_tick, server_tick_);
-                    while (session.command_ticks.size() > kMaxCommandTicks) {
-                        session.command_ticks.pop_front();
-                    }
+                    session.command_ticks.push_back_overwrite({command.client_tick, server_tick_});
                     consumed = true;
                 }
             }
@@ -1719,8 +1800,16 @@ void GameServer::tick(double now) {
     server_time_ += config_.tick_seconds;
 }
 
-net::WorldSnapshot GameServer::build_snapshot() const {
-    net::WorldSnapshot snapshot;
+void GameServer::prepare_snapshot_player_slot(std::size_t index, const std::string& name) {
+    for (net::WorldSnapshot& snapshot : snapshot_scratch_) {
+        if (snapshot.players.size() <= index) {
+            snapshot.players.resize(index + 1);
+        }
+        snapshot.players[index].name.reserve(name.size());
+    }
+}
+
+void GameServer::build_snapshot_into(net::WorldSnapshot& snapshot) const {
     snapshot.server_time = server_time_;
     snapshot.server_tick = server_tick_;
     snapshot.round_phase = static_cast<uint8_t>(match_.phase());
@@ -1730,11 +1819,14 @@ net::WorldSnapshot GameServer::build_snapshot() const {
     snapshot.score_counter_terrorists =
         static_cast<int16_t>(match_.score(game::Team::counter_terrorists));
     snapshot.phase_time_left = static_cast<float>(match_.phase_time_left());
-    for (const DroppedWeapon& d : dropped_.items()) {
-        snapshot.dropped.push_back({d.serial,
-                                    static_cast<uint8_t>(d.weapon),
-                                    {d.position[0], d.position[1], d.position[2]},
-                                    d.yaw_degrees});
+    const auto& dropped_items = dropped_.items();
+    snapshot.dropped.resize(dropped_items.size());
+    for (std::size_t i = 0; i < dropped_items.size(); ++i) {
+        const DroppedWeapon& d = dropped_items[i];
+        snapshot.dropped[i] = {d.serial,
+                               static_cast<uint8_t>(d.weapon),
+                               {d.position[0], d.position[1], d.position[2]},
+                               d.yaw_degrees};
     }
 
     const game::BombState& bomb = match_.bomb();
@@ -1763,9 +1855,10 @@ net::WorldSnapshot GameServer::build_snapshot() const {
     snapshot.bomb.planter_id = bomb.planter_id;
     snapshot.bomb.defuser_id = bomb.defuser_id;
 
-    snapshot.players.reserve(sessions_.size());
-    for (const ClientSession& session : sessions_) {
-        net::PlayerSnapshot player;
+    snapshot.players.resize(sessions_.size());
+    for (std::size_t i = 0; i < sessions_.size(); ++i) {
+        const ClientSession& session = sessions_[i];
+        net::PlayerSnapshot& player = snapshot.players[i];
         player.player_id = session.player_id;
         player.position = session.state.position;
         player.velocity = session.state.velocity;
@@ -1806,9 +1899,12 @@ net::WorldSnapshot GameServer::build_snapshot() const {
         player.has_defuse_kit = session.has_defuse_kit;
         player.helmet = session.helmet;
         player.spectate_target = session.spectate_target;
-        snapshot.players.push_back(player);
+        player.position_known = true;
+        player.audible = true;
     }
-    for (const ServerGrenade& live : grenades_) {
+    snapshot.grenades.resize(grenades_.size());
+    for (std::size_t i = 0; i < grenades_.size(); ++i) {
+        const ServerGrenade& live = grenades_[i];
         net::GrenadeSnapshot g;
         g.id = live.id;
         g.type = static_cast<uint8_t>(live.grenade.type);
@@ -1821,19 +1917,141 @@ net::WorldSnapshot GameServer::build_snapshot() const {
                                                             : net::GrenadeState::exploded;
         g.position = live.grenade.position;
         g.thrower_id = live.thrower_id;
-        snapshot.grenades.push_back(g);
+        snapshot.grenades[i] = g;
     }
+}
+
+net::WorldSnapshot GameServer::build_snapshot() const {
+    net::WorldSnapshot snapshot;
+    build_snapshot_into(snapshot);
     return snapshot;
 }
 
-net::WorldSnapshot GameServer::build_snapshot_for(game::Team viewer) const {
-    net::WorldSnapshot snapshot = build_snapshot();
-    for (net::PlayerSnapshot& player : snapshot.players) {
-        if (player.team != static_cast<uint8_t>(viewer)) {
+bool GameServer::enemy_visible_to(const ClientSession& viewer, const ClientSession& enemy) const {
+    const ClientSession* observer = &viewer;
+    if (!viewer.alive && viewer.spectate_target != 0) {
+        for (const ClientSession& candidate : sessions_) {
+            if (candidate.player_id == viewer.spectate_target && candidate.alive) {
+                observer = &candidate;
+                break;
+            }
+        }
+    }
+    if (!observer->alive) {
+        return false;
+    }
+
+    const Vec3 eye =
+        observer->state.position + Vec3{0.0f, 0.0f, movement_.eye_height(observer->state)};
+    const float height = 72.0f - 18.0f * std::clamp(enemy.state.ducking, 0.0f, 1.0f);
+    const Vec3 feet = enemy.state.position;
+    const std::array<Vec3, 11> samples{{
+        {0.0f, 0.0f, 12.0f},
+        {0.0f, 0.0f, height * 0.5f},
+        {0.0f, 0.0f, height - 6.0f},
+        {-7.0f, -7.0f, height * 0.58f},
+        {-7.0f, 7.0f, height * 0.58f},
+        {7.0f, -7.0f, height * 0.58f},
+        {7.0f, 7.0f, height * 0.58f},
+        {-5.0f, -5.0f, height * 0.88f},
+        {-5.0f, 5.0f, height * 0.88f},
+        {5.0f, -5.0f, height * 0.88f},
+        {5.0f, 5.0f, height * 0.88f},
+    }};
+    for (const Vec3& sample : samples) {
+        if (bot_can_see(eye, feet + sample)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool GameServer::enemy_audible_to(const ClientSession& viewer, const ClientSession& enemy) const {
+    if (!enemy.alive) {
+        return false;
+    }
+    const ClientSession* observer = &viewer;
+    if (!viewer.alive && viewer.spectate_target != 0) {
+        for (const ClientSession& candidate : sessions_) {
+            if (candidate.player_id == viewer.spectate_target && candidate.alive) {
+                observer = &candidate;
+                break;
+            }
+        }
+    }
+    return length_squared(enemy.state.position - observer->state.position) <=
+           audio::kGunshotRange * audio::kGunshotRange;
+}
+
+void GameServer::build_snapshot_for_into(game::Team viewer, net::WorldSnapshot& snapshot) const {
+    build_snapshot_into(snapshot);
+    for (std::size_t i = 0; i < snapshot.players.size(); ++i) {
+        net::PlayerSnapshot& player = snapshot.players[i];
+        const ClientSession& target = sessions_[i];
+        if (viewer == game::Team::none || target.team != viewer) {
             player.money = net::kMoneyHidden;
             player.grenades = {}; // the other team's utility is not revealed
         }
+        if (viewer == game::Team::none || target.team == viewer) {
+            player.position_known = true;
+            player.audible = true;
+            continue;
+        }
+
+        bool visible = false;
+        bool audible = false;
+        for (const ClientSession& observer : sessions_) {
+            if (observer.bot || !observer.alive || observer.team != viewer) {
+                continue;
+            }
+            visible = visible || enemy_visible_to(observer, target);
+            audible = audible || enemy_audible_to(observer, target);
+            if (visible && audible) {
+                break;
+            }
+        }
+        if (visible) {
+            player.position_known = true;
+            player.audible = audible;
+        } else {
+            hide_enemy_snapshot_state(player, audible);
+        }
     }
+}
+
+void GameServer::build_snapshot_for_viewer_into(const ClientSession& viewer,
+                                                net::WorldSnapshot& snapshot) const {
+    build_snapshot_into(snapshot);
+    for (std::size_t i = 0; i < snapshot.players.size(); ++i) {
+        net::PlayerSnapshot& player = snapshot.players[i];
+        const ClientSession& target = sessions_[i];
+        if (viewer.team != game::Team::none && target.team != viewer.team) {
+            player.money = net::kMoneyHidden;
+            player.grenades = {};
+            const bool visible = enemy_visible_to(viewer, target);
+            const bool audible = enemy_audible_to(viewer, target);
+            if (!visible) {
+                hide_enemy_snapshot_state(player, audible);
+                continue;
+            }
+            player.position_known = true;
+            player.audible = audible;
+            continue;
+        }
+        if (viewer.team == game::Team::none || target.team == viewer.team) {
+            if (target.team != viewer.team) {
+                player.money = net::kMoneyHidden;
+                player.grenades = {};
+            }
+            player.position_known = true;
+            player.audible = true;
+        }
+    }
+}
+
+net::WorldSnapshot GameServer::build_snapshot_for(game::Team viewer) const {
+    net::WorldSnapshot snapshot;
+    build_snapshot_for_into(viewer, snapshot);
     return snapshot;
 }
 
@@ -1861,21 +2079,33 @@ GameServer::build_snapshot_packets() const {
         return packets;
     }
 
-    // One serialized snapshot per team (none / attackers / defenders), built on first use.
-    std::array<std::vector<uint8_t>, 3> per_team;
     packets.reserve(sessions_.size());
-    for (const ClientSession& session : sessions_) {
+    for (std::size_t i = 0; i < sessions_.size(); ++i) {
+        const ClientSession& session = sessions_[i];
         if (session.bot) {
             continue;
         }
-        const auto team = static_cast<std::size_t>(session.team);
-        std::vector<uint8_t>& serialized = per_team[team < per_team.size() ? team : 0];
-        if (serialized.empty()) {
-            serialized = net::serialize_snapshot(build_snapshot_for(session.team));
-        }
-        packets.emplace_back(session.endpoint, serialized);
+        net::WorldSnapshot snapshot;
+        build_snapshot_for_viewer_into(session, snapshot);
+        packets.emplace_back(session.endpoint, net::serialize_snapshot(snapshot));
     }
     return packets;
+}
+
+std::span<const SnapshotPacketView> GameServer::build_snapshot_packet_views() const {
+    snapshot_packet_views_.clear();
+    for (std::size_t i = 0; i < sessions_.size(); ++i) {
+        const ClientSession& session = sessions_[i];
+        if (session.bot) {
+            continue;
+        }
+        build_snapshot_for_viewer_into(session, snapshot_scratch_[i]);
+        net::serialize_snapshot(snapshot_scratch_[i], snapshot_buffers_[i]);
+        const std::vector<uint8_t>& data = snapshot_buffers_[i];
+        snapshot_packet_views_.push_back(
+            {&session.endpoint, std::span<const uint8_t>{data.data(), data.size()}});
+    }
+    return snapshot_packet_views_;
 }
 
 } // namespace ose::server

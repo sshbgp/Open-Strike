@@ -3,8 +3,8 @@
 // Camera feel on top of the player's real view angles (render only, never the aim):
 // aim punch from the spray, a short kick per shot, and a decaying shake from explosions.
 
-#include "engine/weapons/weapon_def.h"
 #include "engine/core/math.h"
+#include "engine/weapons/weapon_def.h"
 
 #include <algorithm>
 #include <cmath>
@@ -30,13 +30,24 @@ inline float shot_kick_degrees(WeaponCategory category, float seconds_since_shot
     }
     float strength = 0.3f;
     switch (category) {
-    case WeaponCategory::pistol: strength = 0.25f; break;
-    case WeaponCategory::sniper: strength = 1.2f; break;
-    case WeaponCategory::shotgun: strength = 0.9f; break;
-    case WeaponCategory::heavy: strength = 0.35f; break;
+    case WeaponCategory::pistol:
+        strength = 0.25f;
+        break;
+    case WeaponCategory::sniper:
+        strength = 1.2f;
+        break;
+    case WeaponCategory::shotgun:
+        strength = 0.9f;
+        break;
+    case WeaponCategory::heavy:
+        strength = 0.35f;
+        break;
     case WeaponCategory::melee:
-    case WeaponCategory::equipment: strength = 0.0f; break;
-    default: break;
+    case WeaponCategory::equipment:
+        strength = 0.0f;
+        break;
+    default:
+        break;
     }
     return strength * std::exp(-seconds_since_shot * 22.0f);
 }
@@ -82,11 +93,12 @@ struct ShellLaunch {
     Vec3 velocity{};
 };
 
-inline ShellLaunch shell_casing(const Vec3& eye, const Vec3& forward, const Vec3& right, float jitter) {
+inline ShellLaunch shell_casing(const Vec3& eye, const Vec3& forward, const Vec3& right,
+                                float jitter) {
     ShellLaunch shell;
     shell.position = eye + forward * 26.0f + right * 7.0f + Vec3{0.0f, 0.0f, -6.0f};
-    shell.velocity = right * (110.0f + 30.0f * jitter) + forward * (20.0f * jitter) +
-                     Vec3{0.0f, 0.0f, 90.0f};
+    shell.velocity =
+        right * (110.0f + 30.0f * jitter) + forward * (20.0f * jitter) + Vec3{0.0f, 0.0f, 90.0f};
     return shell;
 }
 

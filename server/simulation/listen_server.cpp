@@ -95,8 +95,9 @@ void ListenServer::loop() {
             }
             if (snapshot_timer >= tick_seconds_) {
                 snapshot_timer = 0.0;
-                for (auto& [endpoint, data] : game_.build_snapshot_packets()) {
-                    outbound.push_back(ServerMessage{endpoint, std::move(data)});
+                for (const SnapshotPacketView& packet : game_.build_snapshot_packet_views()) {
+                    std::string send_error;
+                    (void)socket_.send_to(*packet.endpoint, packet.data, send_error);
                 }
             }
         }

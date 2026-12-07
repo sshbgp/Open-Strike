@@ -81,6 +81,9 @@ class Weapon {
     // Attempts a shot. Returns false when on cooldown, reloading or empty.
     // A successful shot fills `event`; hit resolution is a separate step.
     // One direction per pellet (a single entry for non-shotguns), derived from the shot seed.
+    using PelletDirectionVisitor = void (*)(void* context, const Vec3& direction);
+    void for_each_pellet_direction(const ShotEvent& event, void* context,
+                                   PelletDirectionVisitor visitor) const;
     [[nodiscard]] std::vector<Vec3> pellet_directions(const ShotEvent& event) const;
 
     [[nodiscard]] bool try_fire(WeaponState& state, double now_seconds, const FireContext& context,

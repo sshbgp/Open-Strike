@@ -71,6 +71,30 @@ TEST(Interpolation, UnknownPlayerIsInvalid) {
     EXPECT_FALSE(player.valid);
 }
 
+TEST(Interpolation, HiddenOpponentHasNoInterpolatedPosition) {
+    WorldSnapshot hidden = make_snapshot(0.0, 100.0f);
+    hidden.players[0].position_known = false;
+    hidden.players[0].audible = false;
+
+    SnapshotInterpolator interpolator{0.0};
+    interpolator.add_snapshot(hidden);
+    EXPECT_FALSE(interpolator.interpolate_player(1, 0.0).valid);
+}
+
+TEST(Interpolation, AudibleOpponentKeepsCoarseAudioPositionOnly) {
+    WorldSnapshot audible = make_snapshot(0.0, 128.0f);
+    audible.players[0].position_known = false;
+    audible.players[0].audible = true;
+
+    SnapshotInterpolator interpolator{0.0};
+    interpolator.add_snapshot(audible);
+    const InterpolatedPlayer player = interpolator.interpolate_player(1, 0.0);
+    ASSERT_TRUE(player.valid);
+    EXPECT_FALSE(player.position_known);
+    EXPECT_TRUE(player.audible);
+    EXPECT_FLOAT_EQ(player.position.x, 128.0f);
+}
+
 TEST(Interpolation, EmptyBufferIsInvalid) {
     SnapshotInterpolator interpolator;
     EXPECT_FALSE(interpolator.interpolate_player(1, 0.0).valid);

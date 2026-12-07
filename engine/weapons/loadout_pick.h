@@ -6,9 +6,9 @@ namespace ose {
 
 // The buy menu sells one gun from each pair. The other stays in the catalog.
 struct LoadoutPicks {
-    std::string_view pistol = "usp_s";  // usp_s or p2000, defenders
-    std::string_view rifle = "rifle";   // rifle (M4A4) or m4a1s, defenders
-    std::string_view heavy = "deagle";  // deagle or r8, both teams
+    std::string_view pistol = "usp_s"; // usp_s or p2000, defenders
+    std::string_view rifle = "rifle";  // rifle (M4A4) or m4a1s, defenders
+    std::string_view heavy = "deagle"; // deagle or r8, both teams
 };
 
 enum class LoadoutGroupId : unsigned char { pistol, rifle, heavy, count };

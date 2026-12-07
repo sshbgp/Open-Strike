@@ -321,12 +321,12 @@ int main(int argc, char** argv) {
         snapshot_timer += frame_time;
         if (snapshot_timer >= snapshot_interval) {
             snapshot_timer = 0.0;
-            for (const auto& [endpoint, data] : game.build_snapshot_packets()) {
+            for (const server::SnapshotPacketView& packet : game.build_snapshot_packet_views()) {
                 std::string send_error;
-                if (socket.send_to(endpoint, data, send_error)) {
+                if (socket.send_to(*packet.endpoint, packet.data, send_error)) {
                     ++packets_out;
                 } else {
-                    log::warn("send to {}: {}", endpoint.to_string(), send_error);
+                    log::warn("send to {}: {}", packet.endpoint->to_string(), send_error);
                 }
             }
         }

@@ -23,6 +23,7 @@ engine/          Reusable engine libraries (no game rules)
 game/            The game itself
   client/          client executable
                      main.cpp            startup, session control, main loop
+                     client_options.*    command-line options and endpoint/config-path helpers
                      main_menu.cpp       front-end menu        settings_screen.cpp  settings
                      console_window.cpp  developer console     widgets.cpp          shared UI widgets
                      effects.cpp         tracers/particles     meshes.cpp           glTF -> render meshes
@@ -34,8 +35,10 @@ server/          Dedicated server
   simulation/      multi-client authoritative game server
   dedicated/       server executable
 editor/wrench/   Wrench map and weapon editor
-                   main.cpp (loop, viewports), inspector, asset_panel, weapon_maker, toolbar,
-                   ui_widgets, map_tools, scene (render upload/picking), playtest, document/compiler
+                   main.cpp (editor loop and viewports), startup (CLI/headless commands),
+                   document_actions (undo, selection and map edits), inspector, asset_panel,
+                   weapon_maker, toolbar, ui_widgets, map_tools, scene (render upload/picking),
+                   playtest, document/compiler
 tools/           Command-line tools and Blender/content scripts
 tests/           GoogleTest suite, one folder per module
 assets/          Runtime content (maps, materials, models, fonts, prefabs, weapons)
@@ -69,7 +72,7 @@ Design rules:
 1. The platform layer samples keyboard state (physical scancodes) and raw mouse deltas.
 2. The client builds timestamped movement commands and predicts movement locally at
    a fixed **128 Hz**, independent of frame rate.
-3. Commands go to the server over UDP (protocol version 20; inputs carry look pitch, the use bit, and the
+3. Commands go to the server over UDP (protocol version 21; inputs carry look pitch, the use bit, and the
    wanted scope; new clients first answer a server challenge cookie so spoofed addresses cannot
    take slots). The welcome tells the client the server's tick rate (it predicts at that rate),
    its weapon-catalog hash and the static-collision fingerprint (a mismatch is refused). The
@@ -79,7 +82,7 @@ Design rules:
    Moving inaccuracy is 0 until 34% of that weapon's max speed, then linear to full. A landing
    adds the airborne penalty and fades it over 0.25 s. There is no ladder.
    See [implementation/STAGE_1_SHOT_SECURITY.md](implementation/STAGE_1_SHOT_SECURITY.md).
-4. Snapshots return to clients, one per team (the other team's money is hidden). They also say who carries the bomb and, when it is on the ground, where it lies. The local player is reconciled (replay of unacknowledged
+4. Snapshots return per recipient. Teammates and spectators receive full player state; opponents are fully disclosed only when the server sees them through static walls and active smoke. Otherwise, positional audio may use a quantized position and the active weapon/magazine count inside gunshot range; distant opponents have no position, movement or loadout data. Scoreboard and death identity remain available, while opponent money and grenades stay hidden. Snapshots also say who carries the bomb and, when it is on the ground, where it lies. The local player is reconciled (replay of unacknowledged
    commands) and predicts against the other players' hulls from that snapshot, the same boxes the server adds for the tick. Remote players are interpolated between snapshots.
 5. Hit registration uses lag compensation: the server rewinds player hitboxes to what
    the shooter saw.
@@ -127,13 +130,13 @@ That local path is used offline only.
 `view_recoil_tracking` of the spray recoil), a per-shot kick by weapon class, explosion shake and
 the ejected shell launch. It never changes aim; hits still come from yaw/pitch plus weapon recoil.
 
-Online, the server owns grenades (added in protocol v11; the current protocol is v20, `server/simulation/game_server.cpp`):
+Online, the server owns grenades (added in protocol v11; the current protocol is v21, `server/simulation/game_server.cpp`):
 - **Buying:** `BuyRequest` items 250–252 buy HE, flash and smoke. Item 248 is a molotov (terrorists, $400), 247 an incendiary (counter-terrorists, $600) and 246 a decoy (either team, $50). Prices and carry limits are in `engine/weapons/grenade.h` (1 HE, 2 flashes, 1 smoke, 1 molotov, 1 incendiary, 1 decoy). Item 253 buys a defuse kit ($400, counter-terrorists only). Item 254 buys kevlar ($650, body only). Item 249 buys kevlar and a helmet ($1000, or $350 if kevlar is already worn). Headshots ignore armor without the helmet. Armor breaking, or dying, removes the helmet. `team_request` (protocol v17) joins terrorist, counter-terrorist or spectator. A dead player or spectator follows a living teammate in first person; mouse 1 cycles the target and mouse 2 switches to a free camera or a top-down overview. The HUD reads SPECTATING. Leaving a live team drops the bomb and can end the round. `disconnect` (protocol v18) removes the player immediately: the bomb and both guns drop, and an emptied live team loses. Offline competitive (`start_mode competitive`) runs that same server on 127.0.0.1. Its bots walk to plant or defuse; they do not shoot.
 - **Throwing:** `ThrowRequest` carries only the type, aim, lob flag and input tick. Like a shot, it waits for that input tick and is thrown from the server's eye and velocity at that tick. The server checks a carried grenade, life, live round, a 0.9 s throw cooldown and the aim; after a throw, gun fire is blocked for 0.5 s.
 - **Simulation:** the server steps grenades with `step_grenade` every tick. On detonation it applies HE damage (walls block it; kills are credited to the thrower with a $300 reward) and flash strength per player (from the server's view angles and line of sight), and keeps smoke for `kSmokeDuration`.
 - **Snapshots:** they list grenades (flying, exploded, smoking, burning or decoying). Each player's six grenade counts travel as 2 bits in one uint16 (hidden from the other team), plus a flash serial and strength.
 - **Client:** `GrenadeSystem::sync_network` renders the server's grenades and plays their sounds; the client blinds itself when its flash serial changes.
-- **Smoke:** once the cloud has bloomed (0.6 s) and until it thins (the last 1.5 s), `GameServer::bot_can_see` is false through it. Objective bots still walk and plant; they only turn to face a goal they can see. A flash behind the cloud does not blind. Bullets and HE are not blocked. Players are not hidden from each other's snapshots.
+- **Smoke:** once the cloud has bloomed (0.6 s) and until it thins (the last 1.5 s), `GameServer::bot_can_see` is false through it. Objective bots still walk and plant; they only turn to face a goal they can see. A flash behind the cloud does not blind. Bullets and HE are not blocked. Opponent snapshots are also hidden through active smoke.
 - **Fire:** a molotov or incendiary burns for 7 s. Anyone whose feet are inside 120 units takes up to 40 damage per second, less toward the edge, and armor does not reduce it. A smoke whose centre is inside the smoke radius puts that patch out before the damage, including a smoke that pops on the same tick. A kill credits the thrower $300.
 - **Decoy:** after the 1.6 s fuse it makes a noise every 0.4 s for 15 s. An objective bot who is not planting, defusing or fetching the bomb looks toward a decoy it can see. Bots decide before grenades tick, so the look happens on the next tick.
 - **Offline practice** still applies HE and flash locally. Molotov damage and decoy noise are decided by the server, including the local competitive listen server. The client draws a fire or decoy as a coloured quad and reuses an existing sound.

@@ -68,45 +68,109 @@ def _orient(rig, side, fingers, palm):
 MIN_CURL = {"01": 15, "02": 25, "03": 15}
 
 
-def _grip_fingers(rig, side, bvh, palm, trigger_finger=False):
-    """Curls every finger joint until the segment touches the weapon (or 95 degrees).
-    trigger_finger: the right index stays almost straight along the frame (real rifle/pistol hold)."""
+def _grip_fingers(rig, side, bvh, palm, hand_spec, trigger_finger=False, only_finger=None):
+    """Fit each finger joint to the weapon surface, keeping the trigger finger nearly straight."""
     for finger in FINGERS:
+        if only_finger is not None and finger != only_finger:
+            continue
+        finger_spec = hand_spec["fingers"][finger]
+        target_gap = 0.0015
         for j in ("01", "02", "03"):
-            if trigger_finger and finger == "index":
-                pb = rig.pose.bones.get(f"index_{j}_{side}")
-                if pb is not None:
-                    tip = pb.tail.copy()
-                    pb.rotation_mode = 'XYZ'
-                    pb.rotation_euler.x = math.radians(10)
-                    bpy.context.view_layer.update()
-                    sign = 1.0 if (pb.tail - tip).dot(palm) > 0 else -1.0
-                    # Stay with the hand. Forcing the tip to world +Y twists the wrist.
-                    pb.rotation_euler.x = sign * math.radians(18 if j == "01" else 10)
-                    bpy.context.view_layer.update()
-                continue
             pb = rig.pose.bones.get(f"{finger}_{j}_{side}")
             if pb is None:
                 continue
-            # Curl sign: the one that moves the tip toward the palm side.
+
+            # Curl sign: the one that moves the joint toward the palm side.
             tip = pb.tail.copy()
             pb.rotation_mode = 'XYZ'
             pb.rotation_euler.x = math.radians(10)
             bpy.context.view_layer.update()
             sign = 1.0 if (pb.tail - tip).dot(palm) > 0 else -1.0
-            pb.rotation_euler.x = 0.0
-            for step in range(MIN_CURL[j], 96, 3):
-                pb.rotation_euler.x = sign * math.radians(step)
+
+            joint = int(j) - 1
+            radius = finger_spec["width_m"] * 0.5 * 1.35 * (1.0 - 0.08 * joint)
+            if trigger_finger and finger == "index":
+                minimum, maximum = 0, (12, 16, 24)[joint]
+            else:
+                minimum, maximum = MIN_CURL[j], 95
+
+            def fit_cost(angle):
+                pb.rotation_euler.x = sign * math.radians(angle)
                 bpy.context.view_layer.update()
-                head, tail = pb.head, pb.tail
-                d = tail - head
-                hit = bvh.ray_cast(head, d.normalized(), d.length + 0.012)
-                # A hit halfway along the bone stops the curl while the tip is still in the air.
-                # Only a hit near the tip, or the tip itself, counts as a grip.
-                tip_hit = hit[0] is not None and (hit[0] - tail).length < 0.018
-                near = bvh.find_nearest(tail, 0.012)
-                if tip_hit or near[0] is not None:
-                    break
+                head, tail = pb.head.copy(), pb.tail.copy()
+                nearest = bvh.find_nearest(tail, 0.12)
+                if nearest[0] is None:
+                    return 1.0e3
+                gap = (Vector(nearest[0]) - tail).length - radius
+                cost = abs(gap - target_gap)
+
+                segment = tail - head
+                if segment.length > radius + 0.01:
+                    direction = segment.normalized()
+                    start = head + direction * 0.006
+                    ray_length = segment.length - radius - 0.003
+                    hit = bvh.ray_cast(start, direction, ray_length)
+                    if hit[0] is not None:
+                        cost += 0.02
+                return cost + angle * 1.0e-6
+
+            coarse = range(minimum, maximum + 1, 3)
+            best_angle = min(coarse, key=fit_cost)
+            refine = range(max(minimum, best_angle - 3), min(maximum, best_angle + 3) + 1)
+            best_angle = min(refine, key=fit_cost)
+            pb.rotation_euler.x = sign * math.radians(best_angle)
+            bpy.context.view_layer.update()
+
+def _surface_contact_targets(rig, side, bvh, hand_spec):
+    """Offset each nearby surface point by the modeled glove radius."""
+    targets = {}
+    for finger in FINGERS:
+        tip = rig.pose.bones.get(f"{finger}_03_{side}")
+        if tip is None:
+            continue
+        point, normal, _, _ = bvh.find_nearest(tip.tail, 0.12)
+        if point is None or normal is None:
+            continue
+        point = Vector(point)
+        normal = Vector(normal).normalized()
+        toward_hand = tip.tail - point
+        if toward_hand.length > 1.0e-5 and toward_hand.dot(normal) > 0.0:
+            normal = toward_hand.normalized()
+        finger_spec = hand_spec["fingers"][finger]
+        radius = finger_spec["width_m"] * 0.5 * 1.35 * 0.84
+        targets[finger] = point + normal * (radius + 0.0015)
+    return targets
+
+
+def _report_fingertip_gaps(rig, side, bvh, hand_spec):
+    for finger in FINGERS:
+        tip = rig.pose.bones.get(f"{finger}_03_{side}")
+        if tip is None:
+            continue
+        nearest = bvh.find_nearest(tip.tail, 0.12)
+        if nearest[0] is None:
+            print(f"grip contact {side}.{finger}: no weapon surface within 120 mm (miss)")
+            continue
+        radius = hand_spec["fingers"][finger]["width_m"] * 0.5 * 1.35 * 0.84
+        skin_gap = (Vector(nearest[0]) - tip.tail).length - radius
+        status = "ok" if abs(skin_gap - 0.0015) <= 0.003 else "miss"
+        print(f"grip contact {side}.{finger}: skin gap {skin_gap * 1000:+.1f} mm ({status})")
+
+
+def _fist_fingers(rig, side, palm):
+    """Close an off-hand into a relaxed fist when the weapon is held one-handed."""
+    for finger in FINGERS:
+        for j, angle in (("01", 48), ("02", 58), ("03", 48)):
+            pb = rig.pose.bones.get(f"{finger}_{j}_{side}")
+            if pb is None:
+                continue
+            tip = pb.tail.copy()
+            pb.rotation_mode = 'XYZ'
+            pb.rotation_euler.x = math.radians(10)
+            bpy.context.view_layer.update()
+            sign = 1.0 if (pb.tail - tip).dot(palm) > 0 else -1.0
+            pb.rotation_euler.x = sign * math.radians(angle)
+            bpy.context.view_layer.update()
 
 
 def _own_hands(rig, mesh):
@@ -165,6 +229,7 @@ def _own_hands(rig, mesh):
     mesh.select_set(True)
     bpy.context.view_layer.objects.active = mesh
     bpy.ops.object.join()
+    return spec
 
 
 WRIST_CUT = 0.05  # sleeve skin ends inside the glove cuff, so the cut is not a visible ring
@@ -335,30 +400,45 @@ def _aim_finger(rig, side, finger, target, palm):
         direction = tip - tipb.head
         if finger == "index":
             if tip.x < mark.x - 0.008:
-                d += 0.06
+                d += 0.008
             if tip.z > mark.z + 0.010:
-                d += 0.05
+                d += 0.006
             if tip.y < knuckle.y - 0.005:
-                d += 0.05
+                d += 0.006
             if direction.y < 0.0:
-                d += 0.025
+                d += 0.004
             if direction.z > 0.012:
-                d += 0.02
+                d += 0.004
         else:
             if tip.y < knuckle.y - 0.006:
-                d += 0.06
+                d += 0.008
             if tip.x > knuckle.x + 0.008:
-                d += 0.04
+                d += 0.006
             if direction.y < -0.004:
-                d += 0.04
+                d += 0.006
         return d
 
-    for _ in range(2):
+    max_angle = 25 if finger == "index" else 60
+    step = 2 if finger == "index" else 5
+    for _ in range(3):
         for pb in joints:
             base = (pb.rotation_euler.x, pb.rotation_euler.y, pb.rotation_euler.z)
             best = (cost(tipb.tail), base)
             for axis in range(3):
-                for deg in range(-60, 65, 5):
+                for deg in range(-max_angle, max_angle + 1, step):
+                    ang = [base[0], base[1], base[2]]
+                    ang[axis] = base[axis] + math.radians(deg)
+                    pb.rotation_euler = ang
+                    bpy.context.view_layer.update()
+                    d = cost(tipb.tail.copy())
+                    if d < best[0] - 1e-5:
+                        best = (d, tuple(ang))
+            pb.rotation_euler = best[1]
+            bpy.context.view_layer.update()
+            base = (pb.rotation_euler.x, pb.rotation_euler.y, pb.rotation_euler.z)
+            best = (cost(tipb.tail), base)
+            for axis in range(3):
+                for deg in range(-step, step + 1):
                     ang = [base[0], base[1], base[2]]
                     ang[axis] = base[axis] + math.radians(deg)
                     pb.rotation_euler = ang
@@ -371,15 +451,16 @@ def _aim_finger(rig, side, finger, target, palm):
     bpy.context.view_layer.update()
     tip = tipb.tail
     direction = tip - tipb.head
-    print(f"ak curl {finger}_{side}: {round((tip - mark).length * 1000)} mm"
+    print(f"finger fit {finger}_{side}: {round((tip - mark).length * 1000)} mm"
           f"  tipdir ({direction.x:.3f},{direction.y:.3f},{direction.z:.3f})"
           f"  at ({tip.x:.3f},{tip.y:.3f},{tip.z:.3f})")
 
 
-def _ik_fingers(rig, side, aimed, bvh, palm=None):
-    """Finger IK, stretch off. The right index and the three grip fingers are
-    flexed on their hinge instead, so they cannot fold backward."""
+def _ik_fingers(rig, side, aimed, bvh, palm=None, fallback_on_miss=False):
+    """Fit fingertips without stretching; optionally keep the curled pose when IK misses."""
     posed = []
+    posed_by_finger = {}
+    original = {}
     made = []
     used = {}
     for finger, target in aimed.items():
@@ -387,9 +468,7 @@ def _ik_fingers(rig, side, aimed, bvh, palm=None):
         bones = [rig.pose.bones.get(n) for n in names]
         if any(b is None for b in bones):
             continue
-        if side == "r" and finger != "thumb":
-            _aim_finger(rig, side, finger, target, palm)
-            continue
+        original[finger] = [b.matrix.copy() for b in bones]
         used[finger] = target
         tip = bones[-1]
         e = bpy.data.objects.new(f"ft_{finger}_{side}", None)
@@ -398,18 +477,13 @@ def _ik_fingers(rig, side, aimed, bvh, palm=None):
         made.append(e)
         pole = bpy.data.objects.new(f"fpole_{finger}_{side}", None)
         bpy.context.scene.collection.objects.link(pole)
-        if side == "r" and finger != "thumb":
-            # Pole sits off the chain, on the side the pre-bend already curled toward.
-            # A pole on the chain itself leaves the bend plane undefined and it flips.
-            knuckle, mid, tip_pos = bones[0].head, bones[1].tail, bones[2].tail
-            span = tip_pos - knuckle
-            along = span.dot(mid - knuckle) / max(span.length_squared, 1e-8)
-            bend = (mid - knuckle) - span * along
-            if bend.length < 1e-4:
-                bend = Vector(palm) if palm is not None else Vector((0.0, 0.0, -1.0))
-            pole.location = mid + bend.normalized() * 0.08
-        else:
-            pole.location = Vector(target) + Vector((0.0, 0.0, -0.12))
+        knuckle, mid, tip_pos = bones[0].head, bones[1].tail, bones[2].tail
+        span = tip_pos - knuckle
+        along = span.dot(mid - knuckle) / max(span.length_squared, 1e-8)
+        bend = (mid - knuckle) - span * along
+        if bend.length < 1e-4:
+            bend = Vector(palm) if palm is not None else Vector((0.0, 0.0, -1.0))
+        pole.location = mid + bend.normalized() * 0.08
         made.append(pole)
         ik = tip.constraints.new('IK')
         ik.target = e
@@ -417,6 +491,7 @@ def _ik_fingers(rig, side, aimed, bvh, palm=None):
         ik.chain_count = 3
         ik.use_stretch = False
         posed.append(bones)
+        posed_by_finger[finger] = bones
     for _ in range(3):
         bpy.context.view_layer.update()
     solved = [(pb, pb.matrix.copy()) for chain in posed for pb in chain]
@@ -432,9 +507,15 @@ def _ik_fingers(rig, side, aimed, bvh, palm=None):
     for finger, target in used.items():
         tip = rig.pose.bones.get(f"{finger}_03_{side}")
         if tip is not None:
+            error = (tip.tail - Vector(target)).length
+            if fallback_on_miss and error > 0.003:
+                for pb, mat in zip(posed_by_finger[finger], original[finger]):
+                    pb.matrix = mat
+                    bpy.context.view_layer.update()
             forward = (tip.tail - tip.head).dot(Vector((0.0, 1.0, 0.0)))
-            print(f"ak finger {finger}_{side}: {round((tip.tail - Vector(target)).length * 1000)} mm"
-                  f"  forward {round(forward, 3)}")
+            print(f"finger fit {finger}_{side}: {round((tip.tail - Vector(target)).length * 1000)} mm"
+                  f"  forward {round(forward, 3)}"
+                  f"{' (pre-fit retained)' if fallback_on_miss and error > 0.003 else ''}")
 
 
 def _targets_from_parts(boxes):
@@ -494,7 +575,7 @@ def _targets_from_parts(boxes):
 
 def build_arms(weapon_meshes, hands, part_boxes=None):
     rig, mesh = _human()
-    _own_hands(rig, mesh)
+    hand_spec = _own_hands(rig, mesh)
     bpy.context.view_layer.objects.active = rig
     bpy.ops.object.mode_set(mode='POSE')
     depsgraph = bpy.context.evaluated_depsgraph_get()
@@ -592,10 +673,25 @@ def build_arms(weapon_meshes, hands, part_boxes=None):
         if aimed and side == "r" and h.get("fit") == "ak47" and part_boxes:
             aimed = dict(aimed)
             aimed.update(_ak_right_from_knuckles(rig, part_boxes))
-        if aimed:
+        if h.get("no_contact"):
+            _fist_fingers(rig, side, Vector(h["palm"]).normalized())
+        elif aimed:
             _ik_fingers(rig, side, aimed, bvh, Vector(h["palm"]))
         else:
-            _grip_fingers(rig, side, touch, Vector(h["palm"]).normalized(), trigger_finger=h.get("trigger", side == "r"))
+            trigger = h.get("trigger", side == "r")
+            for finger in FINGERS:
+                _grip_fingers(rig, side, touch, Vector(h["palm"]).normalized(), hand_spec,
+                              trigger_finger=trigger and finger == "index",
+                              only_finger=finger)
+            contact_targets = _surface_contact_targets(rig, side, touch, hand_spec)
+            if contact_targets:
+                _ik_fingers(rig, side, contact_targets, touch, Vector(h["palm"]), fallback_on_miss=True)
+            for finger in FINGERS:
+                if finger not in contact_targets:
+                    _grip_fingers(rig, side, touch, Vector(h["palm"]).normalized(), hand_spec,
+                                  trigger_finger=trigger and finger == "index",
+                                  only_finger=finger)
+            _report_fingertip_gaps(rig, side, touch, hand_spec)
     bpy.ops.object.mode_set(mode='OBJECT')
     # Bake: posed mesh becomes the mesh, posed skeleton becomes the rest skeleton.
     bpy.ops.object.select_all(action='DESELECT')

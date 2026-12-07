@@ -38,7 +38,7 @@ InputCommand PredictingClient::make_command(const MovementInput& input, float ya
 void PredictingClient::remember_bodies(const WorldSnapshot& snapshot) {
     bodies_.clear();
     for (const PlayerSnapshot& player : snapshot.players) {
-        if (!player.alive || player.player_id == player_id_) {
+        if (!player.alive || player.player_id == player_id_ || !player.position_known) {
             continue;
         }
         bodies_.push_back(RemoteBody{player.position, player.ducking});

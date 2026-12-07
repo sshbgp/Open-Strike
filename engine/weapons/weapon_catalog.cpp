@@ -118,7 +118,8 @@ struct Spec {
     def.name = s.name;
     def.category = s.category;
     def.viewmodel_origin = default_viewmodel_origin(s.category);
-    // Per-gun placement (barrel tip lower right, checked by Viewmodel.EveryWeaponMuzzleSitsLowerRight).
+    // Per-gun placement (barrel tip lower right, checked by
+    // Viewmodel.EveryWeaponMuzzleSitsLowerRight).
     if (def.id == "awp") {
         def.viewmodel_origin = {6.34f, 8.0f, -2.42f};
     } else if (def.id == "usp_s") {

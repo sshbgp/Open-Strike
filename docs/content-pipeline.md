@@ -3,6 +3,7 @@
 All content is original or permissively licensed (CC0 / CC-BY / OFL). Every bundled
 third-party file is listed with source and licence in
 [third-party-assets.md](third-party-assets.md) — add an entry for anything you add.
+For traced weapon production, use the stricter [weapon gold standard](weapon-gold-standard.md).
 
 ## Asset layout
 
@@ -64,15 +65,14 @@ back to. Replace any of them by saving a file with the same name.
 | First-person arms + weapon | `assets/models/viewmodels/{knife,pistol,rifle}.glb` | what you see in your own hands |
 | Map | `assets/maps/default.wmap` (+ compiled `default.bsp`) | default map in the game and Wrench |
 
-Rebuild all of them (Blender does not need to be open):
+Rebuild starter content (Blender does not need to be open; use the weapon pipeline for
+production weapon work):
 
-```powershell
-C:\Users\siR\OpenStrikeBuild\blender\blender-5.3.0-windows-x64\blender.exe -b --python tools\blender\build_defaults.py
-# only part of it:  ... build_defaults.py -- weapons     or   -- mannequin
-# watch it being built in an open Blender (MCP server running, see tools/blender/live_build.py):
-#   python3 tools/blender/blender_bridge.py -c "exec(open(r'<repo>/tools/blender/live_build.py').read()); live('mannequin')"
-#   then e.g. play('fire_sniper') to loop one clip
+```sh
+blender -b --python tools/blender/build_defaults.py
 ```
+
+Use the Blender path installed on your machine if `blender` is not on `PATH`.
 
 ## Making your own content in Blender
 

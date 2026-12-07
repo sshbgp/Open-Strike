@@ -1,9 +1,9 @@
 # Stage 1: server-authoritative shooting
 
-- **Implemented:** 2026-12-06 in commit `c298553` on `main`; GitHub Actions run 47622806140 passed (format, windows-msys2 build + tests, cppcheck).
-- **Status:** implemented and tested; **Stage 1 is not complete**: see §8.
-- **Protocol:** v9 → **v10** in `c298553`, then **v12** for the map fingerprint on `ServerWelcome` (v11 was grenades). Old clients and servers can't connect to new ones: version mismatches are rejected by every deserializer.
-- **Related:** audit findings F-1 … F-5, F-9, F-11, F-12 in [MASTER_TECHNICAL_AUDIT.md](../MASTER_TECHNICAL_AUDIT.md). Test evidence: [STAGE_1_TEST_REPORT.md](STAGE_1_TEST_REPORT.md).
+- **Origin:** implemented on 2026-12-06 in commit `c298553`; that historical CI run passed format, Windows build/tests, and cppcheck.
+- **Status:** the original shooting-security work and listed automated follow-ups are implemented; live multiplayer and performance checks remain open in §9.
+- **Protocol:** the work began in v10, with the map fingerprint added in v12. The current protocol is **v21**, which adds recipient-specific visibility flags. Older clients and servers are rejected by version checks.
+- **Related:** current protocol and server-authority choices are recorded in [technical-decisions.md](../technical-decisions.md). Test cases live in `tests/networking/`; historical results are in [STAGE_1_TEST_REPORT.md](STAGE_1_TEST_REPORT.md).
 
 ## 1. Original vulnerabilities and root causes
 
@@ -99,23 +99,27 @@ Why this is correct rather than "just use the eye":
 
 ## 4. What clients receive
 
-| Data | Own team | Other team |
+| Data | Own team | Opponents |
 |---|---|---|
-| Position, velocity, aim, health, armour, alive, weapon ids, ammo/reserve, reloading, kills/deaths/ping | sent | sent |
+| Position, velocity, aim, health, armour, alive, weapon ids, ammo/reserve, reloading | full state | full state only when visible; otherwise coarse position/velocity and active weapon/magazine only while audible, or cleared when not audible |
+| Scoreboard and death identity | sent | retained |
 | Money | sent | **`kMoneyHidden` (-1)**; the scoreboard shows "-" |
 
-The server serializes one snapshot per team (`build_snapshot_for`, `build_snapshot_packets`).
+The original implementation serialized one snapshot per team. Protocol v21 now builds one
+visibility-filtered snapshot per recipient; full enemy state is gated by sampled wall/smoke line
+of sight, and hidden audible enemies carry only quantized movement plus the weapon/ammo fields
+needed for positional audio.
 
-Remaining disclosure, documented rather than fixed:
-- **Enemy positions are still sent always.** Positional audio (footsteps, shots) and third-person rendering use them. Line-of-sight culling needs PVS data from the map compiler (roadmap Stage 7), plus an "audible" radius rule.
-- **Enemy ammo stays.** The client animates remote fire and reload from ammo changes (`main.cpp` `activity.observe`, `game_audio.remote_ammo`).
+Remaining disclosure:
+- **Compiled PVS is still missing.** The current runtime line-of-sight test does not cull renderer chunks and is not precomputed by the map compiler.
+- **Audible enemies retain coarse position/velocity and active weapon/magazine count** within the shared 4,500-unit gunshot range. This preserves spatial footstep/shot audio while avoiding exact hidden coordinates.
 
 ## 5. Files changed
 
 | File | Change |
 |---|---|
-| `engine/networking/protocol.{h,cpp}` | v10; `InputCommand::zoom` and unknown-flag rejection; `ShotRequest` loses `scoped`, rejects non-finite vectors and trailing bytes; `ServerWelcome::tick_rate` (16–512) and `catalog_hash`; `kMoneyHidden`; `ByteReader::finite_vec3` |
-| `server/simulation/game_server.{h,cpp}` | Shot secret, `PendingAction` queue, `process_actions`, `apply_zoom_input`, `scope_history`, `server_tick_for`, new `handle_shot`, per-team snapshots, welcome fields, no per-tick world copy |
+| `engine/networking/protocol.{h,cpp}` | v10 shooting validation and zoom input; later welcome/catalog/map checks and v21 visibility flags; `kMoneyHidden`; `ByteReader::finite_vec3` |
+| `server/simulation/game_server.{h,cpp}` | Shot secret, `PendingAction` queue, `process_actions`, `apply_zoom_input`, `scope_history`, `server_tick_for`, `handle_shot`, recipient-specific snapshots, welcome fields, no per-tick world copy |
 | `engine/collision/collision.h` | `truncate_boxes` (remove temporary obstacles, keep capacity) |
 | `engine/weapons/scope.h` | `kScopeInSeconds`, `scope_in_ticks`, `scope_settled` (shared by client and server) |
 | `engine/weapons/weapon_catalog.{h,cpp}` | `weapon_catalog_hash()` |
@@ -134,7 +138,7 @@ Remaining disclosure, documented rather than fixed:
   - This is about 6–8× faster, from removing the per-player map copy.
 - **Shot path:** no per-shot heap allocation was added. The queue is a deque of small structs. The scope lookup walks at most 256 samples from the newest end, normally 1–2.
 - **Remaining allocation:** `pellet_directions` (pre-existing).
-- **Snapshots:** up to 2 serializations per send instead of 1 (one per team). Not measured; expected to be small next to the per-tick cost.
+- **Snapshots:** current packet-view path serializes once per recipient into pre-reserved buffers and remains allocation-free after warm-up. Visibility-ray CPU cost has not been benchmarked.
 
 ## 7. Remaining risks and follow-up (recorded in the roadmap)
 
@@ -142,13 +146,13 @@ Remaining disclosure, documented rather than fixed:
 2. **Prediction ignores other players' bodies** (F-4 remainder). **Fixed.** `PredictingClient` adds the other alive players from the latest snapshot as temporary hulls, matching `GameServer::tick`. `ShotSecurity.PredictionMatchesWhileWalkingIntoAnotherPlayer` stays under 0.1 unit at 0/50/100 ms and 2% loss.
 3. **Server tick pacing** (F-10). **Histogram added** (`engine/core/tick_histogram.h`); the dedicated server logs p99 and max each second, and on Windows calls `timeBeginPeriod(1)`. **Not measured:** a five-minute run with p99 lateness under 1 ms.
 4. ~~Bullets use brush bounding boxes~~ (F-8): **fixed** after `5078c6d`. Server walls carry the brush's planes (`maps::combat_wall`, `ray_vs_convex`); slope brushes now also block above their base box, which they did not before.
-5. **Enemy positions always sent** (see §4). Needs PVS.
+5. **Compiled PVS and renderer occlusion** remain open. Runtime snapshot filtering now avoids exact opponent coordinates behind walls/smoke, except for the documented coarse audio state (see §4).
 6. **Aim is the client's** (inherent to FPS). Aimbots need statistical detection, not protocol checks.
 7. **Late shots:** if a shot arrives after later inputs, its origin is still correct (history), but the target rewind uses the existing RTT clamp (≤ 200 ms). Sub-tick timestamps remain roadmap M7.3.
 8. **Scope-in time 0.1 s is a new balance rule.** Quick-scopes faster than that are no-scope shots (the client shows the same). Tune `kScopeInSeconds` if it feels wrong.
 9. **Not verified:** a real match with several human players, packet loss and reordering on a real network, and bandwidth.
 
-## 8. Remaining Stage 1 work (reassessed 2026-12-06, after the protocol v12 follow-up)
+## 8. Stage 1 follow-up status (updated 2026-12-07; current protocol v21)
 
 | Item | Code today | Classification | Reason |
 |---|---|---|---|
@@ -158,7 +162,7 @@ Remaining disclosure, documented rather than fixed:
 | Convex bullet collision | **Implemented and tested** | Done | `ConvexBullets.*` |
 | Map fingerprint in the welcome | `ServerWelcome::map_hash` is `collision_fingerprint` of the static world. Protocol v12. The client refuses a mismatch | **Done** (Linux tests) | `MapHashFollowsTheCollisionWorld`, `ClientRefusesServerWithADifferentMap` |
 | Protocol fuzz test | 100,000 random datagrams plus a one-byte mutation of every packet type | **Done** (Linux tests) | `FuzzedPacketsDoNotCrashOrChangeState`. A packet that still parses is allowed to change state |
-| Enemy position filtering | All positions sent to everyone | **Defer** to Stage 7 | Needs PVS. Documented in §4 |
+| Enemy position filtering | v21 filters full opponent state by runtime wall/smoke line of sight; audible hidden opponents retain quantized movement and limited weapon data | **Runtime filtering implemented**; compiled PVS and renderer occlusion remain open | See §4 and [technical-decisions.md](../technical-decisions.md) |
 | `GameServer` + client under latency/loss | `SimulatedNetwork` at 0/50/100 ms and 2% loss, walking into another player, error under 0.1. A hole within 4 ticks is filled. 100 legitimate shots accepted; forged origin, direction and weapon id rejected | **Done** (Linux tests) | The five-minute two-client run is not done |
 
 ## 9. Stage 1 completion checklist
@@ -183,4 +187,4 @@ Each line is a pass/fail check. Checked lines were run on the Linux server suite
 - [ ] Tick pacing: a per-tick lateness histogram over the five minutes at 128 Hz, then at 64 Hz; p99 lateness under 1 ms, rate within ±1 tick/s.
 - [ ] Input queue depth reported per second stays at 0–1, with no standing value.
 
-**Out of Stage 1:** real human multiplayer over the internet (a release check), and enemy position filtering (Stage 7).
+**Still open:** a real human multiplayer run over the internet (a release check), compiled PVS, and renderer occlusion. Runtime opponent snapshot filtering is implemented in protocol v21; see §4.

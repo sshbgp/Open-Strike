@@ -206,7 +206,19 @@ std::vector<Vec3> Weapon::pellet_directions(const ShotEvent& event) const {
     const int pellets = std::max(def_.pellets, 1);
     std::vector<Vec3> directions;
     directions.reserve(static_cast<std::size_t>(pellets));
-    directions.push_back(event.direction);
+    for_each_pellet_direction(event, &directions, [](void* context, const Vec3& direction) {
+        static_cast<std::vector<Vec3>*>(context)->push_back(direction);
+    });
+    return directions;
+}
+
+void Weapon::for_each_pellet_direction(const ShotEvent& event, void* context,
+                                       PelletDirectionVisitor visitor) const {
+    if (visitor == nullptr) {
+        return;
+    }
+    const int pellets = std::max(def_.pellets, 1);
+    visitor(context, event.direction);
     // Extra pellets scatter uniformly within the shot's spread cone, seeded from the
     // shot so client and server agree on the pattern.
     Rng rng{event.seed ^ 0xA0761D6478BD642FULL};
@@ -214,10 +226,9 @@ std::vector<Vec3> Weapon::pellet_directions(const ShotEvent& event) const {
     for (int i = 1; i < pellets; ++i) {
         const float angle = rng.next_float() * 2.0f * kPi;
         const float radius = std::sqrt(rng.next_float()) * cone;
-        directions.push_back(
-            rotate_direction(event.direction, radius * std::cos(angle), radius * std::sin(angle)));
+        visitor(context, rotate_direction(event.direction, radius * std::cos(angle),
+                                          radius * std::sin(angle)));
     }
-    return directions;
 }
 
 } // namespace ose

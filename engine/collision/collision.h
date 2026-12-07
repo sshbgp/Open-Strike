@@ -3,6 +3,7 @@
 #include "engine/core/math.h"
 
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -36,6 +37,10 @@ struct ConvexBrush {
 // substeps and plane projection to prevent tunnelling and support sliding.
 class CollisionWorld {
   public:
+    void reserve_boxes(std::size_t count) {
+        boxes_.reserve(count);
+    }
+
     void set_ground_height(float z) {
         ground_z_ = z;
     }

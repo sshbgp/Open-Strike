@@ -4,9 +4,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 namespace ose::net {
 
@@ -22,6 +22,8 @@ class LagCompensationHistory {
   public:
     explicit LagCompensationHistory(std::size_t max_ticks_per_player = 256);
 
+    void reserve_players(std::size_t count);
+    void register_player(uint32_t player_id);
     void record(uint32_t player_id, uint32_t server_tick, const MovementState& state,
                 bool landed = false);
 
@@ -49,7 +51,13 @@ class LagCompensationHistory {
         bool landed = false;
     };
 
-    std::unordered_map<uint32_t, std::deque<Entry>> players_;
+    struct PlayerHistory {
+        std::vector<Entry> entries;
+        std::size_t head = 0;
+        std::size_t size = 0;
+    };
+
+    std::unordered_map<uint32_t, PlayerHistory> players_;
     std::size_t max_ticks_per_player_;
 };
 

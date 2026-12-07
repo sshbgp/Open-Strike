@@ -4,10 +4,99 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <new>
 #include <thread>
 #include <vector>
+
+#if defined(_WIN32)
+#include <malloc.h>
+#endif
+
+namespace allocation_probe {
+std::atomic<bool> enabled = false;
+std::atomic<std::size_t> allocations = 0;
+
+void record() {
+    if (enabled.load(std::memory_order_relaxed)) {
+        allocations.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+void* allocate(std::size_t size) {
+    if (void* memory = std::malloc(size == 0 ? 1 : size)) {
+        record();
+        return memory;
+    }
+    throw std::bad_alloc{};
+}
+
+void* allocate_aligned(std::size_t size, std::size_t alignment) {
+#if defined(_WIN32)
+    void* memory = _aligned_malloc(size == 0 ? 1 : size, alignment);
+#else
+    void* memory = nullptr;
+    if (posix_memalign(&memory, alignment, size == 0 ? alignment : size) != 0) {
+        memory = nullptr;
+    }
+#endif
+    if (memory != nullptr) {
+        record();
+        return memory;
+    }
+    throw std::bad_alloc{};
+}
+
+void deallocate_aligned(void* memory) noexcept {
+#if defined(_WIN32)
+    _aligned_free(memory);
+#else
+    std::free(memory);
+#endif
+}
+} // namespace allocation_probe
+
+void* operator new(std::size_t size) {
+    return allocation_probe::allocate(size);
+}
+void* operator new[](std::size_t size) {
+    return allocation_probe::allocate(size);
+}
+void operator delete(void* memory) noexcept {
+    std::free(memory);
+}
+void operator delete[](void* memory) noexcept {
+    std::free(memory);
+}
+void operator delete(void* memory, std::size_t) noexcept {
+    std::free(memory);
+}
+void operator delete[](void* memory, std::size_t) noexcept {
+    std::free(memory);
+}
+void* operator new(std::size_t size, std::align_val_t alignment) {
+    return allocation_probe::allocate_aligned(size, static_cast<std::size_t>(alignment));
+}
+void* operator new[](std::size_t size, std::align_val_t alignment) {
+    return allocation_probe::allocate_aligned(size, static_cast<std::size_t>(alignment));
+}
+void operator delete(void* memory, std::align_val_t) noexcept {
+    allocation_probe::deallocate_aligned(memory);
+}
+void operator delete[](void* memory, std::align_val_t) noexcept {
+    allocation_probe::deallocate_aligned(memory);
+}
+void operator delete(void* memory, std::size_t, std::align_val_t) noexcept {
+    allocation_probe::deallocate_aligned(memory);
+}
+void operator delete[](void* memory, std::size_t, std::align_val_t) noexcept {
+    allocation_probe::deallocate_aligned(memory);
+}
 
 namespace {
 
@@ -158,11 +247,158 @@ TEST(GameServer, AssignsPlayersAndBuildsSnapshots) {
     EXPECT_FLOAT_EQ(snapshot.players[0].health, 100.0f);
 
     EXPECT_EQ(game.build_snapshot_packets().size(), 2u);
+    const auto packet_views = game.build_snapshot_packet_views();
+    ASSERT_EQ(packet_views.size(), 2u);
+    WorldSnapshot recipient_snapshot;
+    ASSERT_TRUE(deserialize_snapshot(packet_views.front().data, recipient_snapshot));
+    const auto visible_enemy =
+        std::find_if(recipient_snapshot.players.begin(), recipient_snapshot.players.end(),
+                     [](const PlayerSnapshot& player) { return player.player_id == 2; });
+    ASSERT_NE(visible_enemy, recipient_snapshot.players.end());
+    EXPECT_TRUE(visible_enemy->position_known);
     EXPECT_EQ(game.history().size(), 2u);
 
     const auto rewound = game.history().rewind(1, 1);
     ASSERT_TRUE(rewound.has_value());
     EXPECT_FLOAT_EQ(rewound->state.position.x, snapshot.players[0].position.x);
+}
+
+TEST(GameServer, OccludedEnemySnapshotKeepsOnlyQuantizedAudibleState) {
+    GameServerConfig config = test_config(2);
+    config.terrorist_spawn = {-200.0f, 0.0f, 0.0f};
+    config.counter_terrorist_spawn = {200.0f, 0.0f, 0.0f};
+    config.combat_walls.push_back({{{-16.0f, -100.0f, 0.0f}, {16.0f, 100.0f, 128.0f}}, {}, 1.0f});
+    GameServer game{config, test_rules(), CollisionWorld{}};
+    const Endpoint a{"127.0.0.1", 5004};
+    const Endpoint b{"127.0.0.1", 5005};
+    (void)connect(game, a, 0.0);
+    (void)connect(game, b, 0.0);
+
+    const auto packets = game.build_snapshot_packet_views();
+    ASSERT_EQ(packets.size(), 2u);
+    WorldSnapshot snapshot;
+    ASSERT_TRUE(deserialize_snapshot(packets[0].data, snapshot));
+    const auto enemy =
+        std::find_if(snapshot.players.begin(), snapshot.players.end(),
+                     [](const PlayerSnapshot& player) { return player.player_id == 2; });
+    ASSERT_NE(enemy, snapshot.players.end());
+    EXPECT_FALSE(enemy->position_known);
+    EXPECT_TRUE(enemy->audible);
+    EXPECT_NE(enemy->position.x, 200.0f);
+    EXPECT_EQ(enemy->position.x / 128.0f, std::round(enemy->position.x / 128.0f));
+    EXPECT_FLOAT_EQ(enemy->health, 0.0f);
+    EXPECT_EQ(enemy->primary_weapon, 0xFF);
+    EXPECT_EQ(enemy->money, kMoneyHidden);
+}
+
+TEST(GameServer, OccludedEnemyBeyondAudioRangeHasNoPositionOrWeaponData) {
+    GameServerConfig config = test_config(2);
+    config.terrorist_spawn = {0.0f, 0.0f, 0.0f};
+    config.counter_terrorist_spawn = {6000.0f, 0.0f, 0.0f};
+    config.combat_walls.push_back(
+        {{{2900.0f, -100.0f, 0.0f}, {3100.0f, 100.0f, 128.0f}}, {}, 1.0f});
+    GameServer game{config, test_rules(), CollisionWorld{}};
+    const Endpoint a{"127.0.0.1", 5006};
+    const Endpoint b{"127.0.0.1", 5007};
+    (void)connect(game, a, 0.0);
+    (void)connect(game, b, 0.0);
+
+    const auto packets = game.build_snapshot_packet_views();
+    ASSERT_EQ(packets.size(), 2u);
+    WorldSnapshot snapshot;
+    ASSERT_TRUE(deserialize_snapshot(packets[0].data, snapshot));
+    const auto enemy =
+        std::find_if(snapshot.players.begin(), snapshot.players.end(),
+                     [](const PlayerSnapshot& player) { return player.player_id == 2; });
+    ASSERT_NE(enemy, snapshot.players.end());
+    EXPECT_FALSE(enemy->position_known);
+    EXPECT_FALSE(enemy->audible);
+    EXPECT_FLOAT_EQ(enemy->position.x, 0.0f);
+    EXPECT_EQ(enemy->active_weapon, 0xFF);
+    EXPECT_EQ(enemy->ammo, 0);
+}
+
+TEST(GameServer, WarmTickActionsAndSnapshotViewsDoNotAllocate) {
+    GameServerConfig config = test_config(3);
+    config.match_config.starting_money = 16000;
+    config.counter_terrorist_spawns = {
+        {{50.0f, 0.0f, 0.0f}, 0.0f},
+        {{200.0f, 0.0f, 0.0f}, 0.0f},
+    };
+    GameServer game{config, test_rules(), CollisionWorld{}};
+    const Endpoint a{"127.0.0.1", 5051};
+    const Endpoint b{"127.0.0.1", 5052};
+    ASSERT_EQ(welcome_from(connect(game, a, 0.0)).player_id, 1u);
+    ASSERT_EQ(welcome_from(connect(game, b, 0.0)).player_id, 2u);
+    ASSERT_NE(game.add_bot(game::Team::counter_terrorists, "Sight bot", true), 0u);
+    game.tick(0.0);
+    for (uint32_t tick = 1; tick <= 168; ++tick) {
+        deliver(game, a, serialize_input_command(input_command(tick, tick)), 0.0);
+        deliver(game, b, serialize_input_command(input_command(tick, tick)), 0.0);
+        game.tick(0.0);
+    }
+
+    deliver(game, a, serialize_buy_request({1, grenade_buy_code(GrenadeType::smoke)}), 0.0);
+    deliver(game, a, serialize_buy_request({2, grenade_buy_code(GrenadeType::decoy)}), 0.0);
+    ASSERT_EQ(game.match().phase(), game::RoundPhase::live);
+    ASSERT_EQ(game.sessions()[0].grenades[static_cast<std::size_t>(GrenadeType::smoke)], 1);
+    const uint32_t client_tick = 169;
+    deliver(game, a, serialize_input_command(input_command(client_tick, client_tick)), 0.0);
+
+    ShotRequest shot;
+    shot.sequence = 1;
+    shot.client_tick = client_tick;
+    shot.origin = game.sessions()[0].state.position + Vec3{0.0f, 0.0f, 64.0f};
+    shot.direction = normalized(Vec3{1.0f, 0.0f, -0.38f});
+    shot.weapon_id = game.sessions()[0].active_weapon_id();
+
+    ThrowRequest throw_request;
+    throw_request.sequence = 1;
+    throw_request.client_tick = client_tick;
+    throw_request.grenade = static_cast<uint8_t>(GrenadeType::smoke);
+    throw_request.direction = {0.05f, 0.0f, -1.0f};
+    deliver(game, a, serialize_shot_request(shot), 0.0);
+    deliver(game, a, serialize_throw_request(throw_request), 0.0);
+    deliver(game, a, serialize_drop_request({1}), 0.0);
+    const auto decoy_input =
+        serialize_input_command(input_command(client_tick + 1, client_tick + 1));
+    ThrowRequest decoy_throw = throw_request;
+    decoy_throw.sequence = 2;
+    decoy_throw.client_tick = client_tick + 1;
+    decoy_throw.grenade = static_cast<uint8_t>(GrenadeType::decoy);
+    const auto decoy_packet = serialize_throw_request(decoy_throw);
+
+    allocation_probe::allocations.store(0, std::memory_order_relaxed);
+    allocation_probe::enabled.store(true, std::memory_order_relaxed);
+    game.tick(0.0);
+    const uint64_t shots_accepted = game.sessions()[0].shots_accepted;
+    const uint64_t throws_accepted = game.sessions()[0].throws_accepted;
+    const float target_health = game.sessions()[1].health;
+    std::size_t packet_count = 0;
+    bool packet_data_nonempty = true;
+    for (int i = 0; i < 360; ++i) {
+        if (i == 120) {
+            (void)game.handle_packet(a, decoy_input, 0.0);
+            (void)game.handle_packet(a, decoy_packet, 0.0);
+        }
+        game.tick(0.0);
+        const auto packets = game.build_snapshot_packet_views();
+        packet_count = packets.size();
+        packet_data_nonempty =
+            packet_data_nonempty && !packets.empty() && !packets.front().data.empty();
+    }
+    allocation_probe::enabled.store(false, std::memory_order_relaxed);
+    EXPECT_EQ(shots_accepted, 1u);
+    EXPECT_EQ(throws_accepted, 1u);
+    EXPECT_LT(target_health, 100.0f);
+    ASSERT_EQ(game.grenades().size(), 2u);
+    for (const ServerGrenade& grenade : game.grenades()) {
+        EXPECT_GE(grenade.detonated_at, 0.0);
+    }
+    EXPECT_EQ(game.sessions()[0].throws_accepted, 2u);
+    EXPECT_EQ(packet_count, 2u);
+    EXPECT_TRUE(packet_data_nonempty);
+    EXPECT_EQ(allocation_probe::allocations.load(std::memory_order_relaxed), 0u);
 }
 
 TEST(GameServer, RejectsDuplicatesAndOutOfOrderCommands) {

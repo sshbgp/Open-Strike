@@ -12,14 +12,104 @@
 #include "game/rules/match.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace ose::server {
+
+inline constexpr std::size_t kMaxQueuedCommands = 64;
+inline constexpr std::size_t kMaxCommandTicks = 256;
+inline constexpr std::size_t kMaxPendingActions = 32;
+inline constexpr std::size_t kCommandQueueCapacity = kMaxQueuedCommands + 1;
+
+template <typename T, std::size_t Capacity> class FixedRingBuffer {
+    static_assert(Capacity > 0);
+
+  public:
+    [[nodiscard]] std::size_t size() const {
+        return size_;
+    }
+    [[nodiscard]] bool empty() const {
+        return size_ == 0;
+    }
+    [[nodiscard]] T& front() {
+        return elements_[head_];
+    }
+    [[nodiscard]] const T& front() const {
+        return elements_[head_];
+    }
+    [[nodiscard]] T& back() {
+        return (*this)[size_ - 1];
+    }
+    [[nodiscard]] const T& back() const {
+        return (*this)[size_ - 1];
+    }
+    [[nodiscard]] T& operator[](std::size_t index) {
+        return elements_[physical_index(index)];
+    }
+    [[nodiscard]] const T& operator[](std::size_t index) const {
+        return elements_[physical_index(index)];
+    }
+
+    bool push_back(const T& value) {
+        if (size_ == Capacity) {
+            return false;
+        }
+        elements_[physical_index(size_)] = value;
+        ++size_;
+        return true;
+    }
+
+    void push_back_overwrite(const T& value) {
+        if (size_ == Capacity) {
+            elements_[head_] = value;
+            head_ = (head_ + 1) % Capacity;
+            return;
+        }
+        (void)push_back(value);
+    }
+
+    bool insert(std::size_t index, const T& value) {
+        if (size_ == Capacity || index > size_) {
+            return false;
+        }
+        for (std::size_t i = size_; i > index; --i) {
+            (*this)[i] = std::move((*this)[i - 1]);
+        }
+        (*this)[index] = value;
+        ++size_;
+        return true;
+    }
+
+    void pop_front() {
+        if (size_ == 0) {
+            return;
+        }
+        head_ = (head_ + 1) % Capacity;
+        --size_;
+        if (size_ == 0) {
+            head_ = 0;
+        }
+    }
+
+    void clear() {
+        head_ = 0;
+        size_ = 0;
+    }
+
+  private:
+    [[nodiscard]] std::size_t physical_index(std::size_t index) const {
+        return (head_ + index) % Capacity;
+    }
+
+    std::array<T, Capacity> elements_{};
+    std::size_t head_ = 0;
+    std::size_t size_ = 0;
+};
 
 struct SpawnPoint {
     Vec3 position{};
@@ -113,8 +203,8 @@ struct ClientSession {
     [[nodiscard]] WeaponId active_weapon_id() const {
         return weapon_in(active_slot);
     }
-    std::deque<net::InputCommand> commands;
-    std::deque<PendingAction> actions;
+    FixedRingBuffer<net::InputCommand, kCommandQueueCapacity> commands;
+    FixedRingBuffer<PendingAction, kMaxPendingActions> actions;
     // Fresh commands simulated for this session. Always <= ticks_simulated, so catch-up after a
     // burst cannot outrun the server clock (a client sending inputs early still averages one/tick).
     uint32_t ticks_simulated = 0;
@@ -131,7 +221,7 @@ struct ClientSession {
         bool scoped = false;
         uint32_t start_tick = 0;
     };
-    std::deque<ScopeSample> scope_history;
+    FixedRingBuffer<ScopeSample, kMaxCommandTicks> scope_history;
     uint32_t last_scoped_shot_tick = 0; // a scope interval gives one scoped shot (bolt cycles)
     bool has_scoped_shot = false;
     // Shot bookkeeping: replay protection and the server's own shot counter (spread seed input).
@@ -150,7 +240,7 @@ struct ClientSession {
     uint8_t flash_serial = 0; // bumped each time this player is flashed
     uint8_t flash_amount = 0;
     // Maps processed command sequence -> server tick, for shot rewind.
-    std::deque<std::pair<uint32_t, uint32_t>> command_ticks;
+    FixedRingBuffer<std::pair<uint32_t, uint32_t>, kMaxCommandTicks> command_ticks;
     uint64_t commands_received = 0;
     uint64_t commands_rejected = 0;
     uint64_t validation_failures = 0;
@@ -183,6 +273,11 @@ struct ServerMessage {
     std::vector<uint8_t> data;
 };
 
+struct SnapshotPacketView {
+    const net::Endpoint* endpoint = nullptr;
+    std::span<const uint8_t> data;
+};
+
 // Multi-client authoritative server core. Currently each player has an independent
 // collision world (no player-vs-player collision yet), but snapshots contain every
 // connected player and movement history is recorded for lag compensation.
@@ -197,12 +292,15 @@ class GameServer {
 
     void tick(double now);
 
-    // Full snapshot (every value). Clients receive build_snapshot_for(their team).
+    // Full snapshot for tests and trusted diagnostics.
     [[nodiscard]] net::WorldSnapshot build_snapshot() const;
-    // Snapshot as seen by `viewer`: the other team's money is kMoneyHidden.
+    // Team-level snapshot; the network path uses recipient-specific packet views instead.
     [[nodiscard]] net::WorldSnapshot build_snapshot_for(game::Team viewer) const;
     [[nodiscard]] std::vector<std::pair<net::Endpoint, std::vector<uint8_t>>>
     build_snapshot_packets() const;
+    // Reuses server-owned buffers; returned views remain valid until the next call or a session
+    // change. The server is single-threaded except ListenServer, which holds its game mutex.
+    [[nodiscard]] std::span<const SnapshotPacketView> build_snapshot_packet_views() const;
     [[nodiscard]] std::vector<ServerMessage> build_time_sync_packets(double now);
 
     [[nodiscard]] const std::vector<ClientSession>& sessions() const {
@@ -300,6 +398,15 @@ class GameServer {
     void respawn_session(ClientSession& session);
     void respawn_all();
     void sync_session_from_match(ClientSession& session);
+    void prepare_snapshot_player_slot(std::size_t index, const std::string& name);
+    void build_snapshot_into(net::WorldSnapshot& snapshot) const;
+    void build_snapshot_for_into(game::Team viewer, net::WorldSnapshot& snapshot) const;
+    void build_snapshot_for_viewer_into(const ClientSession& viewer,
+                                        net::WorldSnapshot& snapshot) const;
+    [[nodiscard]] bool enemy_visible_to(const ClientSession& viewer,
+                                        const ClientSession& enemy) const;
+    [[nodiscard]] bool enemy_audible_to(const ClientSession& viewer,
+                                        const ClientSession& enemy) const;
 
     GameServerConfig config_;
     Movement movement_;
@@ -310,6 +417,10 @@ class GameServer {
     game::Match match_;
 
     std::vector<ClientSession> sessions_;
+    CombatWorld combat_world_scratch_;
+    mutable std::vector<net::WorldSnapshot> snapshot_scratch_;
+    mutable std::vector<std::vector<uint8_t>> snapshot_buffers_;
+    mutable std::vector<SnapshotPacketView> snapshot_packet_views_;
     DroppedWeapons dropped_;
     uint32_t next_player_id_ = 1;
     std::array<uint64_t, 2> cookie_secret_{};

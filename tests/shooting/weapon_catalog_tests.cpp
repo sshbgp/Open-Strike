@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <set>
 #include <string>
@@ -189,6 +190,22 @@ TEST(WeaponCatalog, KnifeNeverRunsOutAndShotgunsFirePellets) {
     const auto pellets = shotgun.pellet_directions(event);
     ASSERT_EQ(pellets.size(), static_cast<std::size_t>(shotgun.def().pellets));
     EXPECT_EQ(shotgun.pellet_directions(event).size(), pellets.size()); // deterministic
+    std::array<Vec3, 9> visited_pellets{};
+    std::size_t visited_count = 0;
+    struct PelletCollector {
+        std::array<Vec3, 9>* directions;
+        std::size_t* count;
+    } collector{&visited_pellets, &visited_count};
+    shotgun.for_each_pellet_direction(event, &collector, [](void* opaque, const Vec3& direction) {
+        auto& output = *static_cast<PelletCollector*>(opaque);
+        (*output.directions)[(*output.count)++] = direction;
+    });
+    ASSERT_EQ(visited_count, pellets.size());
+    for (std::size_t i = 0; i < pellets.size(); ++i) {
+        EXPECT_FLOAT_EQ(visited_pellets[i].x, pellets[i].x);
+        EXPECT_FLOAT_EQ(visited_pellets[i].y, pellets[i].y);
+        EXPECT_FLOAT_EQ(visited_pellets[i].z, pellets[i].z);
+    }
     std::set<float> distinct_y;
     for (const Vec3& direction : pellets) {
         EXPECT_NEAR(length(direction), 1.0f, 1e-4f);
@@ -438,5 +455,5 @@ TEST(WeaponCatalog, ViewmodelOriginDefaultsByCategory) {
     EXPECT_FLOAT_EQ(default_viewmodel_origin(WeaponCategory::pistol)[0], 1.0f);
     EXPECT_FLOAT_EQ(default_viewmodel_origin(WeaponCategory::rifle)[0], 3.5f);
     EXPECT_FLOAT_EQ(weapon_def(*find_weapon("glock17")).viewmodel_origin[0], 0.45f); // tuned
-    EXPECT_FLOAT_EQ(weapon_def(*find_weapon("shotgun")).viewmodel_origin[0], 3.5f);   // default
+    EXPECT_FLOAT_EQ(weapon_def(*find_weapon("shotgun")).viewmodel_origin[0], 3.5f);  // default
 }

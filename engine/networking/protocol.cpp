@@ -20,6 +20,8 @@ constexpr uint8_t kFlagJumpHeld = 1u << 1;
 constexpr uint8_t kFlagHasBomb = 1u << 2;
 constexpr uint8_t kFlagDefuseKit = 1u << 3;
 constexpr uint8_t kFlagHelmet = 1u << 4;
+constexpr uint8_t kFlagPositionKnown = 1u << 5;
+constexpr uint8_t kFlagAudible = 1u << 6;
 constexpr uint8_t kBombDropped = 1u << 3;
 
 void write_input_body(ByteWriter& writer, const InputCommand& command) {
@@ -197,7 +199,13 @@ bool deserialize_time_pong(std::span<const uint8_t> data, TimePong& pong) {
 }
 
 std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
-    ByteWriter writer;
+    std::vector<uint8_t> data;
+    serialize_snapshot(snapshot, data);
+    return data;
+}
+
+void serialize_snapshot(const WorldSnapshot& snapshot, std::vector<uint8_t>& output) {
+    ByteWriter writer{output};
     writer.u32(kProtocolMagic);
     writer.u8(kProtocolVersion);
     writer.u8(static_cast<uint8_t>(PacketType::world_snapshot));
@@ -238,7 +246,7 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
     for (uint16_t i = 0; i < count; ++i) {
         const PlayerSnapshot& player = snapshot.players[i];
         writer.u32(player.player_id);
-        writer.string(player.name.substr(0, 10));
+        writer.string(std::string_view{player.name}.substr(0, 10));
         writer.vec3(player.position);
         writer.vec3(player.velocity);
         writer.f32(player.health);
@@ -269,6 +277,12 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
         }
         if (player.helmet) {
             flags |= kFlagHelmet;
+        }
+        if (player.position_known) {
+            flags |= kFlagPositionKnown;
+        }
+        if (player.audible) {
+            flags |= kFlagAudible;
         }
         writer.u8(flags);
         writer.u32(player.last_processed_command);
@@ -308,7 +322,6 @@ std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot) {
         writer.vec3(g.position);
         writer.u32(g.thrower_id);
     }
-    return writer.take();
 }
 
 bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot) {
@@ -386,6 +399,8 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
         player.has_bomb = (flags & kFlagHasBomb) != 0;
         player.has_defuse_kit = (flags & kFlagDefuseKit) != 0;
         player.helmet = (flags & kFlagHelmet) != 0;
+        player.position_known = (flags & kFlagPositionKnown) != 0;
+        player.audible = (flags & kFlagAudible) != 0;
     }
     uint8_t dropped = 0;
     if (!reader.u8(dropped) || dropped > kMaxDroppedPerSnapshot) {

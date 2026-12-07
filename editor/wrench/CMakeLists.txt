@@ -25,6 +25,7 @@ os_set_warnings(os_wrench_core)
 add_library(OpenStrike::WrenchCore ALIAS os_wrench_core)
 
 add_executable(wrench
+    document_actions.cpp
     hub.cpp
     main.cpp
     map_tools.cpp
@@ -32,6 +33,7 @@ add_executable(wrench
     movement_panel.cpp
     playtest.cpp
     scene.cpp
+    startup.cpp
     ui_widgets.cpp
     asset_panel.cpp
     inspector.cpp

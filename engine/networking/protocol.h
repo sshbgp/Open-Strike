@@ -10,13 +10,14 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace ose::net {
 
 inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
-inline constexpr uint8_t kProtocolVersion = 20;
+inline constexpr uint8_t kProtocolVersion = 21;
 inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
 
 enum class PacketType : uint8_t {
@@ -221,9 +222,11 @@ struct PlayerSnapshot {
     bool jump_held = false;
     uint8_t team = 0; // 0 none, 1 terrorists, 2 counter-terrorists
     bool alive = true;
-    int32_t money = 0;               // kMoneyHidden for players on the other team
-    uint8_t active_weapon = 0xFF;    // weapon catalog index, 0xFF = none
-    uint8_t primary_weapon = 0xFF;   // owned primary (0xFF = none)
+    bool position_known = true;    // false when an opponent is outside this recipient's visibility
+    bool audible = true;           // position/velocity may be quantized for positional audio
+    int32_t money = 0;             // kMoneyHidden for players on the other team
+    uint8_t active_weapon = 0xFF;  // weapon catalog index, 0xFF = none
+    uint8_t primary_weapon = 0xFF; // owned primary (0xFF = none)
     uint8_t secondary_weapon = 0xFF; // owned secondary (0xFF = none)
     uint8_t equipment_weapon = 0xFF; // owned equipment, such as a Zeus (0xFF = none)
     uint16_t ammo = 0;
@@ -264,8 +267,13 @@ struct WorldSnapshot {
 
 class ByteWriter {
   public:
+    ByteWriter() = default;
+    explicit ByteWriter(std::vector<uint8_t>& output) : data_(&output) {
+        output.clear();
+    }
+
     void u8(uint8_t value) {
-        data_.push_back(value);
+        storage().push_back(value);
     }
     void u16(uint16_t value) {
         u8(static_cast<uint8_t>(value & 0xFFu));
@@ -298,18 +306,33 @@ class ByteWriter {
     void string(const std::string& value) {
         const std::size_t size = std::min<std::size_t>(value.size(), 255);
         u8(static_cast<uint8_t>(size));
-        data_.insert(data_.end(), value.begin(), value.begin() + static_cast<std::ptrdiff_t>(size));
+        storage().insert(storage().end(), value.begin(),
+                         value.begin() + static_cast<std::ptrdiff_t>(size));
+    }
+    void string(std::string_view value) {
+        const std::size_t size = std::min<std::size_t>(value.size(), 255);
+        u8(static_cast<uint8_t>(size));
+        storage().insert(storage().end(), value.begin(),
+                         value.begin() + static_cast<std::ptrdiff_t>(size));
     }
 
     [[nodiscard]] const std::vector<uint8_t>& data() const {
-        return data_;
+        return storage();
     }
     [[nodiscard]] std::vector<uint8_t> take() {
-        return std::move(data_);
+        return std::move(storage());
     }
 
   private:
-    std::vector<uint8_t> data_;
+    [[nodiscard]] std::vector<uint8_t>& storage() {
+        return data_ != nullptr ? *data_ : owned_data_;
+    }
+    [[nodiscard]] const std::vector<uint8_t>& storage() const {
+        return data_ != nullptr ? *data_ : owned_data_;
+    }
+
+    std::vector<uint8_t> owned_data_;
+    std::vector<uint8_t>* data_ = nullptr;
 };
 
 class ByteReader {
@@ -429,6 +452,7 @@ class ByteReader {
 [[nodiscard]] bool deserialize_time_pong(std::span<const uint8_t> data, TimePong& pong);
 
 [[nodiscard]] std::vector<uint8_t> serialize_snapshot(const WorldSnapshot& snapshot);
+void serialize_snapshot(const WorldSnapshot& snapshot, std::vector<uint8_t>& output);
 [[nodiscard]] bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot);
 
 [[nodiscard]] std::vector<uint8_t> serialize_client_hello(const ClientHello& hello);

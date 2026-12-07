@@ -18,11 +18,12 @@
 #include "engine/weapons/weapon.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "game/bots/bots.h"
+#include "game/client/camera_feel.h"
+#include "game/client/client_options.h"
 #include "game/client/console_window.h"
 #include "game/client/effects.h"
 #include "game/client/game_audio.h"
 #include "game/client/grenades.h"
-#include "game/client/camera_feel.h"
 #include "game/client/loadout.h"
 #include "game/client/main_menu.h"
 #include "game/client/meshes.h"
@@ -76,9 +77,8 @@ using namespace ose::client;
 
 using namespace ose;
 
-constexpr float kMouseSensitivity = ose::kCS2DefaultSensitivity; // CS2 sensitivity multiplier
-constexpr double kMaxFrameTime = 0.1;                            // seconds; clamp long stalls
-constexpr double kTitleInterval = 0.25;                          // seconds
+constexpr double kMaxFrameTime = 0.1;   // seconds; clamp long stalls
+constexpr double kTitleInterval = 0.25; // seconds
 
 ose::Platform* g_binding_platform = nullptr;
 ose::Console* g_binding_console = nullptr;
@@ -108,29 +108,6 @@ void forward_sdl_event(const void* event) {
     }
 }
 
-[[nodiscard]] ose::net::Endpoint parse_endpoint(std::string_view value) {
-    ose::net::Endpoint endpoint;
-    const auto colon = value.find(':');
-    if (colon == std::string_view::npos) {
-        endpoint.address = std::string{value};
-        return endpoint;
-    }
-    endpoint.address = std::string{value.substr(0, colon)};
-    endpoint.port = static_cast<uint16_t>(std::atoi(std::string{value.substr(colon + 1)}.c_str()));
-    return endpoint;
-}
-
-[[nodiscard]] std::filesystem::path user_config_directory() {
-    if (char* preference = SDL_GetPrefPath("open-strike", "Open-Strike"); preference != nullptr) {
-        const std::filesystem::path directory{preference};
-        SDL_free(preference);
-        std::error_code error;
-        std::filesystem::create_directories(directory, error);
-        return directory;
-    }
-    return std::filesystem::current_path();
-}
-
 } // namespace
 
 int main(int argc, char** argv) {
@@ -150,79 +127,37 @@ int main(int argc, char** argv) {
         console.print(std::string{message}, color);
     });
 
-    // Smoke-test mode: --frames N runs N render frames then exits. Used by the
-    // automated build to verify window/input bring-up without manual interaction.
-    int max_frames = 0;
-    int window_width = 1920;
-    int window_height = 1080;
-    float mouse_sensitivity = kMouseSensitivity;
-    float mouse_yaw = ose::kDefaultMouseYaw;
-    float mouse_pitch = ose::kDefaultMousePitch;
-    int mouse_dpi = 800;
-    DisplayMode initial_display_mode = DisplayMode::fullscreen_windowed;
-    std::string connect_address;
-    std::string player_name = "Player";
-    std::string map_path = "assets/maps/default.wmap";
-    int control_port = 0;
+    const client::ClientOptions options = client::parse_client_options(argc, argv);
+    if (options.show_help) {
+        log::info("usage: openstrike [--frames N] [--connect IP:PORT] [--map PATH] "
+                  "[--buy-menu] [--width N] [--height N] [--sensitivity CS2_VALUE] [--m-yaw N] "
+                  "[--m-pitch N] [--dpi N] "
+                  "[--windowed|--fullscreen|--fullscreen-windowed] [--console] [--exec COMMAND]");
+        return 0;
+    }
+    int max_frames = options.max_frames;
+    int window_width = options.window_width;
+    int window_height = options.window_height;
+    float mouse_sensitivity = options.mouse_sensitivity;
+    float mouse_yaw = options.mouse_yaw;
+    float mouse_pitch = options.mouse_pitch;
+    int mouse_dpi = options.mouse_dpi;
+    DisplayMode initial_display_mode = options.initial_display_mode;
+    std::string connect_address = options.connect_address;
+    std::string player_name = options.player_name;
+    std::string map_path = options.map_path;
+    int control_port = options.control_port;
     std::set<std::string> console_held, console_held_last; // console "+attack" etc.
     DroppedWeapons dropped_weapons;
     bool drop_requested = false;
     bool throw_requested = false; // console/automation `throw` (online: sent on the next frame)
     std::vector<bool>
         bot_was_alive; // per bot, last frame // "drop" console command, handled with the G key
-    bool force_buy_menu = false;
-    bool start_console = false;
-    bool explicit_map = false;
-    MovementProfile movement_profile = MovementProfile::csgo_inspired;
-    std::vector<std::string> startup_commands;
-    for (int i = 1; i < argc; ++i) {
-        const std::string_view arg{argv[i]};
-        if (arg == "--frames" && i + 1 < argc) {
-            max_frames = std::atoi(argv[++i]);
-        } else if (arg == "--width" && i + 1 < argc) {
-            window_width = std::max(320, std::atoi(argv[++i]));
-        } else if (arg == "--height" && i + 1 < argc) {
-            window_height = std::max(240, std::atoi(argv[++i]));
-        } else if (arg == "--sensitivity" && i + 1 < argc) {
-            mouse_sensitivity = std::clamp(static_cast<float>(std::atof(argv[++i])), 0.0001f, 8.0f);
-        } else if (arg == "--windowed") {
-            initial_display_mode = DisplayMode::windowed;
-        } else if (arg == "--fullscreen") {
-            initial_display_mode = DisplayMode::fullscreen;
-        } else if (arg == "--fullscreen-windowed" || arg == "--borderless") {
-            initial_display_mode = DisplayMode::fullscreen_windowed;
-        } else if (arg == "--control") { // automation port, see docs/automation.md
-            control_port = 27900;
-        } else if (arg == "--map" && i + 1 < argc) {
-            map_path = argv[++i];
-            explicit_map = true;
-        } else if (arg == "--connect" && i + 1 < argc) {
-            connect_address = argv[++i];
-        } else if (arg == "--name" && i + 1 < argc) {
-            player_name = argv[++i];
-            if (player_name.size() > 32) {
-                player_name.resize(32);
-            }
-        } else if (arg == "--buy-menu") {
-            force_buy_menu = true;
-        } else if (arg == "--console") {
-            start_console = true;
-        } else if (arg == "--profile" && i + 1 < argc) {
-            const std::string_view name{argv[++i]};
-            if (!movement_profile_from_name(name, movement_profile)) {
-                log::warn("Unknown movement profile: {}", name);
-            }
-        } else if (arg == "--exec" && i + 1 < argc) {
-            startup_commands.emplace_back(argv[++i]);
-        } else if (arg == "--help") {
-            log::info(
-                "usage: openstrike [--frames N] [--connect IP:PORT] [--map PATH] "
-                "[--buy-menu] [--width N] [--height N] [--sensitivity CS2_VALUE] [--m-yaw N] "
-                "[--m-pitch N] [--dpi N] "
-                "[--windowed|--fullscreen|--fullscreen-windowed] [--console] [--exec COMMAND]");
-            return 0;
-        }
-    }
+    const bool force_buy_menu = options.force_buy_menu;
+    const bool start_console = options.start_console;
+    const bool explicit_map = options.explicit_map;
+    MovementProfile movement_profile = options.movement_profile;
+    const std::vector<std::string>& startup_commands = options.startup_commands;
 
     const bool quick_start = !connect_address.empty() || explicit_map || max_frames > 0;
     bool main_menu_open = !quick_start;
@@ -251,7 +186,7 @@ int main(int argc, char** argv) {
     platform.set_event_callback(forward_sdl_event);
     g_binding_platform = &platform;
 
-    const std::filesystem::path config_directory = user_config_directory();
+    const std::filesystem::path config_directory = client::user_config_directory();
     const std::filesystem::path config_path = config_directory / "openstrike.cfg";
     const std::filesystem::path autoexec_path = config_directory / "autoexec.cfg";
     std::filesystem::path load_config_path = config_path;
@@ -405,7 +340,7 @@ int main(int argc, char** argv) {
     std::function<bool(std::string&)> host_competitive;
     if (!connect_address.empty()) {
         network = std::make_unique<net::NetworkClient>(
-            rules, world, parse_endpoint(connect_address), rules.fixed_dt);
+            rules, world, client::parse_endpoint(connect_address), rules.fixed_dt);
         network->set_player_name(player_name);
         network->set_expected_catalog_hash(weapon_catalog_hash());
         network->set_expected_map_hash(collision_fingerprint(world));
@@ -1216,9 +1151,9 @@ int main(int argc, char** argv) {
         }
         configure_bots();
         if (mode == SessionMode::competitive) {
-            std::string error;
-            if (!host_competitive || !host_competitive(error)) {
-                log::error("Competitive: {}", error.empty() ? "not ready" : error);
+            std::string start_error;
+            if (!host_competitive || !host_competitive(start_error)) {
+                log::error("Competitive: {}", start_error.empty() ? "not ready" : start_error);
                 stop_listen();
                 session = SessionMode::none;
                 main_menu_open = true;
@@ -1276,8 +1211,8 @@ int main(int argc, char** argv) {
             network->close();
             network.reset();
         }
-        network = std::make_unique<net::NetworkClient>(rules, world, parse_endpoint(address),
-                                                       rules.fixed_dt);
+        network = std::make_unique<net::NetworkClient>(
+            rules, world, client::parse_endpoint(address), rules.fixed_dt);
         network->set_player_name(player_name);
         network->set_expected_catalog_hash(weapon_catalog_hash());
         network->set_expected_map_hash(collision_fingerprint(world));
@@ -1300,30 +1235,33 @@ int main(int argc, char** argv) {
         pause_open = false;
         return true;
     };
-    host_competitive = [&](std::string& error) {
-        server::GameServerConfig config;
+    host_competitive = [&](std::string& server_error) {
+        server::GameServerConfig server_config;
         const int quota = std::clamp(console.get_int("bot_quota", 7), 2, 10);
-        config.max_clients = static_cast<uint32_t>(quota) + 1;
-        config.tick_seconds = static_cast<double>(rules.fixed_dt);
-        config.client_timeout_seconds = 10.0;
-        config.history_ticks = static_cast<std::size_t>(std::lround(1.0 / config.tick_seconds)) * 2;
+        server_config.max_clients = static_cast<uint32_t>(quota) + 1;
+        server_config.tick_seconds = static_cast<double>(rules.fixed_dt);
+        server_config.client_timeout_seconds = 10.0;
+        server_config.history_ticks =
+            static_cast<std::size_t>(std::lround(1.0 / server_config.tick_seconds)) * 2;
         for (const maps::MapSpawn& spawn : runtime_map.terrorist_spawns) {
-            config.terrorist_spawns.push_back({spawn.position, spawn.angle});
+            server_config.terrorist_spawns.push_back({spawn.position, spawn.angle});
         }
         for (const maps::MapSpawn& spawn : runtime_map.counter_terrorist_spawns) {
-            config.counter_terrorist_spawns.push_back({spawn.position, spawn.angle});
+            server_config.counter_terrorist_spawns.push_back({spawn.position, spawn.angle});
         }
-        if (!config.terrorist_spawns.empty()) {
-            config.terrorist_spawn = config.terrorist_spawns.front().position;
+        if (!server_config.terrorist_spawns.empty()) {
+            server_config.terrorist_spawn = server_config.terrorist_spawns.front().position;
         }
-        if (!config.counter_terrorist_spawns.empty()) {
-            config.counter_terrorist_spawn = config.counter_terrorist_spawns.front().position;
+        if (!server_config.counter_terrorist_spawns.empty()) {
+            server_config.counter_terrorist_spawn =
+                server_config.counter_terrorist_spawns.front().position;
         }
         for (const maps::MapZone& site : runtime_map.bombsites) {
-            config.bombsites.push_back({site.box, site.name.empty() ? site.property : site.name});
+            server_config.bombsites.push_back(
+                {site.box, site.name.empty() ? site.property : site.name});
         }
-        if (!config.bombsites.empty()) {
-            config.bombsite = config.bombsites.front().box;
+        if (!server_config.bombsites.empty()) {
+            server_config.bombsite = server_config.bombsites.front().box;
         }
         for (const maps::MapZone& zone : runtime_map.buyzones) {
             std::string team_name = zone.property;
@@ -1338,13 +1276,13 @@ int main(int argc, char** argv) {
                                    team_name == "counter_terrorists"
                                ? game::Team::counter_terrorists
                                : game::Team::none;
-            config.buyzones.push_back(std::move(buyzone));
+            server_config.buyzones.push_back(std::move(buyzone));
         }
         for (const maps::MapBrush& brush : runtime_map.brushes) {
-            config.combat_walls.push_back(maps::combat_wall(brush));
+            server_config.combat_walls.push_back(maps::combat_wall(brush));
         }
 
-        listen = std::make_unique<server::ListenServer>(std::move(config), rules, world);
+        listen = std::make_unique<server::ListenServer>(std::move(server_config), rules, world);
         const auto& names = bots::bot_names();
         const int defenders = quota / 2;
         const int attackers = quota - defenders;
@@ -1357,17 +1295,17 @@ int main(int argc, char** argv) {
                                   names[static_cast<std::size_t>(attackers + i) % names.size()],
                                   true);
         }
-        if (!listen->start(error)) {
+        if (!listen->start(server_error)) {
             listen.reset();
             return false;
         }
         network = std::make_unique<net::NetworkClient>(
-            rules, world, parse_endpoint("127.0.0.1:" + std::to_string(listen->port())),
+            rules, world, client::parse_endpoint("127.0.0.1:" + std::to_string(listen->port())),
             rules.fixed_dt);
         network->set_player_name(player_name);
         network->set_expected_catalog_hash(weapon_catalog_hash());
         network->set_expected_map_hash(collision_fingerprint(world));
-        if (!network->open(error)) {
+        if (!network->open(server_error)) {
             network.reset();
             stop_listen();
             return false;
@@ -1439,9 +1377,10 @@ int main(int argc, char** argv) {
     console.register_cvar("fov", "90",
                           "World FOV: horizontal degrees on 4:3, wider screens see more (cheat)",
                           CvarFlags::cheat, {}, CvarRange{true, 60.0f, true, 120.0f});
-    console.register_cvar("view_recoil_tracking", "0.45",
-                          "How much of the recoil the view follows (rest lands above the crosshair)",
-                          CvarFlags::cheat, {}, CvarRange{true, 0.0f, true, 1.0f});
+    console.register_cvar(
+        "view_recoil_tracking", "0.45",
+        "How much of the recoil the view follows (rest lands above the crosshair)",
+        CvarFlags::cheat, {}, CvarRange{true, 0.0f, true, 1.0f});
     console.register_cvar("zoom_sensitivity_ratio", "1.0",
                           "Scoped mouse sensitivity multiplier (CS2 default 1.0)",
                           CvarFlags::archive, {}, CvarRange{true, 0.001f, true, 10.0f});
@@ -3218,9 +3157,11 @@ int main(int argc, char** argv) {
                     // Spent case flies out to the right of the gun (render only).
                     const float y = yaw_degrees * (kPi / 180.0f);
                     const float p = pitch_degrees * (kPi / 180.0f);
-                    const Vec3 fwd{std::cos(p) * std::cos(y), std::cos(p) * std::sin(y), std::sin(p)};
+                    const Vec3 fwd{std::cos(p) * std::cos(y), std::cos(p) * std::sin(y),
+                                   std::sin(p)};
                     const Vec3 right{std::sin(y), -std::cos(y), 0.0f};
-                    const float jitter = static_cast<float>(weapon_state.shots_fired % 7) / 7.0f - 0.5f;
+                    const float jitter =
+                        static_cast<float>(weapon_state.shots_fired % 7) / 7.0f - 0.5f;
                     const ShellLaunch launch = shell_casing(fire.origin, fwd, right, jitter);
                     Particle shell;
                     shell.position = launch.position;
@@ -3730,14 +3671,29 @@ int main(int argc, char** argv) {
                 const net::InterpolatedPlayer interpolated =
                     network->interpolator().interpolate_player(player.player_id, render_time);
                 if (!interpolated.valid) {
+                    (void)game_audio.remote_ammo(player.player_id, 0xFF, 0, {}, false);
                     continue;
                 }
-                game_audio.movement(player.player_id, interpolated.position, interpolated.velocity,
-                                    interpolated.grounded, interpolated.ducking > 0.5f,
-                                    static_cast<float>(frame_time));
-                if (game_audio.remote_ammo(player.player_id, player.active_weapon, player.ammo,
-                                           interpolated.position) &&
-                    !weapon_def(player.active_weapon).melee) {
+                const Vec3 sound_position =
+                    player.position_known ? interpolated.position : player.position;
+                const Vec3 sound_velocity =
+                    player.position_known ? interpolated.velocity : player.velocity;
+                const bool sound_grounded =
+                    player.position_known ? interpolated.grounded : player.grounded;
+                const bool sound_ducking =
+                    player.position_known ? interpolated.ducking > 0.5f : player.ducking > 0.5f;
+                if (interpolated.audible) {
+                    game_audio.movement(player.player_id, sound_position, sound_velocity,
+                                        sound_grounded, sound_ducking,
+                                        static_cast<float>(frame_time));
+                }
+                const bool fired =
+                    game_audio.remote_ammo(player.player_id, player.active_weapon, player.ammo,
+                                           sound_position, interpolated.audible);
+                if (!player.position_known || !interpolated.position_known) {
+                    continue;
+                }
+                if (fired && !weapon_def(player.active_weapon).melee) {
                     // Their shot: flash at the gun, a tracer and a hole where it lands. Cosmetic
                     // only (the server decides hits); spread is not known, so this is the aim line.
                     const float yaw = interpolated.yaw_degrees * (kPi / 180.0f);
