@@ -37,6 +37,20 @@ TEST(DroppedWeapons, PickupNeedsReachDelayAndAWantedWeapon) {
     EXPECT_TRUE(world.items().empty());
 }
 
+TEST(DroppedWeapons, EmptyFunctionCallbacksUseTheirFallbacks) {
+    DroppedWeapons world;
+    world.drop(3, 30, 90, {0, 0, 2}, 0.0f, {-260, 0, -120});
+    const DroppedWeapons::Floor no_floor;
+    const DroppedWeapons::Wanted no_filter;
+    for (int i = 0; i < 60; ++i) {
+        world.step(1.0f / 60.0f, no_floor);
+    }
+
+    const auto taken = world.take_near({0, 0, 0}, no_filter);
+    ASSERT_TRUE(taken);
+    EXPECT_EQ(taken->weapon, 3);
+}
+
 TEST(DroppedWeapons, CapsCountAndExpires) {
     DroppedWeapons world;
     for (std::size_t i = 0; i < DroppedWeapons::kMaxDropped + 5; ++i) {

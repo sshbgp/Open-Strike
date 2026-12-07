@@ -35,6 +35,7 @@ class DroppedWeapons {
     static constexpr float kThrowSpeed = 260.0f;        // units/s forward when thrown
 
     using Floor = std::function<float(float x, float y, float z)>;
+    using Wanted = std::function<bool(WeaponId)>;
 
     DroppedWeapons();
 
@@ -45,7 +46,8 @@ class DroppedWeapons {
     // Gravity, floor contact with friction, ageing; removes expired weapons.
     template <typename FloorFn> void step(float dt, FloorFn&& floor) {
         using Function = std::remove_reference_t<FloorFn>;
-        if constexpr (requires { static_cast<bool>(floor); }) {
+        if constexpr (std::is_pointer_v<std::remove_cvref_t<FloorFn>> ||
+                      std::is_same_v<std::remove_cvref_t<FloorFn>, Floor>) {
             if (!static_cast<bool>(floor)) {
                 step_impl(dt, nullptr, nullptr);
                 return;
@@ -63,16 +65,18 @@ class DroppedWeapons {
     template <typename WantedFn>
     std::optional<DroppedWeapon> take_near(const std::array<float, 3>& feet, WantedFn&& wanted) {
         using Function = std::remove_reference_t<WantedFn>;
-        return take_near_impl(feet, const_cast<void*>(static_cast<const void*>(&wanted)),
-                              [](void* context, WeaponId weapon) {
-                                  auto& function = *static_cast<Function*>(context);
-                                  if constexpr (requires { static_cast<bool>(function); }) {
-                                      if (!static_cast<bool>(function)) {
-                                          return true;
-                                      }
-                                  }
-                                  return function(weapon);
-                              });
+        return take_near_impl(
+            feet, const_cast<void*>(static_cast<const void*>(&wanted)),
+            [](void* context, WeaponId weapon) {
+                auto& function = *static_cast<Function*>(context);
+                if constexpr (std::is_pointer_v<std::remove_cvref_t<WantedFn>> ||
+                              std::is_same_v<std::remove_cvref_t<WantedFn>, Wanted>) {
+                    if (!static_cast<bool>(function)) {
+                        return true;
+                    }
+                }
+                return function(weapon);
+            });
     }
     std::optional<DroppedWeapon> take_near(const std::array<float, 3>& feet, std::nullptr_t) {
         return take_near_impl(feet, nullptr, nullptr);
