@@ -129,7 +129,7 @@ Priority runs P0 (next) to P3 (later). Each milestone lists what it needs (Needs
 
 **M4.3 Post-processing chain (P1)**
 - Tasks: an HDR render target, bloom, SSAO (GTAO), SMAA or TAA (choose by input-latency cost) and a sharpen pass, each with a quality setting.
-- Tests: a GPU timestamp overlay (`r_gpu_timing`).
+- Tests: a GPU timestamp overlay (`r_perf_overlay`, see [performance.md](performance.md)).
 - Done when: each pass costs ≤ 0.3 ms at 1080p on the dev GPU and can be turned off.
 
 **M4.4 Lighting (P1)**

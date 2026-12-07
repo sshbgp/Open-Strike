@@ -364,9 +364,10 @@ std::vector<GeometryChunk> build_map_chunks(const RuntimeMap& map) {
             continue;
         }
         GeometryChunk chunk;
-        chunk.bounds = brush.box;
         append_brush(chunk.mesh, map, brush);
         if (!chunk.mesh.empty()) {
+            // Vertex bounds, not the brush box: a slope rises above that box.
+            chunk.bounds = mesh_bounds(chunk.mesh);
             chunks.push_back(std::move(chunk));
         }
     }

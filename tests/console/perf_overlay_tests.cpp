@@ -26,6 +26,19 @@ TEST(PerfOverlay, ShowFpsMatchesSourceTextAndColor) {
     EXPECT_EQ(red.b, 0);
 }
 
+TEST(PerfOverlay, PerfOverlayShowsCpuGpuAndOnePercentLow) {
+    const ose::PerfOverlayLines on =
+        ose::perf_overlay_lines(240, 180.0, 1.25, 3.5, true, 2.0, 4.25);
+    EXPECT_EQ(on.fps, "240 fps  1% low 180");
+    EXPECT_EQ(on.cpu, "cpu 1.25 ms  p99 3.50");
+    EXPECT_EQ(on.gpu, "gpu 2.00 ms  p99 4.25");
+
+    const ose::PerfOverlayLines waiting =
+        ose::perf_overlay_lines(60, 55.0, 4.0, 8.0, false, 0.0, 0.0);
+    EXPECT_EQ(waiting.fps, "60 fps  1% low 55");
+    EXPECT_EQ(waiting.gpu, "gpu n/a");
+}
+
 TEST(PerfOverlay, NetGraphSitsOnTheBottomLikeCsgo) {
     const ose::OverlayAnchor right = ose::net_graph_anchor(1920.0f, 1080.0f, 1, 64);
     EXPECT_FLOAT_EQ(right.x, 1918.0f);

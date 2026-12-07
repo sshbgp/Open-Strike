@@ -3,8 +3,20 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 namespace ose {
+
+// GPU timestamp delta, in milliseconds. Negative when the sample cannot be used:
+// the disjoint query said the clock changed, the frequency is unknown, or the
+// counters wrapped backwards.
+[[nodiscard]] inline double gpu_elapsed_ms(std::uint64_t start, std::uint64_t end,
+                                           std::uint64_t frequency_hz, bool disjoint) {
+    if (disjoint || frequency_hz == 0 || end < start) {
+        return -1.0;
+    }
+    return (static_cast<double>(end - start) * 1000.0) / static_cast<double>(frequency_hz);
+}
 
 // Fixed-size rolling frame-time statistics. No allocation in the hot path.
 // Percentiles are computed on demand (e.g. once per second for the overlay).

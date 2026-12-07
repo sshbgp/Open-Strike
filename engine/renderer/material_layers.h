@@ -24,7 +24,8 @@ inline constexpr std::array<std::string_view, 29> kBuiltinMaterialNames{
     "sandbag",     "diamond_plate", "rust",     "ground",     "rock",          "asphalt",
     "stone_block", "cast_concrete", "foliage",  "conifer",    "grass_blades"};
 inline constexpr unsigned kPhotoMaterialFirst = 10;
-// Upper bound on layers (GPU memory: ~1.4 MB each at 512 px with mips).
+// Upper bound on layers. At 512 px with mips one map is 1,398,100 bytes
+// uncompressed and 349,552 bytes as BC7 or BC5.
 inline constexpr std::size_t kMaxMaterialLayers = 256;
 
 // Lower-case base name: "os_Gravel.001" -> "gravel".

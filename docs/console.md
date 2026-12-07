@@ -70,6 +70,7 @@ and reports the line of any failing command.
 - `fps_max_ui` caps menus, settings and the console.
 - `vsync 1` syncs to the display; leave it `0` for the lowest latency and use `fps_max`.
 - `cl_showfps 1` draws a green `299 fps on maps/name.bsp` line at the top left (yellow under 60, red under 50). `2` adds a smoothed value and the low and high. `net_graph 1` is the readout at the bottom of the screen (right by default; `net_graphpos` 0/1/2 is left/right/center, `net_graphheight` is pixels up from the bottom).
+- `r_perf_overlay 1` adds CPU and GPU frame times (average and p99) plus FPS and the 1% low. See [performance.md](performance.md). It is off by default and does not issue GPU queries while off.
 
 ## Launch options
 

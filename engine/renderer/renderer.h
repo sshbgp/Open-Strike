@@ -149,6 +149,13 @@ class Renderer {
     void set_viewmodel_visible(bool visible);
     [[nodiscard]] bool draw(float r, float g, float b);
 
+    // GPU timestamp queries are issued only while this is true. Default is off.
+    void set_gpu_timing(bool enabled);
+    // CPU time inside the last draw(), up to Present. Zero when timing is off or draw did not run.
+    [[nodiscard]] double last_submit_cpu_ms() const;
+    // Latest completed GPU frame, in milliseconds. Negative when none is ready.
+    [[nodiscard]] double last_gpu_ms() const;
+
     // Starts an ImGui frame. The client builds UI between this and draw().
     [[nodiscard]] bool begin_ui_frame();
     [[nodiscard]] bool ui_available() const;

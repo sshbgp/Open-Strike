@@ -39,6 +39,9 @@ set(OS_TEST_SOURCES
     maps/skinned_blend_tests.cpp
     maps/wmap_loader_tests.cpp
     maps/map_pipeline_tests.cpp
+    core/bc_texture_tests.cpp
+    core/frame_stats_tests.cpp
+    core/frustum_tests.cpp
     console/console_tests.cpp
     console/perf_overlay_tests.cpp
     console/video_quality_tests.cpp

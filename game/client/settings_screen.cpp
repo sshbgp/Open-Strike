@@ -714,6 +714,7 @@ void draw_settings_screen(SettingsContext& ctx) {
             set_default("r_parallax", "0");
             set_default("r_hdr", "1");
             set_default("r_fsr", "0");
+            set_default("r_perf_overlay", "0");
             set_default("r_shadows", "1");
         } else if (settings_category == 2) {
             set_default("volume", "1.0");

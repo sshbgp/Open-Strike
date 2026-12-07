@@ -39,7 +39,10 @@ source in `docs/third-party-assets.md`. It appears in Wrench and the game on nex
 `<name>_normal.jpg` (DirectX convention, as ambientCG's `NormalDX`) adds surface relief, and an
 optional `<name>_orm.png` (glTF packing: R = ambient occlusion, G = roughness, B = metallic)
 drives the PBR shading. Without them the surface is flat, non-metal and fairly rough.
-512 px–1K keeps memory low.
+512 px keeps memory low. Base colour is stored as sRGB and sampled in linear; normal
+and ORM maps stay linear. `tools/compress_materials` writes `<name>.osbc` (BC7) and
+`<name>_normal.osbc` (BC5) next to the images. The game uses that file when it is
+present and otherwise compresses the PNG or JPG at load. ORM stays uncompressed.
 
 **Textured models from Blender:** give a material image textures (Base Color, and optionally
 Roughness, Metallic, Normal Map, glTF Occlusion) and export with the Open-Strike add-on. It writes

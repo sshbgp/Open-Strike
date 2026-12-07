@@ -2,6 +2,7 @@ if(NOT WIN32)
     add_subdirectory(net_client) # scripted client for testing a hosted server
     return()
 endif()
+add_subdirectory(compress_materials)
 add_subdirectory(bsp_compiler)
 add_subdirectory(asset_validator)
 add_subdirectory(map_compiler)

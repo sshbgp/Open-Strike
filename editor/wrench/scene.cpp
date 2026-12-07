@@ -213,6 +213,8 @@ void upload_editor_map(Renderer& renderer, const editor::WrenchMap& source) {
     const std::vector<maps::GeometryChunk> chunks = maps::build_map_chunks(runtime);
     std::vector<RenderChunk> render_chunks;
     render_chunks.reserve(chunks.size());
+    // Uploaded in full. Renderer::draw skips a chunk outside the camera frustum,
+    // which is also the Wrench 3D viewport.
     for (const maps::GeometryChunk& chunk : chunks) {
         RenderChunk render_chunk;
         render_chunk.mesh.vertices.reserve(chunk.mesh.vertices.size());

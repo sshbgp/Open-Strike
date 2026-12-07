@@ -107,6 +107,18 @@ TEST_F(MapPipelineTest, BuildsFacesNormalsUvsAndLighting) {
     EXPECT_GT(ose::maps::material_info("brick").color.x, ose::maps::material_info("metal").color.x);
 }
 
+TEST_F(MapPipelineTest, SlopeChunkBoundsCoverTheRaisedWedge) {
+    ose::maps::RuntimeMap map;
+    ose::maps::MapBrush brush;
+    brush.box = {{0.0f, 0.0f, 0.0f}, {64.0f, 64.0f, 16.0f}};
+    brush.slope_height = 32.0f;
+    brush.material = "floor";
+    map.brushes.push_back(brush);
+    const std::vector<ose::maps::GeometryChunk> chunks = ose::maps::build_map_chunks(map);
+    ASSERT_EQ(chunks.size(), 1u);
+    EXPECT_FLOAT_EQ(chunks[0].bounds.max.z, 48.0f);
+}
+
 TEST_F(MapPipelineTest, ImportsTrenchBroomEntitiesAndBrushBounds) {
     write("arena.map", kMap);
     ose::maps::RuntimeMap map;

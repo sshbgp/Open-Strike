@@ -1396,6 +1396,8 @@ int main(int argc, char** argv) {
     bool jump_pending = false;
     MovementStep debug_step;
     FrameStats frame_stats;
+    FrameStats cpu_stats;
+    FrameStats gpu_stats;
 
     log::info("Client started. Simulation rate: {:.0f} Hz.", 1.0 / rules.fixed_dt);
 
@@ -1547,6 +1549,8 @@ int main(int argc, char** argv) {
     console.register_cvar("r_parallax", "0", "Parallax from the normal map: 0 off, 1 on",
                           CvarFlags::archive);
     console.register_cvar("r_hdr", "1", "0 performance, 1 quality", CvarFlags::archive);
+    console.register_cvar("r_perf_overlay", "0",
+                          "Performance overlay: 0 off, 1 CPU and GPU frame times");
     console.register_cvar("r_fsr", "0",
                           "0 native, 1 ultra quality, 2 quality, 3 balanced, 4 performance",
                           CvarFlags::archive);
@@ -2555,6 +2559,9 @@ int main(int argc, char** argv) {
         } else {
             next_frame_time = frame_start;
         }
+        // CPU time starts after the frame limiter. The limiter sleep is not CPU work.
+        const bool perf_overlay = console.get_int("r_perf_overlay", 0) > 0;
+        const double cpu_work_start = perf_overlay ? now_seconds() : 0.0;
         InputFrame frame;
         if (!platform.poll(frame)) {
             break;
@@ -4370,6 +4377,27 @@ int main(int argc, char** argv) {
                 showfps_high = -1;
             }
 
+            if (perf_overlay) {
+                const int fps_now =
+                    raw_frame_time > 0.0 ? static_cast<int>(1.0 / raw_frame_time) : 0;
+                const PerfOverlayLines lines = perf_overlay_lines(
+                    fps_now, frame_stats.one_percent_low_fps(), cpu_stats.average_ms(),
+                    cpu_stats.percentile_ms(0.99), gpu_stats.count() > 0, gpu_stats.average_ms(),
+                    gpu_stats.percentile_ms(0.99));
+                const float perf_y = (showfps > 0 && !main_menu_open) ? 20.0f : 2.0f;
+                ImGui::SetNextWindowPos({2.0f, perf_y}, ImGuiCond_Always);
+                ImGui::SetNextWindowBgAlpha(0.45f);
+                ImGui::Begin("##perf_overlay", nullptr,
+                             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                 ImGuiWindowFlags_NoSavedSettings |
+                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
+                                 ImGuiWindowFlags_NoInputs);
+                ImGui::TextUnformatted(lines.fps.c_str());
+                ImGui::TextUnformatted(lines.cpu.c_str());
+                ImGui::TextUnformatted(lines.gpu.c_str());
+                ImGui::End();
+            }
+
             const int net_graph = console.get_int("net_graph", 0);
             if (net_graph > 0 && !main_menu_open) {
                 const ImVec2 display = ImGui::GetIO().DisplaySize;
@@ -4404,9 +4432,18 @@ int main(int argc, char** argv) {
         // horizontal speed for quick visual feedback.
         const float speed = length_2d(state.velocity);
         const float tint = std::min(speed / 1000.0f, 1.0f);
+        renderer.set_gpu_timing(perf_overlay);
+        const double before_draw = perf_overlay ? now_seconds() : 0.0;
         if (!renderer.draw(0.04f + tint * 0.10f, 0.05f, 0.08f)) {
             log::error("Renderer draw failed; exiting.");
             break;
+        }
+        if (perf_overlay) {
+            cpu_stats.add((before_draw - cpu_work_start) * 1000.0 + renderer.last_submit_cpu_ms());
+            const double gpu_ms = renderer.last_gpu_ms();
+            if (gpu_ms >= 0.0) {
+                gpu_stats.add(gpu_ms);
+            }
         }
 
         ++frames_since_title;

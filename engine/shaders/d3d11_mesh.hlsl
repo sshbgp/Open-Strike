@@ -204,7 +204,14 @@ float3 tonemap(float3 color) {
     return saturate(lerp(float3(luma, luma, luma), mapped, 1.06));
 }
 
-// A few parallax steps. The normal map's blue channel stands in for height (we have no height map).
+// BC5 stores only XY. Z is reconstructed, and that 0..1 Z stands in for height.
+float3 sample_tangent_normal(float2 uv, float layer) {
+    float2 xy = NormalTexture.Sample(MaterialSampler, float3(uv, layer)).xy * 2.0 - 1.0;
+    float z = sqrt(saturate(1.0 - dot(xy, xy)));
+    return float3(xy, z);
+}
+
+// A few parallax steps. The normal's Z stands in for height (we have no height map).
 float2 parallax_uv(float3 geometric, float3 world, float2 uv, float layer) {
     if (quality_params.z < 0.5) {
         return uv;
@@ -226,7 +233,7 @@ float2 parallax_uv(float3 geometric, float3 world, float2 uv, float layer) {
     float2 view_uv = float2(dot(view, tangent), dot(view, bitangent));
     float2 offset = 0.0;
     [unroll] for (int step = 0; step < 4; ++step) {
-        float height = NormalTexture.Sample(MaterialSampler, float3(uv - offset, layer)).b;
+        float height = sample_tangent_normal(uv - offset, layer).z * 0.5 + 0.5;
         offset = view_uv * (1.0 - height) * 0.04;
     }
     return uv - offset;
@@ -234,7 +241,7 @@ float2 parallax_uv(float3 geometric, float3 world, float2 uv, float layer) {
 
 // Tangent frame from screen-space derivatives (no vertex tangents needed).
 float3 perturb_normal(float3 normal, float3 world, float2 uv, float layer) {
-    float3 sampled = NormalTexture.Sample(MaterialSampler, float3(uv, layer)).xyz * 2.0 - 1.0;
+    float3 sampled = sample_tangent_normal(uv, layer);
     float3 dp1 = ddx(world);
     float3 dp2 = ddy(world);
     float2 duv1 = ddx(uv);

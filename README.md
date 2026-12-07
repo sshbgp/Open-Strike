@@ -68,6 +68,7 @@ Full instructions and troubleshooting: [docs/building.md](docs/building.md).
 | [docs/weapon-gold-standard.md](docs/weapon-gold-standard.md) | **Weapon modelling standard** (AK-47 template): reference photo → JSON trace → outline gate → export; one-command `tools/dev/weapon_pipeline.sh`; camera feel |
 | [docs/weapon-references.md](docs/weapon-references.md) | Real-gun references, trace JSON format, per-weapon status |
 | [docs/console.md](docs/console.md) | Developer console, config files, key bindings |
+| [docs/performance.md](docs/performance.md) | `r_perf_overlay` and the `--frames` baseline |
 | [docs/console-reference.md](docs/console-reference.md) | Every command and cvar (generated) |
 | [docs/tools.md](docs/tools.md) | Movement lab, shooting lab, network simulator, net client |
 | [docs/core-game-roadmap.md](docs/core-game-roadmap.md) | **Central roadmap**: gameplay/graphics audit, milestones, priorities |

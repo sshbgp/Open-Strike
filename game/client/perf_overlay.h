@@ -47,6 +47,26 @@ struct FpsColor {
     return std::format("{:3} fps ({:3}, {:3}) on {}", fps, low, high, level_name);
 }
 
+struct PerfOverlayLines {
+    std::string fps;
+    std::string cpu;
+    std::string gpu;
+};
+
+// r_perf_overlay. FPS and the 1% low come from the wall-clock frame interval.
+// CPU and GPU are separate. gpu_ready is false until a timestamp query completes.
+[[nodiscard]] inline PerfOverlayLines perf_overlay_lines(int fps, double one_percent_low_fps,
+                                                         double cpu_avg_ms, double cpu_p99_ms,
+                                                         bool gpu_ready, double gpu_avg_ms,
+                                                         double gpu_p99_ms) {
+    PerfOverlayLines lines;
+    lines.fps = std::format("{} fps  1% low {:.0f}", fps, one_percent_low_fps);
+    lines.cpu = std::format("cpu {:.2f} ms  p99 {:.2f}", cpu_avg_ms, cpu_p99_ms);
+    lines.gpu = gpu_ready ? std::format("gpu {:.2f} ms  p99 {:.2f}", gpu_avg_ms, gpu_p99_ms)
+                          : std::string{"gpu n/a"};
+    return lines;
+}
+
 struct OverlayAnchor {
     float x = 0.0f;
     float y = 0.0f;
@@ -59,8 +79,7 @@ struct OverlayAnchor {
 [[nodiscard]] inline OverlayAnchor net_graph_anchor(float screen_w, float screen_h, int pos,
                                                     int height_px) {
     OverlayAnchor anchor;
-    const int lifted =
-        std::clamp(height_px, 0, static_cast<int>(std::max(screen_h, 0.0f)));
+    const int lifted = std::clamp(height_px, 0, static_cast<int>(std::max(screen_h, 0.0f)));
     anchor.y = screen_h - static_cast<float>(lifted);
     anchor.pivot_y = 1.0f;
     if (pos <= 0) {

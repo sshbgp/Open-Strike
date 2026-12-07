@@ -1,6 +1,7 @@
 #if defined(OS_RENDERER_D3D11)
 #include "engine/renderer/renderer.h"
 
+#include "engine/renderer/frustum.h"
 #include "engine/renderer/ui_font.h"
 
 #include "d3d11_shaders_generated.h"
@@ -8,6 +9,8 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
+#include "engine/core/clock.h"
+#include "engine/core/frame_stats.h"
 #include "engine/core/log.h"
 #include "engine/platform/platform.h"
 
@@ -27,6 +30,7 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
 #include <array>
@@ -39,6 +43,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/renderer/bc_texture.h"
 #include "engine/renderer/material_layers.h"
 
 namespace ose {
@@ -179,35 +184,6 @@ float4 ps_composite(VsOut i) : SV_Target {
     return SUCCEEDED(result);
 }
 
-[[nodiscard]] bool visible_against_frustum(const glm::mat4& view_proj, const glm::vec3& min,
-                                           const glm::vec3& max) {
-    const glm::vec3 center = (min + max) * 0.5f;
-    const glm::vec3 extent = (max - min) * 0.5f;
-    const std::array<glm::vec4, 6> planes{
-        glm::vec4{view_proj[0][3] + view_proj[0][0], view_proj[1][3] + view_proj[1][0],
-                  view_proj[2][3] + view_proj[2][0], view_proj[3][3] + view_proj[3][0]},
-        glm::vec4{view_proj[0][3] - view_proj[0][0], view_proj[1][3] - view_proj[1][0],
-                  view_proj[2][3] - view_proj[2][0], view_proj[3][3] - view_proj[3][0]},
-        glm::vec4{view_proj[0][3] + view_proj[0][1], view_proj[1][3] + view_proj[1][1],
-                  view_proj[2][3] + view_proj[2][1], view_proj[3][3] + view_proj[3][1]},
-        glm::vec4{view_proj[0][3] - view_proj[0][1], view_proj[1][3] - view_proj[1][1],
-                  view_proj[2][3] - view_proj[2][1], view_proj[3][3] - view_proj[3][1]},
-        glm::vec4{view_proj[0][3] + view_proj[0][2], view_proj[1][3] + view_proj[1][2],
-                  view_proj[2][3] + view_proj[2][2], view_proj[3][3] + view_proj[3][2]},
-        glm::vec4{view_proj[0][3] - view_proj[0][2], view_proj[1][3] - view_proj[1][2],
-                  view_proj[2][3] - view_proj[2][2], view_proj[3][3] - view_proj[3][2]},
-    };
-    for (const glm::vec4& plane : planes) {
-        const glm::vec3 normal{plane};
-        const float radius = extent.x * std::abs(normal.x) + extent.y * std::abs(normal.y) +
-                             extent.z * std::abs(normal.z);
-        if (glm::dot(normal, center) + plane.w + radius < 0.0f) {
-            return false;
-        }
-    }
-    return true;
-}
-
 void append_quad(RenderMesh& mesh, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c,
                  const glm::vec3& d, const glm::vec3& color, const glm::vec3& normal) {
     const glm::vec3 u_axis = glm::normalize(b - a);
@@ -312,6 +288,32 @@ void append_quad(RenderMesh& mesh, const glm::vec3& a, const glm::vec3& b, const
     return colors[layer % colors.size()];
 }
 
+void copy_osbc_mips(const OsbcView& view, std::vector<std::vector<uint8_t>>& mips) {
+    const uint8_t* cursor = view.payload;
+    mips.resize(kMaterialMipLevels);
+    for (uint32_t mip = 0; mip < kMaterialMipLevels; ++mip) {
+        const uint32_t side = std::max(1u, kMaterialTextureSize >> mip);
+        const uint32_t bytes = bc_level_bytes(side, side);
+        mips[mip].assign(cursor, cursor + bytes);
+        cursor += bytes;
+    }
+}
+
+bool read_osbc_mips(const std::string& path, BcKind kind, std::vector<std::vector<uint8_t>>& mips) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return false;
+    }
+    const std::vector<uint8_t> file(std::istreambuf_iterator<char>(in), {});
+    OsbcView view;
+    if (!parse_osbc(file.data(), file.size(), kind, kMaterialTextureSize, kMaterialMipLevels,
+                    view)) {
+        return false;
+    }
+    copy_osbc_mips(view, mips);
+    return true;
+}
+
 } // namespace
 
 struct Renderer::Impl {
@@ -358,6 +360,118 @@ struct Renderer::Impl {
     ID3D11RasterizerState* shadow_rasterizer = nullptr;
     ID3D11DepthStencilState* depth_write = nullptr;
     ID3D11DepthStencilState* depth_disabled = nullptr;
+
+    // Three frames in flight so GetData never stalls the CPU. Issued only while the overlay is on.
+    static constexpr int kGpuTimingSlots = 3;
+    struct GpuTimingSlot {
+        ID3D11Query* disjoint = nullptr;
+        ID3D11Query* begin_ts = nullptr;
+        ID3D11Query* end_ts = nullptr;
+        bool issued = false;
+    };
+    std::array<GpuTimingSlot, kGpuTimingSlots> gpu_slots{};
+    int gpu_slot_cursor = 0;
+    int gpu_open_slot = -1;
+    bool gpu_timing_enabled = false;
+    bool gpu_timing_supported = true;
+    double last_submit_cpu_ms = 0.0;
+    double last_gpu_ms = -1.0;
+
+    void release_gpu_timing() {
+        for (GpuTimingSlot& slot : gpu_slots) {
+            release(slot.disjoint);
+            release(slot.begin_ts);
+            release(slot.end_ts);
+            slot.issued = false;
+        }
+        gpu_open_slot = -1;
+        gpu_slot_cursor = 0;
+    }
+
+    bool ensure_gpu_timing() {
+        if (gpu_slots[0].disjoint != nullptr) {
+            return true;
+        }
+        if (!gpu_timing_supported || device == nullptr) {
+            return false;
+        }
+        D3D11_QUERY_DESC desc{};
+        for (GpuTimingSlot& slot : gpu_slots) {
+            desc.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
+            if (FAILED(device->CreateQuery(&desc, &slot.disjoint))) {
+                gpu_timing_supported = false;
+                release_gpu_timing();
+                return false;
+            }
+            desc.Query = D3D11_QUERY_TIMESTAMP;
+            if (FAILED(device->CreateQuery(&desc, &slot.begin_ts)) ||
+                FAILED(device->CreateQuery(&desc, &slot.end_ts))) {
+                gpu_timing_supported = false;
+                release_gpu_timing();
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void poll_gpu_timing() {
+        if (context == nullptr) {
+            return;
+        }
+        for (int step = 0; step < kGpuTimingSlots; ++step) {
+            GpuTimingSlot& slot = gpu_slots[(gpu_slot_cursor + step) % kGpuTimingSlots];
+            if (!slot.issued) {
+                continue;
+            }
+            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint{};
+            const HRESULT ready = context->GetData(slot.disjoint, &disjoint, sizeof(disjoint),
+                                                   D3D11_ASYNC_GETDATA_DONOTFLUSH);
+            if (ready != S_OK) {
+                continue;
+            }
+            UINT64 start = 0;
+            UINT64 end = 0;
+            const HRESULT start_ready = context->GetData(
+                slot.begin_ts, &start, sizeof(start), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+            const HRESULT end_ready =
+                context->GetData(slot.end_ts, &end, sizeof(end), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+            if (start_ready != S_OK || end_ready != S_OK) {
+                continue;
+            }
+            slot.issued = false;
+            const double ms = gpu_elapsed_ms(start, end, disjoint.Frequency,
+                                             disjoint.Disjoint != FALSE);
+            if (ms >= 0.0) {
+                last_gpu_ms = ms;
+            }
+        }
+    }
+
+    void begin_gpu_timing() {
+        gpu_open_slot = -1;
+        if (!gpu_timing_enabled || context == nullptr || !ensure_gpu_timing()) {
+            return;
+        }
+        GpuTimingSlot& slot = gpu_slots[gpu_slot_cursor];
+        if (slot.issued) {
+            return;
+        }
+        context->Begin(slot.disjoint);
+        context->End(slot.begin_ts);
+        gpu_open_slot = gpu_slot_cursor;
+    }
+
+    void end_gpu_timing() {
+        if (gpu_open_slot < 0 || context == nullptr) {
+            return;
+        }
+        GpuTimingSlot& slot = gpu_slots[gpu_open_slot];
+        context->End(slot.end_ts);
+        context->End(slot.disjoint);
+        slot.issued = true;
+        gpu_slot_cursor = (gpu_open_slot + 1) % kGpuTimingSlots;
+        gpu_open_slot = -1;
+    }
 
     GpuMesh world_mesh;
     std::vector<RenderChunk> world_chunks_cpu;
@@ -724,7 +838,11 @@ struct Renderer::Impl {
         desc.MipLevels = kMaterialMipLevels;
         const uint32_t layer_count = static_cast<uint32_t>(material_layer_names().size());
         desc.ArraySize = layer_count;
-        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        const bool compress = kind != LayerMap::orm;
+        const BcKind bc_kind = kind == LayerMap::normal ? BcKind::bc5 : BcKind::bc7;
+        desc.Format = kind == LayerMap::color   ? DXGI_FORMAT_BC7_UNORM_SRGB
+                      : kind == LayerMap::normal ? DXGI_FORMAT_BC5_UNORM
+                                                 : DXGI_FORMAT_R8G8B8A8_UNORM;
         desc.SampleDesc.Count = 1;
         desc.Usage = D3D11_USAGE_IMMUTABLE;
         desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -776,11 +894,29 @@ struct Renderer::Impl {
                     }
                 }
             }
-            // CPU mip chain (2x2 box filter) so distant floors don't shimmer.
+            // Colour is BC7 sRGB and normals are BC5 when an .osbc is present.
+            // Otherwise the PNG (or the flat fallback) is encoded on load. ORM stays
+            // linear RGBA: it is not a colour map.
+            std::vector<std::vector<uint8_t>> compressed_mips;
+            if (compress) {
+                if (!read_osbc_mips(path + ".osbc", bc_kind, compressed_mips)) {
+                    const std::vector<uint8_t> encoded = encode_osbc(
+                        bc_kind, images[layer].data(), kMaterialTextureSize, kMaterialMipLevels);
+                    OsbcView view;
+                    if (!parse_osbc(encoded.data(), encoded.size(), bc_kind, kMaterialTextureSize,
+                                    kMaterialMipLevels, view)) {
+                        error = "material block encode failed";
+                        return false;
+                    }
+                    copy_osbc_mips(view, compressed_mips);
+                }
+            }
             uint32_t mip_size = kMaterialTextureSize;
             for (uint32_t mip = 0; mip < kMaterialMipLevels; ++mip) {
                 std::vector<uint8_t>& level = mips[layer * kMaterialMipLevels + mip];
-                if (mip == 0) {
+                if (compress) {
+                    level = std::move(compressed_mips[mip]);
+                } else if (mip == 0) {
                     level = images[layer];
                 } else {
                     const std::vector<uint8_t>& parent = mips[layer * kMaterialMipLevels + mip - 1];
@@ -806,8 +942,13 @@ struct Renderer::Impl {
                 }
                 D3D11_SUBRESOURCE_DATA& sub = data[layer * kMaterialMipLevels + mip];
                 sub.pSysMem = level.data();
-                sub.SysMemPitch = mip_size * 4;
-                sub.SysMemSlicePitch = mip_size * mip_size * 4;
+                if (compress) {
+                    sub.SysMemPitch = bc_level_bytes(mip_size, 1u);
+                    sub.SysMemSlicePitch = bc_level_bytes(mip_size, mip_size);
+                } else {
+                    sub.SysMemPitch = mip_size * 4;
+                    sub.SysMemSlicePitch = mip_size * mip_size * 4;
+                }
                 mip_size = std::max(1u, mip_size / 2);
             }
         }
@@ -1377,15 +1518,12 @@ struct Renderer::Impl {
                 if (mesh.index_count == 0) {
                     continue;
                 }
+                // The shadow pass keeps every chunk so a brush outside the view can
+                // still cast a shadow into it. The camera pass skips the draw only.
                 if (!shadow) {
                     const RenderChunk& chunk = world_chunks_cpu[i];
-                    const glm::vec3 min{chunk.bounds_min.x, chunk.bounds_min.y, chunk.bounds_min.z};
-                    const glm::vec3 max{chunk.bounds_max.x, chunk.bounds_max.y, chunk.bounds_max.z};
-                    const glm::vec3 center = (min + max) * 0.5f;
-                    const float radius = glm::length((max - min) * 0.5f);
-                    const glm::vec3 eye{camera.position.x, camera.position.y, camera.position.z};
-                    if (glm::distance(eye, center) > radius + 2048.0f &&
-                        !visible_against_frustum(current_view_proj, min, max)) {
+                    if (!aabb_in_frustum(glm::value_ptr(current_view_proj), chunk.bounds_min,
+                                         chunk.bounds_max)) {
                         continue;
                     }
                 }
@@ -1399,6 +1537,8 @@ struct Renderer::Impl {
     }
 
     void draw(float red, float green, float blue) {
+        last_submit_cpu_ms = 0.0;
+        last_gpu_ms = -1.0;
         if (device == nullptr || context == nullptr || swapchain == nullptr) {
             return;
         }
@@ -1406,6 +1546,11 @@ struct Renderer::Impl {
         if (!resize(error)) {
             log::error("{}", error);
             return;
+        }
+        const double submit_start = gpu_timing_enabled ? now_seconds() : 0.0;
+        if (gpu_timing_enabled) {
+            poll_gpu_timing();
+            begin_gpu_timing();
         }
         update_frame_constants();
 
@@ -1615,6 +1760,10 @@ struct Renderer::Impl {
             ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
             imgui_frame_active = false;
         }
+        if (gpu_timing_enabled) {
+            end_gpu_timing();
+            last_submit_cpu_ms = (now_seconds() - submit_start) * 1000.0;
+        }
         swapchain->Present(vsync ? 1 : 0,
                            !vsync && tearing_supported ? DXGI_PRESENT_ALLOW_TEARING : 0);
     }
@@ -1631,6 +1780,8 @@ struct Renderer::Impl {
     }
 
     void shutdown() {
+        release_gpu_timing();
+        gpu_timing_enabled = false;
         if (imgui_dx11_initialized) {
             ImGui_ImplDX11_Shutdown();
             imgui_dx11_initialized = false;
@@ -2005,6 +2156,16 @@ bool Renderer::draw(float r, float g, float b) {
         return false;
     impl_->draw(r, g, b);
     return true;
+}
+void Renderer::set_gpu_timing(bool enabled) {
+    if (impl_)
+        impl_->gpu_timing_enabled = enabled;
+}
+double Renderer::last_submit_cpu_ms() const {
+    return impl_ ? impl_->last_submit_cpu_ms : 0.0;
+}
+double Renderer::last_gpu_ms() const {
+    return impl_ ? impl_->last_gpu_ms : -1.0;
 }
 bool Renderer::begin_ui_frame() {
     return impl_ && impl_->begin_ui_frame();
