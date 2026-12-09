@@ -1,16 +1,24 @@
-# TODO: first-person arms, hands and fingers
+# Viewmodel tasks
 
-See full details in the original worklist. Work top to bottom. After finishing a task, change `[ ]` to `[x]`.
+See `std-vm.md` for the frozen contract and target skeleton.
 
-## Key rules
-- Original arms only. No CS:GO/CS2 arm models.
-- Real anatomy: 5 fingers, proper grips (rifle C-clamp, pistol two-hand, knife fist).
-- Dedicated `game/viewmodel/` folder for the rebuild.
+## Rules
 
-## Current status summary
+- Original arms only. No CS:GO/CS2 models.
+- 5 fingers, proper grips (rifle C-clamp, pistol two-hand, knife fist).
+- Dedicated `game/viewmodel/` folder.
+
+## Status
+
 - Research and dimensions done.
-- Hand mesh from scratch exists (`tools/blender/build_hand.py`).
-- Finger contact and trigger finger improved.
-- Remaining: thumbs, sleeves (CT/T), natural arm angles, per-weapon grip points from trace JSON.
+- Hand mesh exists (`tools/blender/build_hand.py`).
+- Finger contact improved.
+- Remaining: thumbs, sleeves (CT/T), natural arm angles, per-weapon grip points.
 
-Full task list and history: see previous `TODO-viewmodel-arms.md` content (now short-named here for daily use).
+## Target bones
+
+`pelvis`, `spine_01..03`, `neck_01`, `head`, `clavicle_l/r`, `upperarm_l/r`, `lowerarm_l/r`, `hand_l/r`, fingers.
+
+## Frozen offsets
+
+Classic: 68 FOV, `2.5 0 -1.5`

@@ -18,7 +18,6 @@
 | [building.md](building.md) | Build and run |
 | [architecture.md](architecture.md) | Architecture |
 | [code.md](code.md) | Coding style |
-| [decisions.md](decisions.md) | Technical decisions |
 | [engine.md](engine.md) | Engine gaps and priorities |
 | [wrench.md](wrench.md) | Map / weapon editor |
 
