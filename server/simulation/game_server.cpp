@@ -95,6 +95,37 @@ void hide_enemy_snapshot_state(net::PlayerSnapshot& player, bool audible) {
             (box.min.z + box.max.z) * 0.5f};
 }
 
+[[nodiscard]] Vec3 steer_bot_direction(const ClientSession& session, const Vec3& desired_dir,
+                                       const Movement& movement, const CollisionWorld& world) {
+    const Vec3 forward = normalized({desired_dir.x, desired_dir.y, 0.0f});
+    if (length_squared(forward) <= 1.0e-6f) {
+        return {};
+    }
+    const Vec3 half = movement.hull_half_extents(session.state);
+    const float step = movement.rules().step_height;
+    const Vec3 probe_half{half.x, half.y, std::max(4.0f, half.z - step * 0.5f)};
+    const Vec3 probe_base{session.state.position.x, session.state.position.y,
+                          session.state.position.z + step + 0.5f};
+
+    const float side = (session.player_id & 1u) != 0 ? 1.0f : -1.0f;
+    // Commit to one tangent side before trying the opposite side so bots do not ping-pong on
+    // centered walls when goal angle tilts slightly off-axis.
+    const std::array<float, 9> angles_deg{0.0f,          30.0f * side,  60.0f * side,
+                                          90.0f * side,  120.0f * side, -30.0f * side,
+                                          -60.0f * side, -90.0f * side, -120.0f * side};
+    for (float deg : angles_deg) {
+        const float rad = deg * (kPi / 180.0f);
+        const float c = std::cos(rad);
+        const float s = std::sin(rad);
+        const Vec3 dir{forward.x * c - forward.y * s, forward.x * s + forward.y * c, 0.0f};
+        if (!world.hull_overlaps_solid(probe_base + dir * 24.0f, probe_half) &&
+            !world.hull_overlaps_solid(probe_base + dir * 48.0f, probe_half)) {
+            return dir;
+        }
+    }
+    return forward;
+}
+
 [[nodiscard]] bool is_inside(const Aabb& box, const Vec3& position) {
     return position.x >= box.min.x && position.x <= box.max.x && position.y >= box.min.y &&
            position.y <= box.max.y && position.z >= box.min.z && position.z <= box.max.z;
@@ -1045,6 +1076,11 @@ void GameServer::handle_buy(ClientSession& session, const net::BuyRequest& reque
     } else if (bought_grenade) {
         ++session.grenades[grenade_type];
     } else {
+        const WeaponSlot slot = weapon_def(request.item).slot;
+        if ((slot == WeaponSlot::primary || slot == WeaponSlot::secondary) &&
+            session.weapon_in(slot) != kNoWeapon) {
+            drop_weapon(session, slot);
+        }
         give_weapon(session, request.item, true);
     }
     log::info("player {} bought item {} for ${}", session.player_id, request.item, cost);
@@ -1247,15 +1283,42 @@ void GameServer::drive_bot(ClientSession& session) {
         return;
     }
     if (session.bot_combat && match_.phase() == game::RoundPhase::freeze_time &&
-        session.weapon_in(WeaponSlot::primary) == kNoWeapon &&
+        !session.bot_bought_this_round &&
         is_in_buy_zone(config_, session.state.position, session.team)) {
-        const std::optional<WeaponId> rifle =
-            find_weapon(session.team == game::Team::terrorists ? "ak47" : "rifle");
-        if (rifle && weapon_available_to(*rifle, static_cast<uint8_t>(session.team))) {
-            const int price = weapon_def(*rifle).price;
-            if (match_.try_buy(session.player_id, price)) {
-                give_weapon(session, *rifle, true);
+        session.bot_bought_this_round = true;
+        const auto team_id = static_cast<uint8_t>(session.team);
+        const auto try_buy_weapon = [&](const char* id) -> bool {
+            const std::optional<WeaponId> w = find_weapon(id);
+            if (!w || !weapon_available_to(*w, team_id)) {
+                return false;
             }
+            if (!match_.try_buy(session.player_id, weapon_def(*w).price)) {
+                return false;
+            }
+            give_weapon(session, *w, true);
+            return true;
+        };
+        if (session.weapon_in(WeaponSlot::primary) == kNoWeapon) {
+            if (!try_buy_weapon(session.team == game::Team::terrorists ? "ak47" : "rifle")) {
+                if (!try_buy_weapon(session.team == game::Team::terrorists ? "mac10" : "mp7")) {
+                    (void)try_buy_weapon("ump45");
+                }
+            }
+        }
+        if (!session.helmet) {
+            const int helmet_cost =
+                session.armor > 0.0f ? net::kHelmetUpgradePrice : net::kKevlarHelmetPrice;
+            if (match_.try_buy(session.player_id, helmet_cost)) {
+                session.armor = 100.0f;
+                session.helmet = true;
+            } else if (session.armor < 50.0f &&
+                       match_.try_buy(session.player_id, net::kBodyArmorPrice)) {
+                session.armor = 100.0f;
+            }
+        }
+        if (session.team == game::Team::counter_terrorists && !session.has_defuse_kit &&
+            match_.try_buy(session.player_id, net::kDefuseKitPrice)) {
+            session.has_defuse_kit = true;
         }
     }
     if (match_.phase() != game::RoundPhase::live) {
@@ -1396,9 +1459,11 @@ void GameServer::drive_bot(ClientSession& session) {
         if (!at_objective_goal) {
             Vec3 delta = goal - session.state.position;
             delta.z = 0.0f;
-            command.movement.wish_dir = normalized(delta);
+            const Vec3 wish = steer_bot_direction(session, delta, movement_, world_);
+            command.movement.wish_dir = wish;
             if (bot_can_see(eye, goal)) {
-                command.yaw_degrees = std::atan2(delta.y, delta.x) * (180.0f / kPi);
+                const Vec3 aim_dir = length_squared(wish) > 1.0e-6f ? wish : delta;
+                command.yaw_degrees = std::atan2(aim_dir.y, aim_dir.x) * (180.0f / kPi);
                 session.bot_yaw_degrees = command.yaw_degrees;
             }
         }
@@ -1416,9 +1481,13 @@ void GameServer::drive_bot(ClientSession& session) {
         Vec3 delta = patrol - session.state.position;
         delta.z = 0.0f;
         if (length_2d(delta) > 96.0f) {
-            command.movement.wish_dir = normalized(delta);
-            command.yaw_degrees = std::atan2(delta.y, delta.x) * (180.0f / kPi);
-            session.bot_yaw_degrees = command.yaw_degrees;
+            const Vec3 wish = steer_bot_direction(session, delta, movement_, world_);
+            command.movement.wish_dir = wish;
+            if (bot_can_see(eye, goal)) {
+                const Vec3 aim_dir = length_squared(wish) > 1.0e-6f ? wish : delta;
+                command.yaw_degrees = std::atan2(aim_dir.y, aim_dir.x) * (180.0f / kPi);
+                session.bot_yaw_degrees = command.yaw_degrees;
+            }
         }
     }
     handle_input_command(session, command, server_time_);
@@ -1936,6 +2005,7 @@ void GameServer::respawn_session(ClientSession& session) {
     session.bot_yaw_degrees = spawn.yaw_degrees;
     session.bot_pitch_degrees = 0.0f;
     session.bot_target_id = 0;
+    session.bot_bought_this_round = false;
     session.bot_blind_until = 0.0;
     session.bot_burst_left = 0;
     session.bot_burst_pause_until = 0.0;

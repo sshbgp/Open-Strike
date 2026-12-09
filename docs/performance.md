@@ -160,7 +160,6 @@ checking active smoke spheres before wall rays in `bot_can_see`):
 | `TenPlayerTickCost` (2,000 boxes) | sim 28.8 µs, snap 6.4 µs, p99 62.3 µs, max 86.8 µs | sim 2.7 µs, snap 6.2 µs, p99 19.2 µs, max 45.0 µs | 7,812.5 µs |
 | `TenPlayerOccludedMapTickCost` (2,000 occluded walls) | sim 34.4 µs, snap 3,474.8 µs, p99 4,428.6 µs, max 8,486.9 µs | sim 3.3 µs, snap 39.4 µs, p99 69.4 µs, max 101.1 µs | 7,812.5 µs |
 
-Both tests assert that simulation and total p99 stay below one 128 Hz tick. They do not measure
-socket send/receive, a production map, full 5v5 combat, or the dedicated server's scheduler. The
-production server already records tick lateness with `TickHistogram` and logs p99/max in its
-periodic stats.
+- `GameServerPerf.FiveVsFiveActiveCombatTickCost` runs 5v5 active combat (2 human clients receiving per-recipient visibility snapshots + 8 combat bots steering around pillars, firing bursts, killing, and resetting rounds across 512 measured ticks on 2,000 boxes). Measured on `linux-server-release`: **simulation 7.2 µs, snapshots 5.1 µs (avg 1,974 B/tick), total p99 66.7 µs, max 139.8 µs** against the 7,812.5 µs budget.
+
+These benchmarks assert that simulation and total p99 stay below one 128 Hz tick in memory. They do not measure socket send/receive over real UDP links, production `.wmap` art density, or the dedicated server's OS scheduler jitter. The production server already records tick lateness with `TickHistogram` and logs p99/max in its periodic stats.

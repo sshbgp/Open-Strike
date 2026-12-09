@@ -206,7 +206,8 @@ struct ClientSession {
     game::Team team = game::Team::none;
     bool bot = false;           // server-driven; no socket and no timeout
     bool bot_objective = false; // walk to the bomb and plant or defuse
-    bool bot_combat = false;    // buy rifles, acquire visible enemies, burst-fire
+    bool bot_combat = false;    // buy gear, acquire visible enemies, burst-fire
+    bool bot_bought_this_round = false;
     uint32_t bot_target_id = 0;
     double bot_target_seen_since = 0.0;
     double bot_blind_until = 0.0;

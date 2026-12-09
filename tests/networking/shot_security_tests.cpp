@@ -49,13 +49,14 @@ using namespace ose::net;
     return config;
 }
 
-[[nodiscard]] std::vector<ServerMessage> connect(GameServer& game, const Endpoint& from) {
-    auto reply = game.handle_packet(from, serialize_client_hello({}), 0.0);
+[[nodiscard]] std::vector<ServerMessage> connect(GameServer& game, const Endpoint& from,
+                                                 double now = 0.0) {
+    auto reply = game.handle_packet(from, serialize_client_hello({}), now);
     ServerChallenge challenge;
     if (reply.size() == 1 && deserialize_server_challenge(reply.front().data, challenge)) {
         ClientHello hello;
         hello.cookie = challenge.cookie;
-        reply = game.handle_packet(from, serialize_client_hello(hello), 0.0);
+        reply = game.handle_packet(from, serialize_client_hello(hello), now);
     }
     return reply;
 }
@@ -1412,4 +1413,261 @@ TEST(ShotSecurity, InputTickJumpFarAheadIsRejected) {
     deliver(game, from, serialize_input_command(normal));
     EXPECT_EQ(game.sessions().front().commands_rejected, 1u);
     EXPECT_EQ(game.sessions().front().last_client_tick, 2u);
+}
+
+TEST(GameServerPerf, FiveVsFiveActiveCombatTickCost) {
+    CollisionWorld world;
+    GameServerConfig config = config_for(10);
+    config.match_config.freeze_time = config.tick_seconds * 2.0;
+    config.match_config.round_time = 60.0;
+    config.match_config.round_end_delay = config.tick_seconds * 4.0;
+    config.match_config.starting_money = 5000;
+    config.bombsite = {{240.0f, -60.0f, 0.0f}, {360.0f, 380.0f, 72.0f}};
+
+    // 2,000 static world boxes + staggered combat pillars separating spawn lanes and bombsite.
+    for (int i = 0; i < 6; ++i) {
+        const float y = static_cast<float>(i) * 90.0f - 40.0f;
+        const Aabb pillar{{280.0f, y, 0.0f}, {316.0f, y + 48.0f, 128.0f}};
+        world.add_box(pillar);
+        config.combat_walls.push_back({pillar, {}, 0.6f});
+    }
+    for (int i = 0; i < 1994; ++i) {
+        const float x = 1200.0f + static_cast<float>(i % 50) * 48.0f;
+        const float y = -800.0f + static_cast<float>(i / 50) * 48.0f;
+        const Aabb box{{x, y, 0.0f}, {x + 32.0f, y + 32.0f, 64.0f}};
+        world.add_box(box);
+        if (i < 122) {
+            config.combat_walls.push_back({box, {}, 1.0f});
+        }
+    }
+    for (int i = 0; i < 5; ++i) {
+        config.terrorist_spawns.push_back({{0.0f, static_cast<float>(i) * 96.0f, 0.0f}, 0.0f});
+        config.counter_terrorist_spawns.push_back(
+            {{620.0f, static_cast<float>(i) * 96.0f, 0.0f}, 180.0f});
+    }
+    GameServer game{config, rules128(), world};
+    // 2 human endpoints (trigger full per-recipient snapshot visibility & serialization) + 8 combat
+    // bots.
+    std::vector<Endpoint> humans{{"127.0.0.1", 9650}, {"127.0.0.1", 9651}};
+    for (const Endpoint& e : humans) {
+        ASSERT_EQ(connect(game, e).size(), 1u);
+    }
+    for (int i = 0; i < 4; ++i) {
+        ASSERT_NE(game.add_bot(game::Team::terrorists, "TBot", i == 0, true), 0u);
+        ASSERT_NE(game.add_bot(game::Team::counter_terrorists, "CTBot", i == 0, true), 0u);
+    }
+
+    constexpr int kWarmupTicks = 16;
+    constexpr int kTicks = 512;
+    double simulation_sum_us = 0.0;
+    double snapshot_sum_us = 0.0;
+    std::size_t snapshot_bytes_sum = 0;
+    TickHistogram simulation_cost;
+    TickHistogram total_cost;
+    for (int t = 1; t <= kWarmupTicks + kTicks; ++t) {
+        const auto tick_start = std::chrono::steady_clock::now();
+        for (const Endpoint& e : humans) {
+            InputCommand cmd = still(static_cast<uint32_t>(t));
+            cmd.movement.wish_dir = {0.0f, 1.0f, 0.0f};
+            deliver(game, e, serialize_input_command(cmd));
+        }
+        game.tick(0.0);
+        const auto simulated = std::chrono::steady_clock::now();
+        const auto snapshot_views = game.build_snapshot_packet_views();
+        const auto finished = std::chrono::steady_clock::now();
+        if (t <= kWarmupTicks) {
+            continue;
+        }
+        for (const auto& view : snapshot_views) {
+            snapshot_bytes_sum += view.data.size();
+        }
+        const double simulation_us =
+            std::chrono::duration<double, std::micro>(simulated - tick_start).count();
+        const double snapshot_us =
+            std::chrono::duration<double, std::micro>(finished - simulated).count();
+        simulation_sum_us += simulation_us;
+        snapshot_sum_us += snapshot_us;
+        simulation_cost.record(simulation_us / 1.0e6);
+        total_cost.record((simulation_us + snapshot_us) / 1.0e6);
+    }
+    const double simulation_us = simulation_sum_us / kTicks;
+    const double snapshot_us = snapshot_sum_us / kTicks;
+    const double total_p99_us = total_cost.percentile(0.99) * 1.0e6;
+    std::printf("[perf] 5v5 active combat (2 humans + 8 bots), 2000 boxes, %d measured ticks: "
+                "simulation %.1f us, snapshots %.1f us (avg %zu B/tick), total p99 %.1f us, "
+                "max %.1f us (128 Hz budget 7812.5 us)\n",
+                kTicks, simulation_us, snapshot_us, snapshot_bytes_sum / kTicks, total_p99_us,
+                total_cost.max_seconds() * 1.0e6);
+    EXPECT_GT(snapshot_bytes_sum, 0u);
+    EXPECT_LT(simulation_cost.percentile(0.99) * 1.0e6, 7812.5);
+    EXPECT_LT(total_p99_us, 7812.5);
+}
+
+TEST(ShotSecurity, HighJitterAndPacketLossPredictionConvergesWithShotRegistration) {
+    GameServerConfig config = config_for(2);
+    config.match_config.freeze_time = config.tick_seconds * 2.0;
+    config.match_config.round_time = 60.0;
+    config.terrorist_spawn = {0.0f, 0.0f, 0.0f};
+    config.counter_terrorist_spawn = {260.0f, 0.0f, 0.0f};
+    config.bombsite = {{800.0f, 800.0f, 0.0f}, {900.0f, 900.0f, 72.0f}};
+    GameServer game{config, rules128(), CollisionWorld{}};
+
+    const Endpoint shooter{"127.0.0.1", 9850};
+    const Endpoint target{"127.0.0.1", 9851};
+    ASSERT_EQ(connect(game, shooter).size(), 1u);
+    ASSERT_EQ(connect(game, target).size(), 1u);
+    game.tick(0.0);
+    const ClientSession& shooter_session = game.sessions()[0];
+    const uint64_t generation = shooter_session.session_generation;
+    const float speed = weapon_def(shooter_session.active_weapon_id()).move_speed;
+
+    PredictingClient predictor{shooter_session.player_id, rules128(), CollisionWorld{}};
+    // 8% packet loss, 75ms latency, +/- 20ms jitter both directions.
+    SimulatedNetwork upstream{{75.0, 20.0, 0.08}, 701};
+    SimulatedNetwork downstream{{75.0, 20.0, 0.08}, 702};
+
+    std::vector<InputCommand> recent;
+    double now = 0.0;
+    // Wait out 1.0s weapon deploy while strafing slightly, then settle and fire an aimed shot.
+    for (int tick = 0; tick < 220; ++tick) {
+        now += config.tick_seconds;
+        MovementInput input;
+        if (tick >= 20 && tick < 90) {
+            input.wish_dir = {0.0f, 1.0f, 0.0f};
+        }
+        input.max_speed = speed;
+        InputCommand cmd = predictor.make_command(input, 0.0f, 0.0f);
+        predictor.predict(cmd);
+        recent.push_back(cmd);
+        if (recent.size() > 6) {
+            recent.erase(recent.begin());
+        }
+        upstream.send(serialize_input_batch(recent), now);
+
+        if (tick == 160) {
+            ShotRequest shot;
+            shot.sequence = 1;
+            shot.client_tick = cmd.client_tick;
+            shot.origin = predictor.predicted_state().position +
+                          Vec3{0.0f, 0.0f, rules128().standing_eye_height};
+            shot.direction = normalized(game.sessions()[1].state.position +
+                                        Vec3{0.0f, 0.0f, 44.0f} - shot.origin);
+            shot.weapon_id = shooter_session.active_weapon_id();
+            shot.session_generation = generation;
+            upstream.send(serialize_shot_request(shot), now);
+        }
+
+        for (const auto& bytes : upstream.receive(now)) {
+            (void)game.handle_packet(shooter, bytes, now);
+        }
+        deliver(game, target, serialize_input_command(still(static_cast<uint32_t>(tick + 1))));
+        game.tick(now);
+
+        for (const auto& [endpoint, bytes] : game.build_snapshot_packets()) {
+            if (endpoint == shooter) {
+                downstream.send(bytes, now);
+            }
+        }
+        for (const auto& bytes : downstream.receive(now)) {
+            WorldSnapshot snapshot;
+            if (deserialize_snapshot(bytes, snapshot)) {
+                predictor.apply_snapshot(snapshot);
+            }
+        }
+    }
+
+    // Drain in-flight packets and stand still so prediction and server state converge cleanly.
+    for (int tick = 220; tick < 300; ++tick) {
+        now += config.tick_seconds;
+        MovementInput input;
+        input.max_speed = speed;
+        InputCommand cmd = predictor.make_command(input);
+        predictor.predict(cmd);
+        recent.push_back(cmd);
+        if (recent.size() > 6) {
+            recent.erase(recent.begin());
+        }
+        upstream.send(serialize_input_batch(recent), now);
+        for (const auto& bytes : upstream.receive(now)) {
+            (void)game.handle_packet(shooter, bytes, now);
+        }
+        deliver(game, target, serialize_input_command(still(static_cast<uint32_t>(tick + 1))));
+        game.tick(now);
+        for (const auto& [endpoint, bytes] : game.build_snapshot_packets()) {
+            if (endpoint == shooter) {
+                downstream.send(bytes, now);
+            }
+        }
+        for (const auto& bytes : downstream.receive(now)) {
+            WorldSnapshot snapshot;
+            if (deserialize_snapshot(bytes, snapshot)) {
+                predictor.apply_snapshot(snapshot);
+            }
+        }
+    }
+
+    EXPECT_GT(upstream.stats().dropped, 0u);
+    EXPECT_GT(downstream.stats().dropped, 0u);
+    EXPECT_EQ(game.sessions()[0].shots_accepted, 1u);
+    EXPECT_EQ(game.sessions()[0].shots_rejected, 0u);
+    EXPECT_LT(game.sessions()[1].health, 100.0f);
+    EXPECT_NEAR(length(predictor.predicted_state().position - game.sessions()[0].state.position),
+                0.0f, 1.0f);
+}
+
+TEST(ShotSecurity, TimeoutDisconnectAndReconnectRejectsStaleGeneration) {
+    GameServerConfig config = config_for(2);
+    config.client_timeout_seconds = 1.0;
+    config.match_config.starting_money = 6000;
+    GameServer game{config, rules128(), CollisionWorld{}};
+
+    const Endpoint endpoint{"127.0.0.1", 9860};
+    ASSERT_EQ(connect(game, endpoint, 0.0).size(), 1u);
+    game.tick(0.0);
+    ASSERT_EQ(game.client_count(), 1u);
+    const uint64_t stale_generation = game.sessions()[0].session_generation;
+
+    // Advance past client_timeout_seconds without sending packets from `endpoint`.
+    const double t_timeout = 2.0;
+    game.tick(t_timeout);
+    EXPECT_EQ(game.client_count(), 0u);
+
+    // Reconnect from the exact same endpoint.
+    ASSERT_EQ(connect(game, endpoint, t_timeout).size(), 1u);
+    game.tick(t_timeout);
+    ASSERT_EQ(game.client_count(), 1u);
+    const ClientSession& fresh = game.sessions()[0];
+    EXPECT_NE(fresh.session_generation, stale_generation);
+
+    // Stale generation actions from before timeout eviction must be rejected.
+    ShotRequest stale_shot;
+    stale_shot.sequence = 1;
+    stale_shot.client_tick = 1;
+    stale_shot.origin = fresh.state.position + Vec3{0.0f, 0.0f, 64.0f};
+    stale_shot.direction = {1.0f, 0.0f, 0.0f};
+    stale_shot.weapon_id = fresh.active_weapon_id();
+    stale_shot.session_generation = stale_generation;
+    (void)game.handle_packet(endpoint, serialize_shot_request(stale_shot), t_timeout);
+
+    BuyRequest stale_buy;
+    stale_buy.sequence = 1;
+    stale_buy.item = net::kBuyBodyArmor;
+    stale_buy.session_generation = stale_generation;
+    (void)game.handle_packet(endpoint, serialize_buy_request(stale_buy), t_timeout);
+
+    ThrowRequest stale_throw;
+    stale_throw.sequence = 1;
+    stale_throw.client_tick = 1;
+    stale_throw.grenade = static_cast<uint8_t>(GrenadeType::he);
+    stale_throw.direction = {1.0f, 0.0f, 0.0f};
+    stale_throw.session_generation = stale_generation;
+    (void)game.handle_packet(endpoint, serialize_throw_request(stale_throw), t_timeout);
+
+    game.tick(t_timeout);
+    EXPECT_EQ(fresh.actions_rejected, 1u);
+    EXPECT_EQ(fresh.shots_rejected, 1u);
+    EXPECT_EQ(fresh.throws_rejected, 1u);
+    EXPECT_FLOAT_EQ(fresh.armor, 0.0f);
+    EXPECT_EQ(fresh.shots_accepted, 0u);
+    EXPECT_EQ(fresh.throws_accepted, 0u);
 }

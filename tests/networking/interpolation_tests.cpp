@@ -109,3 +109,42 @@ TEST(Interpolation, HandlesOutOfOrderSnapshots) {
     ASSERT_TRUE(player.valid);
     EXPECT_NEAR(player.position.x, 50.0f, 1.0e-4f);
 }
+
+TEST(Interpolation, DeduplicatesSameTimestampSnapshots) {
+    SnapshotInterpolator interpolator{0.0};
+    interpolator.add_snapshot(make_snapshot(0.0, 0.0f));
+    interpolator.add_snapshot(make_snapshot(0.5, 10.0f));
+    interpolator.add_snapshot(make_snapshot(0.5, 50.0f)); // replaces duplicate 0.5 snapshot
+    interpolator.add_snapshot(make_snapshot(1.0, 100.0f));
+
+    const InterpolatedPlayer at_half = interpolator.interpolate_player(1, 0.5);
+    ASSERT_TRUE(at_half.valid);
+    EXPECT_NEAR(at_half.position.x, 50.0f, 1.0e-4f);
+}
+
+TEST(Interpolation, DoesNotBlendQuantizedAudioIntoExactPeekPosition) {
+    WorldSnapshot audible = make_snapshot(0.0, 128.0f);
+    audible.players[0].position_known = false;
+    audible.players[0].audible = true;
+
+    WorldSnapshot visible = make_snapshot(1.0, 180.0f);
+    visible.players[0].position_known = true;
+    visible.players[0].audible = false;
+
+    SnapshotInterpolator interpolator{0.0};
+    interpolator.add_snapshot(audible);
+    interpolator.add_snapshot(visible);
+
+    // Closer to older snapshot: holds coarse audible cue at exact 128 without blending toward 180.
+    const InterpolatedPlayer early = interpolator.interpolate_player(1, 0.25);
+    ASSERT_TRUE(early.valid);
+    EXPECT_FALSE(early.position_known);
+    EXPECT_TRUE(early.audible);
+    EXPECT_FLOAT_EQ(early.position.x, 128.0f);
+
+    // Closer to newer visible snapshot: snaps cleanly to exact position (position_known = true).
+    const InterpolatedPlayer late = interpolator.interpolate_player(1, 0.75);
+    ASSERT_TRUE(late.valid);
+    EXPECT_TRUE(late.position_known);
+    EXPECT_FLOAT_EQ(late.position.x, 180.0f);
+}

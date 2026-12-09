@@ -2276,3 +2276,214 @@ TEST(GameServer, CombatBotBuysRifleAndEngagesVisibleEnemy) {
     ASSERT_NE(dummy, nullptr);
     EXPECT_TRUE(!dummy->alive || dummy->health < 100.0f);
 }
+
+TEST(GameServer, BuyingWeaponInOccupiedSlotDropsPreviousWeapon) {
+    GameServerConfig config = test_config(1);
+    config.match_config.starting_money = 6000;
+    config.match_config.freeze_time = 10.0;
+    GameServer game{config, test_rules(), CollisionWorld{}};
+    const Endpoint buyer{"127.0.0.1", 9960};
+    (void)connect(game, buyer, 0.0);
+    game.tick(0.0);
+
+    const std::optional<WeaponId> ak = find_weapon("ak47");
+    const std::optional<WeaponId> galil = find_weapon("galil");
+    ASSERT_TRUE(ak.has_value());
+    ASSERT_TRUE(galil.has_value());
+
+    deliver(game, buyer, serialize_buy_request({1, *galil}), 0.0);
+    game.tick(0.0);
+    EXPECT_EQ(game.sessions()[0].weapon_in(WeaponSlot::primary), *galil);
+    EXPECT_TRUE(game.dropped_weapons().items().empty());
+
+    deliver(game, buyer, serialize_buy_request({2, *ak}), 0.0);
+    game.tick(0.0);
+    EXPECT_EQ(game.sessions()[0].weapon_in(WeaponSlot::primary), *ak);
+    ASSERT_EQ(game.dropped_weapons().items().size(), 1u);
+    EXPECT_EQ(game.dropped_weapons().items()[0].weapon, *galil);
+}
+
+TEST(GameServer, CombatBotAvoidsShootingThroughWallsAndSmoke) {
+    GameServerConfig config = test_config(2);
+    config.match_config.freeze_time = config.tick_seconds * 2.0;
+    config.match_config.starting_money = 5000;
+    config.terrorist_spawn = {0.0f, 0.0f, 0.0f};
+    config.counter_terrorist_spawn = {300.0f, 0.0f, 0.0f};
+    config.bombsite = {{800.0f, 800.0f, 0.0f}, {900.0f, 900.0f, 72.0f}};
+    config.combat_walls.push_back({{{140.0f, -120.0f, 0.0f}, {160.0f, 120.0f, 128.0f}}, {}, 0.25f});
+    CollisionWorld world;
+    world.add_box({{140.0f, -120.0f, 0.0f}, {160.0f, 120.0f, 128.0f}});
+
+    GameServer game{config, test_rules(), world};
+    const uint32_t bot_id = game.add_bot(game::Team::terrorists, "BlockedBot", false, true);
+    ASSERT_NE(bot_id, 0u);
+    ASSERT_NE(game.add_bot(game::Team::counter_terrorists, "TargetBot", false, false), 0u);
+
+    for (int i = 0; i < 160; ++i) {
+        game.tick(0.0);
+    }
+    const ClientSession* blocked_bot = session_by_id(game, bot_id);
+    ASSERT_NE(blocked_bot, nullptr);
+    EXPECT_EQ(blocked_bot->shots_accepted, 0u) << "wall must block bot sight and fire";
+
+    // Now test smoke occlusion: wall shields T while throwing smoke into the doorway; T peeks only
+    // after the smoke has bloomed.
+    GameServerConfig smoke_cfg = test_config(2);
+    smoke_cfg.match_config.freeze_time = smoke_cfg.tick_seconds * 2.0;
+    smoke_cfg.match_config.starting_money = 5000;
+    smoke_cfg.terrorist_spawn = {-40.0f, 0.0f, 0.0f};
+    smoke_cfg.counter_terrorist_spawn = {260.0f, 120.0f, 0.0f};
+    smoke_cfg.bombsite = {{400.0f, 80.0f, 0.0f}, {520.0f, 180.0f, 72.0f}};
+    smoke_cfg.combat_walls.push_back({{{60.0f, -120.0f, 0.0f}, {80.0f, 60.0f, 128.0f}}, {}, 0.25f});
+    CollisionWorld smoke_world;
+    smoke_world.add_box({{60.0f, -120.0f, 0.0f}, {80.0f, 60.0f, 128.0f}});
+    GameServer smoked_game{smoke_cfg, test_rules(), smoke_world};
+
+    const Endpoint human{"127.0.0.1", 9961};
+    (void)connect(smoked_game, human, 0.0);
+    const uint32_t smoked_bot_id =
+        smoked_game.add_bot(game::Team::counter_terrorists, "SmokedCT", false, true);
+    ASSERT_NE(smoked_bot_id, 0u);
+    for (int i = 0; i < 4; ++i) {
+        smoked_game.tick(0.0);
+    }
+    deliver(smoked_game, human, serialize_input_command(input_command(1, 1)), 0.0);
+    deliver(smoked_game, human, serialize_buy_request({1, grenade_buy_code(GrenadeType::smoke)}),
+            0.0);
+    smoked_game.tick(0.0);
+    ThrowRequest smoke_throw;
+    smoke_throw.sequence = 1;
+    smoke_throw.client_tick = 1;
+    smoke_throw.grenade = static_cast<uint8_t>(GrenadeType::smoke);
+    smoke_throw.direction = normalized(Vec3{1.0f, 0.72f, 0.05f});
+    smoke_throw.lob = true;
+    deliver(smoked_game, human, serialize_throw_request(smoke_throw), 0.0);
+    // Let smoke land and finish blooming (~2.5s), then walk T out past y=60 into direct lane.
+    for (int i = 2; i < 420; ++i) {
+        if (i >= 320 && i < 380) {
+            InputCommand move = input_command(static_cast<uint32_t>(i), static_cast<uint32_t>(i));
+            move.movement.wish_dir = {0.0f, 1.0f, 0.0f};
+            deliver(smoked_game, human, serialize_input_command(move), 0.0);
+        }
+        smoked_game.tick(0.0);
+    }
+    const ClientSession* ct_bot = session_by_id(smoked_game, smoked_bot_id);
+    ASSERT_NE(ct_bot, nullptr);
+    EXPECT_FALSE(smoked_game.grenades().empty());
+    EXPECT_EQ(ct_bot->shots_accepted, 0u)
+        << "bloomed smoke must prevent CT bot from seeing and shooting T across lane";
+}
+
+TEST(GameServer, CombatBotSteersAroundWallToReachBombsite) {
+    GameServerConfig config = test_config(2);
+    config.match_config.freeze_time = config.tick_seconds * 2.0;
+    config.terrorist_spawn = {0.0f, 0.0f, 0.0f};
+    config.counter_terrorist_spawn = {900.0f, 900.0f, 0.0f};
+    config.bombsite = {{360.0f, -60.0f, 0.0f}, {440.0f, 60.0f, 72.0f}};
+    CollisionWorld world;
+    world.add_box({{150.0f, -96.0f, 0.0f}, {190.0f, 96.0f, 128.0f}});
+
+    GameServer game{config, test_rules(), world};
+    const uint32_t runner_id = game.add_bot(game::Team::terrorists, "ObjRunner", true, false);
+    ASSERT_NE(runner_id, 0u);
+    ASSERT_NE(game.add_bot(game::Team::counter_terrorists, "Watcher", false, false), 0u);
+
+    for (int i = 0; i < 640; ++i) {
+        game.tick(0.0);
+    }
+    const ClientSession* runner = session_by_id(game, runner_id);
+    ASSERT_NE(runner, nullptr);
+    EXPECT_GT(runner->state.position.x, 220.0f)
+        << "objective bot should steer around the wall past x=190 instead of stalling at the face";
+}
+
+TEST(GameServer, CombatBotBuysArmorAndSmgOnLowEconomy) {
+    // $800 pistol round: combat bot should buy body armor ($650).
+    GameServerConfig pistol_cfg = test_config(1);
+    pistol_cfg.match_config.freeze_time = pistol_cfg.tick_seconds * 4.0;
+    pistol_cfg.match_config.starting_money = 800;
+    GameServer pistol_game{pistol_cfg, test_rules(), CollisionWorld{}};
+    const uint32_t pistol_bot_id =
+        pistol_game.add_bot(game::Team::terrorists, "PistolBot", false, true);
+    ASSERT_NE(pistol_bot_id, 0u);
+    for (int i = 0; i < 4; ++i) {
+        pistol_game.tick(0.0);
+    }
+    const ClientSession* pistol_bot = session_by_id(pistol_game, pistol_bot_id);
+    ASSERT_NE(pistol_bot, nullptr);
+    EXPECT_FLOAT_EQ(pistol_bot->armor, 100.0f);
+    EXPECT_EQ(pistol_bot->weapon_in(WeaponSlot::primary), kNoWeapon);
+
+    // $2400 force-buy round: below AK47 ($2700), T combat bot should fall back to MAC-10 + armor.
+    GameServerConfig eco_cfg = test_config(1);
+    eco_cfg.match_config.freeze_time = eco_cfg.tick_seconds * 4.0;
+    eco_cfg.match_config.starting_money = 2400;
+    GameServer eco_game{eco_cfg, test_rules(), CollisionWorld{}};
+    const uint32_t eco_bot_id = eco_game.add_bot(game::Team::terrorists, "ForceBot", false, true);
+    ASSERT_NE(eco_bot_id, 0u);
+    for (int i = 0; i < 4; ++i) {
+        eco_game.tick(0.0);
+    }
+    const ClientSession* eco_bot = session_by_id(eco_game, eco_bot_id);
+    ASSERT_NE(eco_bot, nullptr);
+    const std::optional<WeaponId> mac10 = find_weapon("mac10");
+    ASSERT_TRUE(mac10.has_value());
+    EXPECT_EQ(eco_bot->weapon_in(WeaponSlot::primary), *mac10);
+    EXPECT_FLOAT_EQ(eco_bot->armor, 100.0f);
+}
+
+TEST(GameServer, FlashedCombatBotPausesEngagementUntilRecovered) {
+    // Wall separates T (-80, 0) from CT (240, 110) while T throws a pop-flash past the corner.
+    GameServerConfig config = test_config(3);
+    config.match_config.freeze_time = config.tick_seconds * 2.0;
+    config.match_config.starting_money = 5000;
+    config.terrorist_spawn = {-80.0f, 0.0f, 0.0f};
+    config.counter_terrorist_spawn = {240.0f, 110.0f, 0.0f};
+    config.bombsite = {{200.0f, 60.0f, 0.0f}, {320.0f, 160.0f, 72.0f}};
+    config.combat_walls.push_back({{{80.0f, -100.0f, 0.0f}, {100.0f, 80.0f, 128.0f}}, {}, 0.25f});
+    CollisionWorld world;
+    world.add_box({{80.0f, -100.0f, 0.0f}, {100.0f, 80.0f, 128.0f}});
+    GameServer game{config, test_rules(), world};
+
+    const Endpoint human{"127.0.0.1", 9962};
+    (void)connect(game, human, 0.0);
+    const uint32_t bot_id =
+        game.add_bot(game::Team::counter_terrorists, "FlashTarget", false, true);
+    ASSERT_NE(bot_id, 0u);
+    for (int i = 0; i < 4; ++i) {
+        game.tick(0.0);
+    }
+    deliver(game, human, serialize_input_command(input_command(1, 1)), 0.0);
+    deliver(game, human, serialize_buy_request({1, grenade_buy_code(GrenadeType::flash)}), 0.0);
+    game.tick(0.0);
+    ThrowRequest flash_throw;
+    flash_throw.sequence = 1;
+    flash_throw.client_tick = 1;
+    flash_throw.grenade = static_cast<uint8_t>(GrenadeType::flash);
+    flash_throw.direction = normalized(Vec3{1.0f, 0.65f, 0.12f});
+    deliver(game, human, serialize_throw_request(flash_throw), 0.0);
+
+    bool saw_blind = false;
+    uint64_t shots_while_blind_start = 0;
+    uint64_t shots_while_blind_end = 0;
+    for (int i = 2; i < 320; ++i) {
+        // After the flash is close to popping (tick 200+), peek past the wall into CT sightline.
+        if (i >= 200 && i < 245) {
+            InputCommand move = input_command(static_cast<uint32_t>(i), static_cast<uint32_t>(i));
+            move.movement.wish_dir = {0.0f, 1.0f, 0.0f};
+            deliver(game, human, serialize_input_command(move), 0.0);
+        }
+        game.tick(0.0);
+        const ClientSession* bot = session_by_id(game, bot_id);
+        ASSERT_NE(bot, nullptr);
+        if (!saw_blind && bot->flash_serial > 0) {
+            saw_blind = true;
+            shots_while_blind_start = bot->shots_accepted;
+        } else if (saw_blind && bot->bot_blind_until > game.server_time()) {
+            shots_while_blind_end = bot->shots_accepted;
+        }
+    }
+    EXPECT_TRUE(saw_blind);
+    EXPECT_EQ(shots_while_blind_end, shots_while_blind_start)
+        << "flashed bot must not fire while blinded even with a peeking enemy";
+}

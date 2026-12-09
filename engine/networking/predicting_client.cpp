@@ -7,6 +7,8 @@
 namespace ose::net {
 namespace {
 
+constexpr std::size_t kMaxUnackedCommands = 256;
+
 [[nodiscard]] MovementRules with_tick_seconds(MovementRules rules, double tick_seconds) {
     rules.fixed_dt = static_cast<float>(tick_seconds);
     return rules;
@@ -60,9 +62,22 @@ void PredictingClient::move_with_bodies(MovementState& state, const MovementInpu
     world_.truncate_boxes(static_boxes);
 }
 
+void PredictingClient::reset_session(uint32_t player_id) {
+    player_id_ = player_id;
+    unacked_.clear();
+    bodies_.clear();
+    last_acknowledged_ = 0;
+    last_prediction_error_ = 0.0f;
+    error_sum_ = 0.0;
+    error_samples_ = 0;
+}
+
 void PredictingClient::predict(const InputCommand& command) {
     move_with_bodies(state_, command.movement);
     unacked_.push_back(command);
+    while (unacked_.size() > kMaxUnackedCommands) {
+        unacked_.pop_front();
+    }
 }
 
 void PredictingClient::apply_snapshot(const WorldSnapshot& snapshot) {
@@ -92,6 +107,11 @@ void PredictingClient::apply_snapshot(const WorldSnapshot& snapshot) {
     while (!unacked_.empty() &&
            !serial_after(unacked_.front().sequence, authoritative->last_processed_command)) {
         unacked_.pop_front();
+    }
+
+    if (!authoritative->alive) {
+        unacked_.clear();
+        return;
     }
 
     // Re-simulate commands the server has not processed yet.

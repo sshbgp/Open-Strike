@@ -184,4 +184,27 @@ TEST(Networking, DroppedSnapshotsDoNotBreakCorrectPrediction) {
     EXPECT_NEAR(client.predicted_state().position.x, server.player_state().position.x, 1.0e-4f);
 }
 
+TEST(Networking, UnackedCommandBufferIsBoundedAndDeadPlayerStopsReplaying) {
+    const MovementRules rules = test_rules();
+    PredictingClient client{1, rules, CollisionWorld{}, kDt};
+
+    const MovementInput input = forward_input();
+    for (int i = 0; i < 400; ++i) {
+        client.predict(client.make_command(input));
+    }
+    EXPECT_LE(client.unacked_commands(), 256u);
+
+    WorldSnapshot dead_snapshot;
+    PlayerSnapshot local;
+    local.player_id = 1;
+    local.alive = false;
+    local.position = {42.0f, 0.0f, 0.0f};
+    local.last_processed_command = 100;
+    dead_snapshot.players.push_back(local);
+    client.apply_snapshot(dead_snapshot);
+
+    EXPECT_EQ(client.unacked_commands(), 0u);
+    EXPECT_FLOAT_EQ(client.predicted_state().position.x, 42.0f);
+}
+
 } // namespace

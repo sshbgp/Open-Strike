@@ -289,11 +289,15 @@ void NetworkClient::receive(double now) {
             }
             player_id_ = welcome.player_id;
             session_generation_ = welcome.session_generation;
+            next_shot_sequence_ = 1;
+            next_throw_sequence_ = 1;
             next_economy_action_sequence_ = 1;
             next_weapon_action_sequence_ = 1;
             next_match_action_sequence_ = 1;
             next_lifecycle_action_sequence_ = 1;
-            predictor_.set_player_id(player_id_);
+            recent_commands_.clear();
+            predictor_.reset_session(player_id_);
+            interpolator_.clear();
             welcome_received_ = true;
             next_time_ping_time_ = now;
             continue;
@@ -301,7 +305,7 @@ void NetworkClient::receive(double now) {
 
         if (*type == PacketType::time_ping) {
             TimePing ping;
-            if (deserialize_time_ping(datagram.data, ping)) {
+            if (datagram.from == server_ && deserialize_time_ping(datagram.data, ping)) {
                 TimePong pong;
                 pong.sequence = ping.sequence;
                 pong.client_time = ping.client_time;
@@ -317,13 +321,13 @@ void NetworkClient::receive(double now) {
 
         if (*type == PacketType::time_pong) {
             TimePong pong;
-            if (deserialize_time_pong(datagram.data, pong)) {
+            if (datagram.from == server_ && deserialize_time_pong(datagram.data, pong)) {
                 clock_sync_.add_sample(pong.client_time, now, pong.server_time);
             }
             continue;
         }
 
-        if (*type != PacketType::world_snapshot) {
+        if (*type != PacketType::world_snapshot || !(datagram.from == server_)) {
             continue;
         }
 

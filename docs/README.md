@@ -21,6 +21,7 @@ roadmaps or audit snapshots.
 |---|---|
 | [Wrench](wrench.md) | Editor workflow, tools and shortcuts |
 | [Map formats](map-format.md) | `.wmap`, OSBSP1 `.bsp` and map conventions |
+| [Map visibility & PVS](map-visibility-pvs.md) | Current BVH evaluation, OSBSP1 v2 compiled PVS and occlusion culling design |
 | [Content pipeline](content-pipeline.md) | Asset layout, materials, Blender, prefabs and audio |
 | [3D production architecture](3d-production-architecture.md) | Rig and runtime details for models and viewmodels |
 | [Weapon gold standard](weapon-gold-standard.md) | Reference, trace, validation and export requirements |
