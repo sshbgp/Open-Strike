@@ -19,6 +19,20 @@ namespace {
 using ose::viewmodel::Bone;
 using ose::viewmodel::Skeleton;
 
+bool has_weighted_vertices(const ose::maps::SkinnedModel& model, int joint) {
+    return std::any_of(model.vertices.begin(), model.vertices.end(),
+                       [&](const ose::maps::SkinVertex& vertex) {
+                           for (std::size_t influence = 0; influence < vertex.joints.size();
+                                ++influence) {
+                               if (vertex.joints[influence] == static_cast<std::uint32_t>(joint) &&
+                                   vertex.weights[influence] > 0.0f) {
+                                   return true;
+                               }
+                           }
+                           return false;
+                       });
+}
+
 TEST(ViewmodelSkeleton, DefinesHumanoidAndFiveThreeJointFingerChains) {
     const Skeleton skeleton = ose::viewmodel::make_default_skeleton();
     ASSERT_EQ(skeleton.bones.size(), static_cast<std::size_t>(Bone::count));
@@ -65,7 +79,7 @@ TEST(ViewmodelSkeleton, DefinesHumanoidAndFiveThreeJointFingerChains) {
     }
 }
 
-TEST(ViewmodelController, KeepsClassicDefaultsAndResolvesWeaponGrip) {
+TEST(ViewmodelController, KeepsClassicDefaults) {
     ose::viewmodel::ViewmodelController controller;
     EXPECT_FLOAT_EQ(controller.fov, 68.0f);
     EXPECT_FLOAT_EQ(controller.offsets.x, 2.5f);
@@ -79,13 +93,6 @@ TEST(ViewmodelController, KeepsClassicDefaultsAndResolvesWeaponGrip) {
     EXPECT_FLOAT_EQ(controller.offsets.x, 2.5f);
     EXPECT_FLOAT_EQ(controller.offsets.y, 0.0f);
     EXPECT_FLOAT_EQ(controller.offsets.z, -1.5f);
-
-    controller.set_grip_for_weapon("ak47");
-    EXPECT_EQ(controller.grip, ose::viewmodel::Grip::rifle_c_clamp);
-    controller.set_grip_for_weapon("glock17");
-    EXPECT_EQ(controller.grip, ose::viewmodel::Grip::pistol_two_hand);
-    controller.set_grip_for_weapon("m9_bayonet");
-    EXPECT_EQ(controller.grip, ose::viewmodel::Grip::knife_fist);
 }
 
 TEST(ViewmodelController, ClampsAimPoseAndRejectsNonFiniteInput) {
@@ -137,12 +144,14 @@ TEST(ViewmodelSleeves, AppliesTeamColorsOnlyToSleeveWeightedVertices) {
     EXPECT_NE(ct.vertices[4].vertex.color.x, ct.vertices[0].vertex.color.x);
 }
 
-TEST(ViewmodelAssets, AuthoredRigsContainWeightedArmsAndHands) {
+TEST(ViewmodelAssets, AuthoredRigsContainWeightedArmsHandsAndFiveFingerChains) {
 #ifdef OS_SOURCE_DIR
     const std::filesystem::path directory =
         std::filesystem::path{OS_SOURCE_DIR} / "assets/models/viewmodels";
     ASSERT_TRUE(std::filesystem::exists(directory));
 
+    constexpr std::array<std::string_view, 5> kFingers{"thumb", "index", "middle", "ring",
+                                                       "pinky"};
     std::size_t rig_count = 0;
     for (const std::filesystem::directory_entry& entry :
          std::filesystem::directory_iterator{directory}) {
@@ -165,18 +174,19 @@ TEST(ViewmodelAssets, AuthoredRigsContainWeightedArmsAndHands) {
                     joint = ose::maps::find_joint(model, name);
                 }
                 ASSERT_GE(joint, 0) << entry.path() << " missing " << name;
-                const bool weighted = std::any_of(
-                    model.vertices.begin(), model.vertices.end(),
-                    [&](const ose::maps::SkinVertex& v) {
-                        for (std::size_t influence = 0; influence < v.joints.size(); ++influence) {
-                            if (v.joints[influence] == static_cast<std::uint32_t>(joint) &&
-                                v.weights[influence] > 0.0f) {
-                                return true;
-                            }
-                        }
-                        return false;
-                    });
-                EXPECT_TRUE(weighted) << entry.path() << " has no vertices weighted to " << name;
+                EXPECT_TRUE(has_weighted_vertices(model, joint))
+                    << entry.path() << " has no vertices weighted to " << name;
+            }
+            for (const std::string_view finger : kFingers) {
+                for (int segment = 1; segment <= 3; ++segment) {
+                    const std::string name = std::string{finger} + "_0" +
+                                             std::to_string(segment) + "_" +
+                                             std::string{side};
+                    const int joint = ose::maps::find_joint(model, name);
+                    ASSERT_GE(joint, 0) << entry.path() << " missing " << name;
+                    EXPECT_TRUE(has_weighted_vertices(model, joint))
+                        << entry.path() << " has no vertices weighted to " << name;
+                }
             }
         }
     }
