@@ -104,7 +104,7 @@ def _organic_arm(bm, layer, groups, arm):
     cut = min(0.045, into.length * 0.4, out.length * 0.4)
     p0 = elbow + into.normalized() * cut
     p1 = elbow + out.normalized() * cut
-    upper_ids, fore_ids = g(f"upperarm_{side}"), g(f"forearm_{side}")
+    upper_ids, fore_ids = g(f"upperarm_{side}"), g(f"lowerarm_{side}")
     hand_id = g(f"hand_{side}")
     path = [(shoulder, ((upper_ids, 1.0),), 0.050)]
     for i in range(1, 5):
@@ -262,8 +262,8 @@ def build(json_path):
     shoulder = Vector((0.02, -FOREARM - UPPER, 0.04))
     knuckle_y = sum(P(f["base_px"]).y for k, f in spec["fingers"].items() if k != "thumb") / 4
     _bone(rig, "upperarm_r", shoulder, elbow, None)
-    _bone(rig, "forearm_r", elbow, wrist, "upperarm_r")
-    _bone(rig, "hand_r", wrist, Vector((0.0, knuckle_y * 0.85, 0.0)), "forearm_r")
+    _bone(rig, "lowerarm_r", elbow, wrist, "upperarm_r")
+    _bone(rig, "hand_r", wrist, Vector((0.0, knuckle_y * 0.85, 0.0)), "lowerarm_r")
 
     chains = {}
     for name, finger in spec["fingers"].items():
@@ -298,7 +298,7 @@ def build(json_path):
     bm = bmesh.new()
     layer = bm.verts.layers.deform.new()
     _tube(bm, shoulder, elbow, 0.048, groups["upperarm_r"], layer)
-    _tube(bm, elbow, wrist, 0.038, groups["forearm_r"], layer)
+    _tube(bm, elbow, wrist, 0.038, groups["lowerarm_r"], layer)
     _tube(bm, wrist, Vector((0.0, knuckle_y * 0.85, 0.0)), 0.028, groups["hand_r"], layer, segs=10)
     for joints in chains.values():
         for bone_name, head, tail, radius in joints:
@@ -879,8 +879,8 @@ def for_viewmodel(part_boxes, surfaces=None):
         wrist_ang = math.degrees(fore.angle(hand_end - wrist))
         bend = math.degrees((elbow - shoulder).angle(wrist - elbow))
         _bone(rig, f"upperarm_{s}", shoulder, elbow, None, palm)
-        _bone(rig, f"forearm_{s}", elbow, wrist, f"upperarm_{s}", palm)
-        _bone(rig, f"hand_{s}", wrist, hand_end, f"forearm_{s}", palm)
+        _bone(rig, f"lowerarm_{s}", elbow, wrist, f"upperarm_{s}", palm)
+        _bone(rig, f"hand_{s}", wrist, hand_end, f"lowerarm_{s}", palm)
         print(f"fp {s} wrist on {hand['wrist_on']} ({wrist.x:.3f},{wrist.y:.3f},{wrist.z:.3f})"
               f" elbow ({elbow.x:.3f},{elbow.y:.3f},{elbow.z:.3f})"
               f" bend {bend:.0f} deg  wrist {wrist_ang:.0f} deg")
@@ -950,7 +950,7 @@ def for_viewmodel(part_boxes, surfaces=None):
     mesh_data.materials.append(sleeve)
     mesh_data.materials.append(glove)
     # Glove is everything skinned to a hand or finger bone.
-    glove_groups = {i for name, i in groups.items() if not name.startswith(("upperarm", "forearm"))}
+    glove_groups = {i for name, i in groups.items() if not name.startswith(("upperarm", "lowerarm"))}
     for poly in mesh_data.polygons:
         owners = {}
         for vert_index in poly.vertices:

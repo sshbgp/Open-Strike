@@ -10,9 +10,12 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -77,6 +80,13 @@ TEST(ViewmodelSkeleton, DefinesHumanoidAndFiveThreeJointFingerChains) {
             }
         }
     }
+}
+
+TEST(SkinnedGltf, CanonicalizesLegacyForearmNames) {
+    EXPECT_EQ(ose::maps::canonical_skin_joint_name("forearm_l"), "lowerarm_l");
+    EXPECT_EQ(ose::maps::canonical_skin_joint_name("forearm_r"), "lowerarm_r");
+    EXPECT_EQ(ose::maps::canonical_skin_joint_name("lowerarm_l"), "lowerarm_l");
+    EXPECT_EQ(ose::maps::canonical_skin_joint_name("forearm_twist_l"), "forearm_twist_l");
 }
 
 TEST(ViewmodelController, KeepsClassicDefaults) {
@@ -144,11 +154,39 @@ TEST(ViewmodelSleeves, AppliesTeamColorsOnlyToSleeveWeightedVertices) {
     EXPECT_NE(ct.vertices[4].vertex.color.x, ct.vertices[0].vertex.color.x);
 }
 
-TEST(ViewmodelAssets, AuthoredRigsContainWeightedArmsHandsAndFiveFingerChains) {
+TEST(ViewmodelSleeves, SelectsTeamSpecificSleeveGeometry) {
+    ose::maps::SkinnedModel source;
+    source.vertices.resize(9);
+    source.indices = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+    for (std::size_t index = 3; index < 6; ++index) {
+        source.vertices[index].team_variant = ose::maps::SkinVertex::TeamVariant::ct;
+    }
+    for (std::size_t index = 6; index < 9; ++index) {
+        source.vertices[index].team_variant = ose::maps::SkinVertex::TeamVariant::t;
+    }
+
+    auto ct = source;
+    auto t = source;
+    ose::viewmodel::apply_sleeve_variant(ct, ose::viewmodel::Team::ct);
+    ose::viewmodel::apply_sleeve_variant(t, ose::viewmodel::Team::t);
+
+    EXPECT_EQ(ct.indices, (std::vector<std::uint32_t>{0, 1, 2, 3, 4, 5}));
+    EXPECT_EQ(t.indices, (std::vector<std::uint32_t>{0, 1, 2, 6, 7, 8}));
+}
+
+TEST(ViewmodelAssets, AuthoredRigsHaveCanonicalWeightedArmsAndTeamSleeves) {
 #ifdef OS_SOURCE_DIR
     const std::filesystem::path directory =
         std::filesystem::path{OS_SOURCE_DIR} / "assets/models/viewmodels";
     ASSERT_TRUE(std::filesystem::exists(directory));
+    const std::filesystem::path materials =
+        std::filesystem::path{OS_SOURCE_DIR} / "assets/materials";
+    for (const std::string_view team : {"ct", "t"}) {
+        const std::string texture = "viewmodel_sleeve_" + std::string{team};
+        EXPECT_TRUE(std::filesystem::exists(materials / (texture + ".png")));
+        EXPECT_TRUE(std::filesystem::exists(materials / (texture + "_normal.png")));
+        EXPECT_TRUE(std::filesystem::exists(materials / (texture + "_orm.png")));
+    }
 
     constexpr std::array<std::string_view, 5> kFingers{"thumb", "index", "middle", "ring",
                                                        "pinky"};
@@ -165,14 +203,28 @@ TEST(ViewmodelAssets, AuthoredRigsContainWeightedArmsHandsAndFiveFingerChains) {
             << entry.path() << ": " << error;
         ASSERT_FALSE(model.vertices.empty()) << entry.path();
 
+        std::ifstream glb_file(entry.path(), std::ios::binary);
+        ASSERT_TRUE(glb_file) << entry.path();
+        const std::string glb_bytes{std::istreambuf_iterator<char>{glb_file}, {}};
+        bool has_ct_sleeve = false;
+        bool has_t_sleeve = false;
+        for (const ose::maps::SkinVertex& vertex : model.vertices) {
+            has_ct_sleeve |= vertex.team_variant == ose::maps::SkinVertex::TeamVariant::ct;
+            has_t_sleeve |= vertex.team_variant == ose::maps::SkinVertex::TeamVariant::t;
+        }
+        EXPECT_TRUE(has_ct_sleeve) << entry.path() << " has no CT sleeve mesh";
+        EXPECT_TRUE(has_t_sleeve) << entry.path() << " has no T sleeve mesh";
         for (const std::string_view side : {"l", "r"}) {
-            for (const std::string_view limb : {"upperarm", "forearm", "hand"}) {
-                std::string name = std::string{limb} + "_" + std::string{side};
-                int joint = ose::maps::find_joint(model, name);
-                if (joint < 0 && limb == "forearm") {
-                    name = "lowerarm_" + std::string{side};
-                    joint = ose::maps::find_joint(model, name);
-                }
+            const std::string lowerarm_name = "lowerarm_" + std::string{side};
+            const std::string legacy_name = "forearm_" + std::string{side};
+            EXPECT_NE(glb_bytes.find("\"" + lowerarm_name + "\""), std::string::npos)
+                << entry.path() << " has no canonical " << lowerarm_name << " joint";
+            EXPECT_EQ(glb_bytes.find("\"" + legacy_name + "\""), std::string::npos)
+                << entry.path() << " still exports legacy " << legacy_name;
+
+            for (const std::string_view limb : {"upperarm", "lowerarm", "hand"}) {
+                const std::string name = std::string{limb} + "_" + std::string{side};
+                const int joint = ose::maps::find_joint(model, name);
                 ASSERT_GE(joint, 0) << entry.path() << " missing " << name;
                 EXPECT_TRUE(has_weighted_vertices(model, joint))
                     << entry.path() << " has no vertices weighted to " << name;

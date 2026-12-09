@@ -5,7 +5,7 @@ build_arms(weapon_meshes, hands) -> (bones, mesh)
   weapon_meshes: weapon objects already in view space (right +X, forward +Y, up +Z, camera at 0).
   hands: {"r"|"l": dict(grip=Vector, fingers=Vector, palm=Vector, shoulder=Vector, pole=Vector)}
          grip: palm centre; fingers: wrist->knuckle direction; palm: palm normal (toward the gun).
-  bones: [(name, head, tail, z_axis, parent_name)] in view space ("lowerarm" renamed "forearm").
+  bones: [(name, head, tail, z_axis, parent_name)] in view space.
   mesh:  sleeve + glove arm mesh with vertex groups named after those bones.
 """
 import math
@@ -800,8 +800,6 @@ def build_arms(weapon_meshes, hands, part_boxes=None):
     for g in list(mesh.vertex_groups):
         if g.name not in bone_names or not g.name.startswith(KEEP):
             mesh.vertex_groups.remove(g)
-        elif g.name.startswith("lowerarm"):
-            g.name = g.name.replace("lowerarm", "forearm")
     # Materials: glove on hands/fingers, sleeve elsewhere.
     sleeve = bpy.data.materials.get("os_arms_sleeve") or bpy.data.materials.new("os_arms_sleeve")
     glove = bpy.data.materials.get("os_arms_glove") or bpy.data.materials.new("os_arms_glove")
@@ -829,9 +827,8 @@ def build_arms(weapon_meshes, hands, part_boxes=None):
     for b in rig.data.bones:
         if b.name.startswith(KEEP):
             parent = b.parent.name if b.parent and b.parent.name.startswith(KEEP) else None
-            rename = lambda n: n.replace("lowerarm", "forearm") if n else n  # noqa: E731
-            bones.append((rename(b.name), b.head_local.copy(), b.tail_local.copy(),
-                          b.matrix_local.to_3x3().col[2].copy(), rename(parent)))
+            bones.append((b.name, b.head_local.copy(), b.tail_local.copy(),
+                          b.matrix_local.to_3x3().col[2].copy(), parent))
     mesh.modifiers.clear()
     mesh.parent = None
     for o in [rig] + targets:

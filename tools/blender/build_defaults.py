@@ -161,7 +161,7 @@ def mannequin_body(arm, mats):
             ("upperarm_" + side, arm_segment("upperarm_" + side, head_of("upperarm_" + side),
                                              tail_of("upperarm_" + side), 0.05, body)),
             ("lowerarm_" + side, blob("elbow_" + side, head_of("lowerarm_" + side), (0.047,) * 3, joint)),
-            ("lowerarm_" + side, arm_segment("forearm_" + side, head_of("lowerarm_" + side),
+            ("lowerarm_" + side, arm_segment("lowerarm_" + side, head_of("lowerarm_" + side),
                                              tail_of("lowerarm_" + side), 0.042, body)),
             ("hand_" + side, blob("glove_" + side, head_of("hand_" + side) + Vector((0.012, 0, -0.045)),
                                   (0.022, 0.04, 0.05), mats["gear"])),
@@ -576,6 +576,16 @@ def textured_material(name, base_rgb, metallic, rough_base, seed, wear=0.0):
     bsdf.inputs["Metallic"].default_value = metallic
     m.diffuse_color = (*base_rgb, 1.0)
     return m
+
+
+def viewmodel_sleeve_material(team):
+    if team == "ct":
+        name, color, seed = "os_viewmodel_sleeve_ct", (0.16, 0.22, 0.34), 83
+    elif team == "t":
+        name, color, seed = "os_viewmodel_sleeve_t", (0.28, 0.30, 0.17), 97
+    else:
+        raise ValueError(f"unknown viewmodel sleeve team: {team}")
+    return bpy.data.materials.get(name) or textured_material(name, color, 0.0, 0.82, seed)
 
 
 def finish_material(name, kind, base_rgb, metallic, rough_base, seed):
@@ -1032,7 +1042,7 @@ def arm_chain(eb, side, hand_pos, root, shoulder=None):
     mid = (shoulder + hand_pos) * 0.5
     elbow = mid + Vector((0.08 * sign, 0.0, -0.12))  # bent outward and down
     up = eb.new("upperarm_" + side); up.head, up.tail, up.parent = shoulder, elbow, root
-    fo = eb.new("forearm_" + side); fo.head, fo.tail, fo.parent, fo.use_connect = elbow, hand_pos, up, True
+    fo = eb.new("lowerarm_" + side); fo.head, fo.tail, fo.parent, fo.use_connect = elbow, hand_pos, up, True
     hd = rig_bone(eb, "hand_" + side, hand_pos, fo, 0.09, deform=True)
     pole = rig_bone(eb, "pole_" + side, elbow + Vector((0.25 * sign, 0.0, -0.25)), root)
     return up, fo, hd, pole
@@ -1224,7 +1234,6 @@ def build_viewmodel_rig(weapon_id, parts_fn, roles, grip_r, grip_l, bones, clips
     if not keep_scene:
         reset()
     m = materials() if materials else textured_weapon_materials()
-    sleeve = material("os_arms_sleeve", (0.10, 0.11, 0.12), 0.85)
     glove = material("os_arms_glove", (0.03, 0.03, 0.03), 0.7)
     groups = {"weapon": []}
     part_boxes = {}
@@ -1294,8 +1303,8 @@ def build_viewmodel_rig(weapon_id, parts_fn, roles, grip_r, grip_l, bones, clips
             b.align_roll(z_axis)
             b.parent = eb[parent] if parent else root
         # IK targets sit at the wrists so the rest pose is exactly the baked grip.
-        rig_bone(eb, "ik_hand_r", eb["forearm_r"].tail, weapon, 0.09)
-        rig_bone(eb, "ik_hand_l", eb["forearm_l"].tail, weapon, 0.09)
+        rig_bone(eb, "ik_hand_r", eb["lowerarm_r"].tail, weapon, 0.09)
+        rig_bone(eb, "ik_hand_l", eb["lowerarm_l"].tail, weapon, 0.09)
     else:
         rig_bone(eb, "ik_hand_r", grip_r, weapon, 0.09)
         rig_bone(eb, "ik_hand_l", grip_l, weapon, 0.09)
@@ -1306,7 +1315,7 @@ def build_viewmodel_rig(weapon_id, parts_fn, roles, grip_r, grip_l, bones, clips
     rest = {name: (b.head.copy(), b.tail.copy()) for name, b in eb.items()}
     bpy.ops.object.mode_set(mode='POSE')
     for side in ("r", "l"):
-        ik = arm.pose.bones["forearm_" + side].constraints.new('IK')
+        ik = arm.pose.bones["lowerarm_" + side].constraints.new('IK')
         ik.target, ik.subtarget = arm, "ik_hand_" + side
         if not fp:
             ik.pole_target, ik.pole_subtarget = arm, "pole_" + side
@@ -1318,15 +1327,15 @@ def build_viewmodel_rig(weapon_id, parts_fn, roles, grip_r, grip_l, bones, clips
             cr.target_space = cr.owner_space = 'LOCAL'
     bpy.ops.object.mode_set(mode='OBJECT')
 
-    # Arms: sleeves on the arm bones, gloved hands (palm + finger block + thumb) on the hands.
-    arm_meshes = [fp[1]] if fp else []
+    # Replace the shared sleeve surface with team-specific geometry and keep gloves shared.
+    import viewmodel_sleeves
+    arm_meshes = []
+    if fp:
+        viewmodel_sleeves.remove_shared_sleeve(fp[1])
+        arm_meshes.append(fp[1])
+    arm_meshes.extend(viewmodel_sleeves.build_team_sleeves(rest, viewmodel_sleeve_material))
+
     for side in (() if fp else ("r", "l")):
-        sign = 1.0 if side == "r" else -1.0
-        for bone, radius, mat in (("upperarm_" + side, 0.040, sleeve), ("forearm_" + side, 0.029, sleeve)):
-            head, tail = rest[bone]
-            seg = arm_segment(bone + "_mesh", head, tail, radius, mat)
-            skin_rigid(seg, bone)
-            arm_meshes.append(seg)
         head, _ = rest["hand_" + side]
         # Palm: back of the hand to the right of the grip (right) / under the handguard (left).
         palm_size, palm_offset = (((0.026, 0.075, 0.080), (0.030, 0.0, -0.018)) if side == "r"

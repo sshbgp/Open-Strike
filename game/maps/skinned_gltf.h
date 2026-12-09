@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ose::maps {
@@ -14,6 +15,8 @@ struct SkinVertex {
     GeometryVertex vertex;
     std::array<std::uint32_t, 4> joints{};
     std::array<float, 4> weights{};
+    enum class TeamVariant : std::uint8_t { shared, ct, t };
+    TeamVariant team_variant = TeamVariant::shared;
 };
 
 enum class AnimationPath {
@@ -58,6 +61,7 @@ struct SkinnedModel {
 // Loads a skinned glTF 2.0 mesh, skeleton and animation clips.
 [[nodiscard]] bool load_skinned_gltf(const std::string& path, SkinnedModel& model,
                                      std::string& error);
+[[nodiscard]] std::string canonical_skin_joint_name(std::string_view name);
 
 // Computes the final skinning matrices for a clip/time. Each matrix is
 // column-major, matching glTF and the renderer's palette layout.

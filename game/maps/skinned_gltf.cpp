@@ -195,6 +195,15 @@ void append_skinned_primitive(const cgltf_primitive& primitive, const cgltf_floa
         std::string_view{primitive.material->name}.starts_with("os_")) {
         layer = static_cast<float>(std::max(0, material_layer_index(primitive.material->name)));
     }
+    SkinVertex::TeamVariant team_variant = SkinVertex::TeamVariant::shared;
+    if (primitive.material != nullptr && primitive.material->name != nullptr) {
+        const std::string_view material_name{primitive.material->name};
+        if (material_name.ends_with("viewmodel_sleeve_ct")) {
+            team_variant = SkinVertex::TeamVariant::ct;
+        } else if (material_name.ends_with("viewmodel_sleeve_t")) {
+            team_variant = SkinVertex::TeamVariant::t;
+        }
+    }
 
     for (cgltf_size i = 0; i < positions->count; ++i) {
         std::array<cgltf_float, 3> position{};
@@ -228,6 +237,7 @@ void append_skinned_primitive(const cgltf_primitive& primitive, const cgltf_floa
         vertex.vertex.material = layer;
         vertex.vertex.u = uv[0];
         vertex.vertex.v = uv[1];
+        vertex.team_variant = team_variant;
         for (int j = 0; j < 4; ++j) {
             vertex.joints[static_cast<std::size_t>(j)] = joint_values[j];
             vertex.weights[static_cast<std::size_t>(j)] = weight_values[j];
@@ -590,6 +600,16 @@ void apply_body_pose(const SkinnedModel& model, std::vector<Mat4>& world, const 
 
 } // namespace
 
+std::string canonical_skin_joint_name(std::string_view name) {
+    if (name == "forearm_l") {
+        return "lowerarm_l";
+    }
+    if (name == "forearm_r") {
+        return "lowerarm_r";
+    }
+    return std::string{name};
+}
+
 bool load_skinned_gltf(const std::string& path, SkinnedModel& model, std::string& error) {
     cgltf_options options{};
     cgltf_data* data = nullptr;
@@ -615,7 +635,8 @@ bool load_skinned_gltf(const std::string& path, SkinnedModel& model, std::string
     for (cgltf_size i = 0; i < skin->joints_count; ++i) {
         const cgltf_node* node = skin->joints[i];
         SkinJoint joint;
-        joint.name = node->name != nullptr ? node->name : "joint_" + std::to_string(i);
+        joint.name = canonical_skin_joint_name(
+            node->name != nullptr ? node->name : "joint_" + std::to_string(i));
         joint.parent = parent_joint_index(skin, node);
         if (node->has_translation) {
             joint.bind_translation = {node->translation[0], node->translation[1],

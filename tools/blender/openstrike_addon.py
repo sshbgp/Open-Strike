@@ -227,7 +227,9 @@ def export_material_textures(material, asset_id, materials_dir):
     base_image, _ = linked_image(bsdf.inputs["Base Color"])
     if base_image is None:
         return None  # plain colour: the game uses the Base Color value, no layer needed
-    key = f"{asset_id}_{material_key(material.name)}"
+    key = material_key(material.name)
+    if not key.startswith("viewmodel_sleeve_"):
+        key = f"{asset_id}_{key}"
     os.makedirs(materials_dir, exist_ok=True)
     base = image_pixels(base_image)
     base[:, :, 3] = 1.0

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <string_view>
+#include <utility>
 
 namespace ose::viewmodel {
 namespace {
@@ -18,7 +19,30 @@ constexpr Vec3 kTSleeveColor{0.27f, 0.24f, 0.15f};
 
 void apply_sleeve_variant(maps::SkinnedModel& model, Team team) {
     const Vec3 color = team == Team::t ? kTSleeveColor : kCtSleeveColor;
+    const auto selected_variant =
+        team == Team::t ? maps::SkinVertex::TeamVariant::t : maps::SkinVertex::TeamVariant::ct;
+    std::vector<std::uint32_t> visible_indices;
+    visible_indices.reserve(model.indices.size());
+    for (std::size_t i = 0; i + 2 < model.indices.size(); i += 3) {
+        const std::array<std::uint32_t, 3> triangle{model.indices[i], model.indices[i + 1],
+                                                    model.indices[i + 2]};
+        const bool visible = std::all_of(triangle.begin(), triangle.end(), [&](std::uint32_t index) {
+            if (index >= model.vertices.size()) {
+                return false;
+            }
+            const maps::SkinVertex::TeamVariant variant = model.vertices[index].team_variant;
+            return variant == maps::SkinVertex::TeamVariant::shared || variant == selected_variant;
+        });
+        if (visible) {
+            visible_indices.insert(visible_indices.end(), triangle.begin(), triangle.end());
+        }
+    }
+    model.indices = std::move(visible_indices);
+
     for (maps::SkinVertex& vertex : model.vertices) {
+        if (vertex.team_variant != maps::SkinVertex::TeamVariant::shared) {
+            continue;
+        }
         float sleeve_weight = 0.0f;
         for (std::size_t i = 0; i < vertex.joints.size(); ++i) {
             const std::uint32_t joint = vertex.joints[i];
