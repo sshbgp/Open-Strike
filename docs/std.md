@@ -13,5 +13,6 @@ Read these before starting new work.
 Also useful:
 - [code.md](code.md) — coding style
 - [decisions.md](decisions.md) — frozen technical decisions
+- [engine.md](engine.md) — engine gaps and priorities
 - [todo-vm.md](todo-vm.md) — viewmodel tasks
 - [weapon-std.md](weapon-std.md) — weapon quality bar
