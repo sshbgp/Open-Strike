@@ -1,7 +1,6 @@
 #pragma once
 
 #include "engine/input/input.h"
-#include "engine/movement/movement.h"
 #include "engine/networking/udp_socket.h"
 #include "engine/platform/platform.h"
 
@@ -34,7 +33,6 @@ struct ClientOptions {
     int benchmark_warmup = 120;
     std::string benchmark_out;
     std::string screenshot_path;
-    MovementProfile movement_profile = MovementProfile::csgo_inspired;
     std::vector<std::string> startup_commands;
 };
 

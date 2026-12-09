@@ -19,7 +19,6 @@ namespace {
 using ose::CollisionWorld;
 using ose::Movement;
 using ose::MovementInput;
-using ose::MovementProfile;
 using ose::MovementRules;
 using ose::MovementState;
 using ose::Vec3;
@@ -184,33 +183,29 @@ void run_scenario(const Scenario& scenario, const MovementRules& rules) {
 
 int main(int argc, char** argv) {
     std::string_view only;
-    MovementProfile profile = MovementProfile::csgo_inspired;
     bool bench = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};
         if (arg == "--scenario" && i + 1 < argc) {
             only = argv[++i];
-        } else if (arg == "--profile" && i + 1 < argc) {
-            const std::string_view name{argv[++i]};
-            if (!ose::movement_profile_from_name(name, profile)) {
-                std::fprintf(stderr, "unknown movement profile: %.*s\n",
-                             static_cast<int>(name.size()), name.data());
-                return 1;
+        } else if (arg == "--profile") {
+            if (i + 1 < argc) {
+                ++i;
             }
+            std::fprintf(stderr, "movement profiles are disabled; using CS2 rules\n");
         } else if (arg == "--bench") {
             bench = true;
         } else if (arg == "--help") {
-            std::printf("usage: movement_lab [--scenario NAME] [--profile NAME] [--bench]\n");
+            std::printf("usage: movement_lab [--scenario NAME] [--bench]\n");
             std::printf("scenarios: accelerate friction counter_strafe jump "
                         "air_strafe crouch_jump jump_hold wall_stop\n");
-            std::printf("profiles: csgo cs2 openstrike\n");
             return 0;
         }
     }
 
-    MovementRules rules = ose::make_movement_rules(profile);
+    MovementRules rules = ose::make_movement_rules();
     rules.fixed_dt = kTick;
-    std::fprintf(stderr, "movement profile: %s\n", ose::movement_profile_name(profile));
+    std::fprintf(stderr, "movement rules: CS2\n");
 
     if (bench) {
         CollisionWorld world;

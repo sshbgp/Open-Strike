@@ -183,10 +183,9 @@ skinning, budgets) and lists each material's base / normal / ORM texture files (
 
 ## Movement Lab (Tools > Movement Lab)
 
-Sliders for gravity, accelerate, friction and air accelerate, auto-bunnyhop and the speed cap,
-with CS2 / Surf / Climb presets. **Launch test game** starts the game on a map with the control
-port open; every change is then applied live, and the panel shows the player's speed and top
-speed as you move.
+Sliders for gravity, accelerate, friction and air accelerate using the standard movement rules.
+**Launch test game** starts the game on a map with the control port open; every change is then
+applied live, and the panel shows the player's speed and top speed as you move.
 
 ### Grip editor (Hands)
 

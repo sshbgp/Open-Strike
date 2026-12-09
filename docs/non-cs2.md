@@ -1,43 +1,23 @@
-# Non-CS2 features
+# Non-CS2 feature status
 
-Things currently in the code that are **not** in CS2. Decide to keep, hide, or remove.
+The competitive client should expose only the standard CS2-style movement and match flow.
 
-## Movement
+## Removed or hidden
 
-| Feature | Location | Notes |
-|---------|----------|-------|
-| `MovementProfile::csgo_inspired` | `engine/movement/movement.h` | Old profile |
-| `MovementProfile::openstrike_experimental` | `engine/movement/movement.h` | More air control, faster pace |
-| `auto_bhop` | `engine/movement/movement.h` | Auto bunnyhop (CS2 has speed cap) |
-| `enable_bunnyhopping` | `engine/movement/movement.h` | Removes jump speed cap |
-| `apply_deadstrafe` | `engine/movement/movement.h` | Optional Source quirk |
+| Feature | Status |
+|---------|--------|
+| Alternate movement profiles | Removed; client, server, and movement lab always use the standard rules. Legacy `--profile` arguments warn and are ignored. |
+| Auto bunnyhop, unrestricted bunnyhopping, deadstrafe | Removed from movement rules and runtime controls. Jump remains edge-triggered and speed-capped. |
+| Surf/KZ sessions, timers, checkpoints, and commands | Removed from client session flow. `surf_`, `kz_`, and `bhop_` map names no longer select special modes. |
+| `timer_zone` map metadata | Still parsed for legacy file compatibility, but no runtime timer consumes it. |
+| Movement Lab Surf/Climb presets | Removed; the air-acceleration control is limited to the standard range. |
 
-Default should be CS2-style movement only.
+## Retained
 
-## Map / game modes
+| Feature | Status |
+|---------|--------|
+| `aim_` / `training_` maps and `bot_spawn` entities | Retained for practice sessions. |
+| Training panel and cheat helpers | Practice-oriented; continue to gate gameplay cheats with `sv_cheats`. |
+| Competitive rules (MR12, bomb, economy) | Retained. |
 
-| Feature | Location | Notes |
-|---------|----------|-------|
-| `surf_` maps | `game/client/main.cpp`, `wmap_loader.h` | Surf mode |
-| `kz_` / `bhop_` maps | `game/client/main.cpp`, `wmap_loader.h` | Climb / KZ mode |
-| `aim_` / `training_` maps | `wmap_loader.h` | Aim training maps |
-| `timer_zone` entity | `docs/map-format.md` | Climb/surf timer |
-| `bot_spawn` entity | `docs/map-format.md` | Aim-training targets |
-| SessionMode::surf / SessionMode::kz | `game/client/main.cpp` | Non-competitive modes |
-
-CS2 has no surf or KZ. Aim training is practice-only.
-
-## UI / practice
-
-| Feature | Location | Notes |
-|---------|----------|-------|
-| Training panel | `game/ui/training.cpp` | aim_botz-style panel |
-| Practice / infinite ammo helpers | various | Keep only behind `sv_cheats` |
-
-## Recommendation
-
-- **Remove or hide**: surf, KZ, experimental movement profiles, auto_bhop, deadstrafe.
-- **Keep behind cheats**: aim training bots, noclip, god, infinite ammo.
-- **Keep**: competitive rules (MR12, bomb, economy) — these match CS2.
-
-Update this list when you remove or decide on a feature.
+Update this list when the status of a feature changes.

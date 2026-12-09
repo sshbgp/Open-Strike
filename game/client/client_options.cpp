@@ -47,11 +47,11 @@ ClientOptions parse_client_options(int argc, char** argv) {
             options.force_buy_menu = true;
         } else if (arg == "--console") {
             options.start_console = true;
-        } else if (arg == "--profile" && i + 1 < argc) {
-            const std::string_view name{argv[++i]};
-            if (!movement_profile_from_name(name, options.movement_profile)) {
-                log::warn("Unknown movement profile: {}", name);
+        } else if (arg == "--profile") {
+            if (i + 1 < argc) {
+                ++i;
             }
+            log::warn("Movement profiles are disabled; CS2 movement rules are always used");
         } else if (arg == "--exec" && i + 1 < argc) {
             options.startup_commands.emplace_back(argv[++i]);
         } else if (arg == "--benchmark") {

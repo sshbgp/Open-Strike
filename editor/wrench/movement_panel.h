@@ -15,8 +15,6 @@ class MovementPanel {
     float accelerate_ = 5.5f;
     float friction_ = 5.2f;
     float air_accelerate_ = 12.0f;
-    bool auto_bhop_ = false;
-    bool enable_bhop_ = false;
     std::string map_ = "default";
     std::string status_;
     float poll_ = 0.0f;

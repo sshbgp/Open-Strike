@@ -72,7 +72,6 @@ int main(int argc, char** argv) {
     // Match rules come from cfg files; launch options and "+cvar value" pairs override them.
     std::string cfg_path = "cfg/server.cfg";
     std::vector<std::pair<std::string, std::string>> cvar_overrides;
-    MovementProfile movement_profile = MovementProfile::csgo_inspired;
 
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg{argv[i]};
@@ -101,16 +100,16 @@ int main(int argc, char** argv) {
             cfg_path = argv[++i];
         } else if (arg.size() > 1 && arg.front() == '+' && i + 1 < argc) {
             cvar_overrides.emplace_back(std::string{arg.substr(1)}, argv[++i]);
-        } else if (arg == "--profile" && i + 1 < argc) {
-            const std::string_view name{argv[++i]};
-            if (!movement_profile_from_name(name, movement_profile)) {
-                log::warn("Unknown movement profile: {}", name);
+        } else if (arg == "--profile") {
+            if (i + 1 < argc) {
+                ++i;
             }
+            log::warn("Movement profiles are disabled; CS2 movement rules are always used");
         } else if (arg == "--help") {
             log::info("usage: openstrike_server [--port N] [--tick N] "
                       "[--snapshot-rate N] [--max-clients N] [--freeze-time S] "
                       "[--round-time S] [--bomb-timer S] [--round-end-delay S] "
-                      "[--starting-money N] [--profile csgo|cs2|openstrike] [--map PATH] "
+                      "[--starting-money N] [--map PATH] "
                       "[--cfg PATH] [+cvar value ...]");
             return 0;
         }
@@ -129,9 +128,8 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    MovementRules rules = make_movement_rules(movement_profile);
+    MovementRules rules = make_movement_rules();
     rules.fixed_dt = 1.0f / static_cast<float>(tick_rate);
-    log::info("Movement profile: {}", movement_profile_name(movement_profile));
 
     maps::RuntimeMap runtime_map;
     bool has_map = false;

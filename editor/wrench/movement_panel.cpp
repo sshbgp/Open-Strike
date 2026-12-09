@@ -17,10 +17,8 @@ constexpr std::uint16_t kGamePort = 27900;
 
 std::string MovementPanel::commands() const {
     return std::format("sv_cheats 1;sv_gravity {:.1f};sv_accelerate {:.2f};sv_friction "
-                       "{:.2f};sv_airaccelerate {:.1f};"
-                       "sv_autobunnyhopping {};sv_enablebunnyhopping {}",
-                       gravity_, accelerate_, friction_, air_accelerate_, auto_bhop_ ? 1 : 0,
-                       enable_bhop_ ? 1 : 0);
+                       "{:.2f};sv_airaccelerate {:.1f}",
+                       gravity_, accelerate_, friction_, air_accelerate_);
 }
 
 void MovementPanel::draw(bool& open, float dt) {
@@ -61,22 +59,9 @@ void MovementPanel::draw(bool& open, float dt) {
     changed |= ImGui::SliderFloat("Gravity", &gravity_, 200.0f, 1600.0f, "%.0f");
     changed |= ImGui::SliderFloat("Accelerate", &accelerate_, 1.0f, 15.0f, "%.2f");
     changed |= ImGui::SliderFloat("Friction", &friction_, 0.0f, 10.0f, "%.2f");
-    changed |= ImGui::SliderFloat("Air accelerate", &air_accelerate_, 0.0f, 200.0f, "%.0f");
-    changed |= ImGui::Checkbox("Auto bunnyhop", &auto_bhop_);
-    ImGui::SameLine();
-    changed |= ImGui::Checkbox("No speed cap", &enable_bhop_);
+    changed |= ImGui::SliderFloat("Air accelerate", &air_accelerate_, 0.0f, 16.0f, "%.1f");
     if (ImGui::Button("CS2 defaults")) {
         *this = MovementPanel{};
-        changed = true;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Surf")) {
-        air_accelerate_ = 150.0f;
-        changed = true;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Climb")) {
-        air_accelerate_ = 100.0f;
         changed = true;
     }
     if (changed && connected_) { // live: the game applies the cvars on its next frame

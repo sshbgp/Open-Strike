@@ -61,7 +61,7 @@ TEST(MovementMath, GroundAccelerationAddsExpectedSpeed) {
 
 TEST(MovementMath, AirAccelerationHonoursWishSpeedCap) {
     Vec3 velocity{0.0f, 0.0f, 200.0f};
-    air_accelerate(velocity, {1.0f, 0.0f, 0.0f}, 250.0f, 12.0f, kDt, 30.0f, 1.0f);
+    air_accelerate(velocity, {1.0f, 0.0f, 0.0f}, 250.0f, 12.0f, kDt, 30.0f);
     EXPECT_NEAR(velocity.x, 12.0f * 250.0f * kDt, 0.01f);
     EXPECT_LT(velocity.x, 30.0f);
 }
@@ -187,9 +187,8 @@ TEST(Movement, JumpTickPreservesHorizontalSpeed) {
     EXPECT_NEAR(length_2d(step.state.velocity), 250.0f, 0.01f);
 }
 
-TEST(Movement, BunnyHopSpeedCapCanBeConfigured) {
-    MovementRules capped_rules = default_rules();
-    Movement movement{capped_rules};
+TEST(Movement, JumpSpeedCapLimitsCarrySpeed) {
+    Movement movement{default_rules()};
     CollisionWorld world;
     MovementState state;
     state.velocity = {300.0f, 0.0f, 0.0f};
@@ -198,35 +197,6 @@ TEST(Movement, BunnyHopSpeedCapCanBeConfigured) {
     jump.jump = true;
     const MovementStep capped = movement.step(state, jump, world);
     EXPECT_NEAR(length_2d(capped.state.velocity), 275.0f, 0.01f);
-
-    MovementRules free_rules = default_rules();
-    free_rules.enable_bunnyhopping = true;
-    Movement free_movement{free_rules};
-    const MovementStep free = free_movement.step(state, jump, world);
-    EXPECT_NEAR(length_2d(free.state.velocity), 300.0f, 0.01f);
-}
-
-TEST(Movement, BunnyHopChainDoesNotLoseGroundSpeed) {
-    MovementRules rules = default_rules();
-    rules.auto_bhop = true;
-    Movement movement{rules};
-    CollisionWorld world;
-    MovementState state;
-    state.position = {0.0f, 0.0f, 8.0f};
-    state.velocity = {250.0f, 0.0f, 0.0f};
-    state.grounded = false;
-
-    MovementInput jump;
-    jump.jump = true;
-    float minimum_speed = 250.0f;
-    for (int i = 0; i < 512; ++i) {
-        const MovementStep step = movement.step(state, jump, world);
-        state = step.state;
-        if (state.grounded) {
-            minimum_speed = std::min(minimum_speed, length_2d(state.velocity));
-        }
-    }
-    EXPECT_GT(minimum_speed, 245.0f);
 }
 
 TEST(Movement, CrouchJumpStartsAirborne) {
@@ -368,19 +338,8 @@ TEST(Movement, SimulationIsDeterministic) {
     EXPECT_EQ(a.velocity.z, b.velocity.z);
     EXPECT_EQ(a.grounded, b.grounded);
 }
-TEST(MovementProfiles, NamesAndParsing) {
-    EXPECT_STREQ(movement_profile_name(MovementProfile::csgo_inspired), "csgo");
-    EXPECT_STREQ(movement_profile_name(MovementProfile::cs2_inspired), "cs2");
-    EXPECT_STREQ(movement_profile_name(MovementProfile::openstrike_experimental), "openstrike");
-
-    MovementProfile parsed = MovementProfile::cs2_inspired;
-    ASSERT_TRUE(movement_profile_from_name("openstrike", parsed));
-    EXPECT_EQ(parsed, MovementProfile::openstrike_experimental);
-    EXPECT_FALSE(movement_profile_from_name("invalid", parsed));
-}
-
-TEST(MovementProfiles, CsgoMatchesRegressionBaseline) {
-    const MovementRules rules = make_movement_rules(MovementProfile::csgo_inspired);
+TEST(MovementRules, DefaultsMatchCurrentBaseline) {
+    const MovementRules rules = make_movement_rules();
     EXPECT_FLOAT_EQ(rules.max_speed, 250.0f);
     EXPECT_FLOAT_EQ(rules.accelerate, 5.5f);
     EXPECT_FLOAT_EQ(rules.friction, 5.2f);
@@ -391,38 +350,4 @@ TEST(MovementProfiles, CsgoMatchesRegressionBaseline) {
     EXPECT_FLOAT_EQ(rules.max_velocity, 3500.0f);
     EXPECT_FLOAT_EQ(rules.walk_speed_factor, 0.52f);
     EXPECT_FLOAT_EQ(rules.walkable_normal_z, 0.7f);
-    EXPECT_FALSE(rules.auto_bhop);
-    EXPECT_FALSE(rules.enable_bunnyhopping);
-    EXPECT_FLOAT_EQ(rules.bunnyhop_max_speed_factor, 1.1f);
-}
-
-TEST(MovementProfiles, OpenStrikeExperimentalIsDistinct) {
-    const MovementRules baseline = make_movement_rules(MovementProfile::csgo_inspired);
-    const MovementRules experimental =
-        make_movement_rules(MovementProfile::openstrike_experimental);
-    EXPECT_GT(experimental.max_speed, baseline.max_speed);
-    EXPECT_GT(experimental.air_accelerate, baseline.air_accelerate);
-    EXPECT_GT(experimental.air_max_wishspeed, baseline.air_max_wishspeed);
-    EXPECT_GT(experimental.jump_velocity, baseline.jump_velocity);
-    EXPECT_GT(experimental.step_height, baseline.step_height);
-}
-
-TEST(MovementProfiles, SameInputProducesDifferentProfiles) {
-    auto run = [](MovementProfile profile) {
-        MovementRules rules = make_movement_rules(profile);
-        rules.fixed_dt = kDt;
-        Movement movement{rules};
-        CollisionWorld world;
-        MovementState state;
-        MovementInput input;
-        input.wish_dir = {1.0f, 0.0f, 0.0f};
-        for (int i = 0; i < 256; ++i) {
-            state = movement.step(state, input, world).state;
-        }
-        return length_2d(state.velocity);
-    };
-
-    const float csgo_speed = run(MovementProfile::csgo_inspired);
-    const float experimental_speed = run(MovementProfile::openstrike_experimental);
-    EXPECT_GT(experimental_speed, csgo_speed);
 }

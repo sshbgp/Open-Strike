@@ -15,7 +15,7 @@ using namespace ose;
 constexpr float kMaxSpeed = 250.0f;
 
 struct Sim {
-    MovementRules rules = make_movement_rules(MovementProfile::csgo_inspired);
+    MovementRules rules = make_movement_rules();
     CollisionWorld world;
     Movement movement{rules};
     MovementState state;

@@ -186,7 +186,6 @@ int main(int argc, char** argv) {
     const bool force_buy_menu = options.force_buy_menu;
     const bool start_console = options.start_console;
     const bool explicit_map = options.explicit_map;
-    MovementProfile movement_profile = options.movement_profile;
     const std::vector<std::string>& startup_commands = options.startup_commands;
 
     const bool quick_start =
@@ -260,9 +259,8 @@ int main(int argc, char** argv) {
     log::info("Mouse: sensitivity {:.2f}, m_yaw {:.3f}, m_pitch {:.3f}, raw relative input",
               mouse_sensitivity, mouse_yaw, mouse_pitch);
 
-    MovementRules rules = make_movement_rules(movement_profile);
+    MovementRules rules = make_movement_rules();
     rules.fixed_dt = 1.0 / 128.0;
-    log::info("Movement profile: {}", movement_profile_name(movement_profile));
     Movement movement{rules};
 
     maps::RuntimeMap runtime_map;
@@ -299,11 +297,10 @@ int main(int argc, char** argv) {
         current_map_path = path;
         nav_dirty = true;
         log::info("Loaded map '{}' ({} brushes, {} T spawns, {} CT spawns, "
-                  "{} bombsites, {} props, {} lights, {} timer zones)",
+                  "{} bombsites, {} props, {} lights)",
                   runtime_map.name, runtime_map.brushes.size(), runtime_map.terrorist_spawns.size(),
                   runtime_map.counter_terrorist_spawns.size(), runtime_map.bombsites.size(),
-                  runtime_map.props.size(), runtime_map.lights.size(),
-                  runtime_map.timer_zones.size());
+                  runtime_map.props.size(), runtime_map.lights.size());
         for (const std::string& issue : maps::validate_runtime_map(runtime_map)) {
             log::warn("Map validation: {}", issue);
         }
@@ -934,10 +931,6 @@ int main(int argc, char** argv) {
             return "BOT DUEL";
         case SessionMode::freeplay:
             return "FREE ROAM";
-        case SessionMode::surf:
-            return "SURF";
-        case SessionMode::kz:
-            return "KZ";
         case SessionMode::competitive:
             return "COMPETITIVE";
         case SessionMode::none:
@@ -986,22 +979,6 @@ int main(int argc, char** argv) {
     Vec3 lobby_anchor{};
     float lobby_yaw = 0.0f;
     float pause_appear = 0.0f;
-    struct RunTimer {
-        bool in_start = false;
-        bool running = false;
-        bool finished = false;
-        double started = 0.0;
-        double last_time = -1.0;
-        double best_time = -1.0;
-        bool has_checkpoint = false;
-        Vec3 checkpoint{};
-        float checkpoint_yaw = 0.0f;
-        int checkpoints = 0;
-        int teleports = 0;
-        double message_until = 0.0;
-        std::string message;
-    } run;
-
     const auto session_has_combat = [&]() {
         return session == SessionMode::deathmatch || session == SessionMode::team_deathmatch ||
                session == SessionMode::duel;
@@ -1160,18 +1137,6 @@ int main(int argc, char** argv) {
         }
         bot_animations.assign(bot_manager.bots().size(), maps::AnimationStateMachine(0.15f));
     };
-    const auto default_map_for = [](SessionMode mode) -> std::string {
-        switch (mode) {
-        case SessionMode::practice:
-            return "assets/maps/default.wmap";
-        case SessionMode::surf:
-            return "assets/maps/default.wmap";
-        case SessionMode::kz:
-            return "assets/maps/default.wmap";
-        default:
-            return "assets/maps/default.wmap";
-        }
-    };
     const auto start_session = [&](SessionMode mode, std::string path) -> bool {
         grenades.clear();
         last_flash_serial = -1;
@@ -1182,24 +1147,13 @@ int main(int argc, char** argv) {
         }
         stop_listen();
         if (path.empty()) {
-            path = default_map_for(mode);
+            path = "assets/maps/default.wmap";
         }
         if (path != current_map_path && !load_map(path)) {
             return false;
         }
         session = mode;
-        {
-            // Movement-mode server settings (live-editable from the console afterwards).
-            const bool surf_mode = mode == SessionMode::surf;
-            const bool kz_mode = mode == SessionMode::kz;
-            (void)console.set_cvar("sv_airaccelerate",
-                                   surf_mode ? "150"
-                                   : kz_mode ? "100"
-                                             : "12",
-                                   true);
-            (void)console.set_cvar("sv_autobunnyhopping", surf_mode ? "1" : "0", true);
-            (void)console.set_cvar("sv_enablebunnyhopping", surf_mode || kz_mode ? "1" : "0", true);
-        }
+        (void)console.set_cvar("sv_airaccelerate", "12", true);
         practice_mode = mode == SessionMode::practice || session_has_combat();
         main_menu_open = false;
         settings_open = false;
@@ -1208,13 +1162,9 @@ int main(int argc, char** argv) {
         training_open = false;
         pause_open = false;
         kill_feed.clear();
-        run = RunTimer{};
         bot_manager.clear();
         bot_animations.clear();
         reset_local_player();
-        if (mode == SessionMode::surf || mode == SessionMode::kz) {
-            (void)loadout.select(WeaponSlot::melee);
-        }
         configure_bots();
         if (mode == SessionMode::competitive) {
             std::string start_error;
@@ -1255,15 +1205,10 @@ int main(int argc, char** argv) {
         console_open = false;
         place_local_player();
     };
-    // Launching straight into an aim/training map (e.g. --map aim_range) starts practice;
-    // surf_/kz_ maps start their timer modes.
+    // Launching straight into an aim/training map (e.g. --map aim_range) starts practice.
     if (!network && has_map && main_menu_open == false) {
         if (!runtime_map.bot_spawns.empty()) {
             start_local(true);
-        } else if (runtime_map.name.starts_with("surf_")) {
-            (void)start_session(SessionMode::surf, current_map_path);
-        } else if (runtime_map.name.starts_with("kz_")) {
-            (void)start_session(SessionMode::kz, current_map_path);
         } else {
             (void)start_session(SessionMode::freeplay, current_map_path);
         }
@@ -1947,9 +1892,7 @@ int main(int argc, char** argv) {
                              });
 
     // --- CS-style gameplay commands -------------------------------------------------------
-    add_cvar("sv_airaccelerate", "12", "Air acceleration (surf 150, kz 100)", CvarFlags::cheat);
-    add_cvar("sv_autobunnyhopping", "0", "Hold jump to bunnyhop", CvarFlags::cheat);
-    add_cvar("sv_enablebunnyhopping", "0", "Remove the bunnyhop speed cap", CvarFlags::cheat);
+    add_cvar("sv_airaccelerate", "12", "Air acceleration", CvarFlags::cheat);
     add_cvar("bot_quota", "7", "Bots in deathmatch");
     add_cvar("aim_bot_motion", "0", "Practice targets: 0 map, 1 still, 2 strafe (A/D), 3 run");
     add_cvar("aim_bot_speed", "1", "Practice target movement speed scale (0.25-2)");
@@ -1999,8 +1942,7 @@ int main(int argc, char** argv) {
     };
     console.register_command(
         "start_mode",
-        "Start a mode: start_mode <competitive|deathmatch|tdm|duel|practice|freeplay|surf|kz> "
-        "[map]",
+        "Start a mode: start_mode <competitive|deathmatch|tdm|duel|practice|freeplay> [map]",
         [&, map_path_for](Console& c, const std::vector<std::string>& args) {
             static const std::map<std::string, SessionMode> kModes{
                 {"competitive", SessionMode::competitive},
@@ -2008,13 +1950,11 @@ int main(int argc, char** argv) {
                 {"tdm", SessionMode::team_deathmatch},
                 {"duel", SessionMode::duel},
                 {"practice", SessionMode::practice},
-                {"freeplay", SessionMode::freeplay},
-                {"surf", SessionMode::surf},
-                {"kz", SessionMode::kz}};
+                {"freeplay", SessionMode::freeplay}};
             const auto it = args.size() > 1 ? kModes.find(args[1]) : kModes.end();
             if (it == kModes.end()) {
                 c.print("usage: start_mode "
-                        "<competitive|deathmatch|tdm|duel|practice|freeplay|surf|kz> [map]");
+                        "<competitive|deathmatch|tdm|duel|practice|freeplay> [map]");
                 return;
             }
             const std::string path = args.size() > 2 ? map_path_for(args[2]) : current_map_path;
@@ -2025,12 +1965,6 @@ int main(int argc, char** argv) {
         const std::string base = std::filesystem::path{name}.stem().string();
         if (base.starts_with("aim_") || base.starts_with("training_")) {
             return SessionMode::practice;
-        }
-        if (base.starts_with("surf_")) {
-            return SessionMode::surf;
-        }
-        if (base.starts_with("kz_") || base.starts_with("bhop_")) {
-            return SessionMode::kz;
         }
         return console.get_int("bot_quota", 7) > 0 ? SessionMode::deathmatch
                                                    : SessionMode::freeplay;
@@ -2410,51 +2344,6 @@ int main(int argc, char** argv) {
     console.register_command("menu", "Leave the match and return to the main menu",
                              [&](Console&, const std::vector<std::string>&) { leave_to_menu(); });
 
-    // Surf / KZ timer commands (SourceMod-style names kept for muscle memory).
-    const auto restart_run = [&](Console& c, const std::vector<std::string>&) {
-        if (session != SessionMode::surf && session != SessionMode::kz) {
-            c.print("Timer commands work in surf / kz.");
-            return;
-        }
-        const double best = run.best_time;
-        run = RunTimer{};
-        run.best_time = best;
-        place_local_player();
-    };
-    const auto save_checkpoint = [&](Console& c, const std::vector<std::string>&) {
-        if (session != SessionMode::kz && session != SessionMode::surf) {
-            return;
-        }
-        if (!state.grounded) {
-            c.print("Checkpoints must be set on the ground.", ConsoleColor::warning);
-            return;
-        }
-        run.has_checkpoint = true;
-        run.checkpoint = state.position;
-        run.checkpoint_yaw = yaw_degrees;
-        ++run.checkpoints;
-        c.print(std::format("Checkpoint #{}", run.checkpoints));
-    };
-    const auto go_checkpoint = [&](Console& c, const std::vector<std::string>&) {
-        if (!run.has_checkpoint) {
-            c.print("No checkpoint.", ConsoleColor::warning);
-            return;
-        }
-        state = MovementState{};
-        state.position = run.checkpoint;
-        yaw_degrees = run.checkpoint_yaw;
-        ++run.teleports;
-    };
-    for (const char* name : {"restart", "sm_r", "sm_restart", "sm_start"}) {
-        console.register_command(name, "Surf/KZ: restart the run", restart_run);
-    }
-    for (const char* name : {"checkpoint", "sm_cp", "sm_checkpoint"}) {
-        console.register_command(name, "KZ: save a checkpoint", save_checkpoint);
-    }
-    for (const char* name : {"gocheck", "sm_tp", "sm_gocheck"}) {
-        console.register_command(name, "KZ: teleport to your checkpoint", go_checkpoint);
-    }
-
     std::string config_error;
     if (!console.exec_file(load_config_path.string(), config_error, true) &&
         !config_error.empty()) {
@@ -2724,14 +2613,10 @@ int main(int argc, char** argv) {
             wanted.accelerate = console.get_float("sv_accelerate", rules.accelerate);
             wanted.friction = console.get_float("sv_friction", rules.friction);
             wanted.air_accelerate = console.get_float("sv_airaccelerate", rules.air_accelerate);
-            wanted.auto_bhop = console.get_bool("sv_autobunnyhopping");
-            wanted.enable_bunnyhopping = console.get_bool("sv_enablebunnyhopping");
             const MovementRules& current = movement.rules();
             if (wanted.gravity != current.gravity || wanted.accelerate != current.accelerate ||
                 wanted.friction != current.friction ||
-                wanted.air_accelerate != current.air_accelerate ||
-                wanted.auto_bhop != current.auto_bhop ||
-                wanted.enable_bunnyhopping != current.enable_bunnyhopping) {
+                wanted.air_accelerate != current.air_accelerate) {
                 movement = Movement{wanted};
             }
         }
@@ -2912,70 +2797,6 @@ int main(int argc, char** argv) {
                             kill_feed.end());
             while (kill_feed.size() > 6) {
                 kill_feed.erase(kill_feed.begin());
-            }
-            // Movement-mode timer (surf / kz): start, checkpoint, reset and end triggers.
-            if (session == SessionMode::surf || session == SessionMode::kz) {
-                const Vec3 half = movement.hull_half_extents(state);
-                const Aabb hull{
-                    {state.position.x - half.x, state.position.y - half.y, state.position.z},
-                    {state.position.x + half.x, state.position.y + half.y,
-                     state.position.z + half.z * 2.0f}};
-                const auto overlaps = [&](const Aabb& zone) {
-                    return hull.min.x < zone.max.x && hull.max.x > zone.min.x &&
-                           hull.min.y < zone.max.y && hull.max.y > zone.min.y &&
-                           hull.min.z < zone.max.z && hull.max.z > zone.min.z;
-                };
-                bool in_start = false;
-                for (const maps::MapZone& zone : runtime_map.timer_zones) {
-                    if (!overlaps(zone.box)) {
-                        continue;
-                    }
-                    if (zone.property == "start") {
-                        in_start = true;
-                    } else if (zone.property == "end" && run.running) {
-                        run.running = false;
-                        run.finished = true;
-                        run.last_time = now - run.started;
-                        const bool record = run.best_time < 0.0 || run.last_time < run.best_time;
-                        if (record) {
-                            run.best_time = run.last_time;
-                        }
-                        run.message = std::format(
-                            "{} {:.3f}s{}", record ? "NEW BEST" : "FINISHED", run.last_time,
-                            session == SessionMode::kz ? std::format("  ({} TP)", run.teleports)
-                                                       : std::string{});
-                        run.message_until = now + 5.0;
-                        console.print(
-                            std::format("[timer] {} on {}", run.message, runtime_map.name),
-                            ConsoleColor::success);
-                    } else if (zone.property == "checkpoint" && session == SessionMode::surf &&
-                               run.running) {
-                        run.has_checkpoint = true;
-                        run.checkpoint = state.position;
-                        run.checkpoint_yaw = yaw_degrees;
-                    } else if (zone.property == "reset") {
-                        if (run.has_checkpoint) {
-                            state = MovementState{};
-                            state.position = run.checkpoint;
-                            yaw_degrees = run.checkpoint_yaw;
-                            ++run.teleports;
-                        } else {
-                            place_local_player();
-                            run.running = false;
-                        }
-                    }
-                }
-                if (in_start) {
-                    run.running = false;
-                    run.finished = false;
-                    run.has_checkpoint = false;
-                    run.checkpoints = 0;
-                    run.teleports = 0;
-                } else if (run.in_start && !run.running) {
-                    run.running = true;
-                    run.started = now;
-                }
-                run.in_start = in_start;
             }
         }
 
@@ -3487,7 +3308,6 @@ int main(int argc, char** argv) {
         renderer.set_low_latency(console.get_int("r_low_latency", 1));
         renderer.set_vsync(console.get_bool("vsync"));
         RenderViewmodel viewmodel_render;
-        viewmodel_controller.set_grip_for_weapon(loadout.weapon().def().id);
         viewmodel_controller.fov =
             std::clamp(console.get_float("viewmodel_fov", viewmodel_controller.fov), 54.0f, 68.0f);
         viewmodel_controller.offsets = {
@@ -4113,7 +3933,7 @@ int main(int argc, char** argv) {
                 hud.alive = local_alive;
                 hud.reloading = loadout.state().reloading;
                 hud.practice = session == SessionMode::practice;
-                hud.free_buy = session != SessionMode::surf && session != SessionMode::kz;
+                hud.free_buy = true;
                 hud.practice_kills = practice_bot_kills;
                 hud.practice_shots = practice_shots;
                 hud.practice_hits = practice_hits;
@@ -4334,40 +4154,6 @@ int main(int argc, char** argv) {
                 ImGui::GetForegroundDrawList()->AddText(
                     {ImGui::GetIO().DisplaySize.x - 260.0f, 120.0f}, IM_COL32(255, 255, 255, 230),
                     text.c_str());
-            }
-
-            // Movement-mode timer HUD.
-            if (!main_menu_open && (session == SessionMode::surf || session == SessionMode::kz)) {
-                namespace fe = ui::fe;
-                ImDrawList* draw = ImGui::GetForegroundDrawList();
-                const ImVec2 display = ImGui::GetIO().DisplaySize;
-                const double elapsed = run.running    ? now - run.started
-                                       : run.finished ? run.last_time
-                                                      : 0.0;
-                const int minutes = static_cast<int>(elapsed / 60.0);
-                const double seconds = elapsed - minutes * 60.0;
-                const std::string clock = std::format("{:02}:{:06.3f}", minutes, seconds);
-                const float w = 260.0f;
-                const ImVec2 min{display.x * 0.5f - w * 0.5f, display.y - 190.0f};
-                fe::glass(draw, min, {min.x + w, min.y + 74.0f}, 12.0f, fe::kGlassStrong);
-                fe::text_centered(draw, 1, 34.0f, {display.x * 0.5f, min.y + 30.0f},
-                                  run.running ? fe::kText
-                                              : (run.finished ? fe::kAccent : fe::kMuted),
-                                  clock.c_str());
-                const std::string sub =
-                    std::format("{}  {:.0f} u/s{}",
-                                run.running    ? "RUNNING"
-                                : run.in_start ? "IN START ZONE"
-                                               : "READY",
-                                length_2d(state.velocity),
-                                run.best_time > 0.0 ? std::format("   PB {:.3f}", run.best_time)
-                                                    : std::string{});
-                fe::text_centered(draw, 0, 13.0f, {display.x * 0.5f, min.y + 58.0f}, fe::kMuted,
-                                  sub.c_str());
-                if (now < run.message_until) {
-                    fe::text_centered(draw, 1, 28.0f, {display.x * 0.5f, display.y * 0.28f},
-                                      fe::kAccent, run.message.c_str());
-                }
             }
 
             if (settings_open) {

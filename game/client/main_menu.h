@@ -17,8 +17,6 @@ enum class SessionMode {
     team_deathmatch,
     duel,
     freeplay,
-    surf,
-    kz,
     competitive
 };
 

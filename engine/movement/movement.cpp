@@ -72,56 +72,8 @@ namespace {
 
 } // namespace
 
-const char* movement_profile_name(MovementProfile profile) {
-    switch (profile) {
-    case MovementProfile::csgo_inspired:
-        return "csgo";
-    case MovementProfile::cs2_inspired:
-        return "cs2";
-    case MovementProfile::openstrike_experimental:
-        return "openstrike";
-    }
-    return "csgo";
-}
-
-bool movement_profile_from_name(std::string_view name, MovementProfile& out) {
-    if (name == "csgo" || name == "csgo_inspired") {
-        out = MovementProfile::csgo_inspired;
-        return true;
-    }
-    if (name == "cs2" || name == "cs2_inspired") {
-        out = MovementProfile::cs2_inspired;
-        return true;
-    }
-    if (name == "openstrike" || name == "experimental") {
-        out = MovementProfile::openstrike_experimental;
-        return true;
-    }
-    return false;
-}
-
-MovementRules make_movement_rules(MovementProfile profile) {
-    MovementRules rules;
-    switch (profile) {
-    case MovementProfile::csgo_inspired:
-        // Baseline currently used by the engine and regression tests.
-        break;
-    case MovementProfile::cs2_inspired:
-        // CS2 currently shares the measured Source baseline. Keep this as a distinct
-        // profile so future measured CS2 deltas can be added without touching callers.
-        break;
-    case MovementProfile::openstrike_experimental:
-        // Deliberately experimental: more air control and a slightly faster pace.
-        rules.max_speed = 260.0f;
-        rules.accelerate = 5.75f;
-        rules.air_accelerate = 12.5f;
-        rules.air_max_wishspeed = 32.0f;
-        rules.jump_velocity = 305.0f;
-        rules.duck_time = 0.16f;
-        rules.step_height = 20.0f;
-        break;
-    }
-    return rules;
+MovementRules make_movement_rules() {
+    return {};
 }
 
 void apply_ground_friction(Vec3& velocity, float dt, const MovementRules& rules,
@@ -151,7 +103,7 @@ void accelerate(Vec3& velocity, const Vec3& wish_dir, float wish_speed, float ac
 }
 
 void air_accelerate(Vec3& velocity, const Vec3& wish_dir, float wish_speed, float accel, float dt,
-                    float wish_speed_cap, float surface_friction_multiplier) {
+                    float wish_speed_cap) {
     const float wish_speed_capped = std::min(wish_speed, wish_speed_cap);
     const float current = dot(velocity, wish_dir);
     const float add_speed = wish_speed_capped - current;
@@ -159,10 +111,8 @@ void air_accelerate(Vec3& velocity, const Vec3& wish_dir, float wish_speed, floa
         return;
     }
 
-    // The full wish_speed (not the capped value) scales acceleration, matching the
-    // classic Source air-acceleration model.
-    const float accel_speed =
-        std::min(accel * wish_speed * dt * surface_friction_multiplier, add_speed);
+    // Scale acceleration by requested speed while limiting the applied increment.
+    const float accel_speed = std::min(accel * wish_speed * dt, add_speed);
     velocity += wish_dir * accel_speed;
 }
 
@@ -235,16 +185,12 @@ MovementStep Movement::step(const MovementState& state, const MovementInput& inp
 
     const bool jump_edge = input.jump && !state.jump_held;
     out.state.jump_held = input.jump;
-    if (out.state.grounded && input.jump && (rules_.auto_bhop || jump_edge)) {
-        // CS:GO matchmaking caps horizontal speed carried into a jump at 1.1x
-        // base speed. Servers/KZ configs can enable unrestricted bunnyhopping.
-        if (!rules_.enable_bunnyhopping) {
-            const float speed = length_2d(out.state.velocity);
-            const float cap = rules_.max_speed * rules_.bunnyhop_max_speed_factor;
-            if (speed > cap && speed > 0.0001f) {
-                out.state.velocity.x *= cap / speed;
-                out.state.velocity.y *= cap / speed;
-            }
+    if (out.state.grounded && jump_edge) {
+        const float speed = length_2d(out.state.velocity);
+        const float cap = rules_.max_speed * 1.1f;
+        if (speed > cap && speed > 0.0001f) {
+            out.state.velocity.x *= cap / speed;
+            out.state.velocity.y *= cap / speed;
         }
         // Source adds the impulse to the current (half-gravity) vertical velocity
         // for a standing jump; a duck jump overwrites it.
@@ -263,14 +209,8 @@ MovementStep Movement::step(const MovementState& state, const MovementInput& inp
         accelerate(out.state.velocity, wish, wish_speed, rules_.accelerate, dt);
         out.state.velocity.z = 0.0f;
     } else {
-        float surface_multiplier = 1.0f;
-        if (rules_.apply_deadstrafe && out.state.velocity.z > 0.0f) {
-            // Source leaves surface friction at 0.25 after an upward-moving
-            // airborne categorisation; the next AirMove uses it.
-            surface_multiplier = 0.25f;
-        }
         air_accelerate(out.state.velocity, wish, wish_speed, rules_.air_accelerate, dt,
-                       rules_.air_max_wishspeed, surface_multiplier);
+                       rules_.air_max_wishspeed);
     }
 
     out.state.velocity.x =

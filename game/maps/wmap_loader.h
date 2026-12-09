@@ -76,7 +76,7 @@ struct RuntimeMap {
     std::vector<MapBotSpawn> bot_spawns;
     std::vector<MapZone> bombsites;
     std::vector<MapZone> buyzones;
-    // Movement-mode triggers (surf/kz): property "start", "end", "reset" or "checkpoint".
+    // Legacy metadata only; the client no longer runs surf/KZ timers.
     std::vector<MapZone> timer_zones;
     std::vector<MapLight> lights;
     std::vector<MapProp> props;
@@ -89,8 +89,7 @@ struct RuntimeMap {
 // Practice/aim maps ("aim_", "training_" or any map with practice-bot spawns) do not
 // need bombsites or buy zones; every other map is validated as a competitive map.
 [[nodiscard]] inline bool is_practice_map(const std::string& name, bool has_bot_spawns) {
-    return has_bot_spawns || name.starts_with("aim_") || name.starts_with("training_") ||
-           name.starts_with("surf_") || name.starts_with("kz_");
+    return has_bot_spawns || name.starts_with("aim_") || name.starts_with("training_");
 }
 
 inline void add_brush_to_collision(CollisionWorld& world, const MapBrush& brush) {

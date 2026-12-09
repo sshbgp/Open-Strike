@@ -157,6 +157,8 @@ TEST(WmapValidation, OnlyPracticeMapsSkipBombsites) {
     EXPECT_TRUE(has_bombsite_issue());
     map.name = "aim_test";
     EXPECT_FALSE(has_bombsite_issue());
+    EXPECT_FALSE(ose::maps::is_practice_map("surf_test", false));
+    EXPECT_FALSE(ose::maps::is_practice_map("kz_test", false));
     map.name = "custom_range";
     map.bot_spawns.push_back({});
     EXPECT_FALSE(has_bombsite_issue());

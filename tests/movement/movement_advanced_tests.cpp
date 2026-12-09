@@ -446,7 +446,7 @@ TEST(CollisionBvh, LargeWorldMatchesSmallWorldAndPreservesDynamicTail) {
     const std::size_t static_count = bvh_world.boxes().size();
     bvh_world.add_box({{64.0f, -16.0f, 0.0f}, {96.0f, 16.0f, 72.0f}});
 
-    Movement movement{make_movement_rules(MovementProfile::csgo_inspired)};
+    Movement movement{make_movement_rules()};
     MovementState state;
     state.position = {16.0f, 0.0f, 0.0f};
     state.grounded = true;
