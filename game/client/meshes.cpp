@@ -1,4 +1,5 @@
 #include "game/client/meshes.h"
+#include "game/viewmodel/sleeves.h"
 
 #include <algorithm>
 #include <cctype>
@@ -183,8 +184,11 @@ to_render_skinned_model(const ose::maps::SkinnedModel& model) {
     return target;
 }
 
-ose::RenderSkinnedModel to_authored_viewmodel_skinned_model(const ose::maps::SkinnedModel& model) {
-    return to_render_skinned_model(model); // first-person mapping keeps winding
+ose::RenderSkinnedModel to_authored_viewmodel_skinned_model(const ose::maps::SkinnedModel& model,
+                                                            ose::viewmodel::Team team) {
+    ose::maps::SkinnedModel team_model = model;
+    ose::viewmodel::apply_sleeve_variant(team_model, team);
+    return to_render_skinned_model(team_model); // first-person mapping keeps winding
 }
 
 std::vector<std::array<float, 16>> viewmodel_palette(const ose::maps::SkinnedModel& model,

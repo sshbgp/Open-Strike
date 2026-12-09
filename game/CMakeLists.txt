@@ -27,6 +27,7 @@ add_library(os_mapdoc STATIC
     maps/bsp.cpp
     viewmodel/skeleton.cpp
     viewmodel/viewmodel_controller.cpp
+    viewmodel/sleeves.cpp
 )
 
 target_include_directories(os_mapdoc PUBLIC ${PROJECT_SOURCE_DIR})

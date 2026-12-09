@@ -524,9 +524,29 @@ int main(int argc, char** argv) {
                    ? &viewmodel_rigs[shown_viewmodel]
                    : nullptr;
     };
+    const auto sync_viewmodel_team = [&]() {
+        viewmodel::Team team = viewmodel_controller.team;
+        if (network) {
+            if (network->team() == 1) {
+                team = viewmodel::Team::t;
+            } else if (network->team() == 2) {
+                team = viewmodel::Team::ct;
+            } else {
+                return;
+            }
+        }
+        if (team == viewmodel_controller.team) {
+            return;
+        }
+        viewmodel_controller.set_team(team);
+        if (const maps::SkinnedModel* rig = viewmodel_rig()) {
+            renderer.set_viewmodel_skinned(to_authored_viewmodel_skinned_model(*rig, team));
+        }
+    };
     double viewmodel_rig_checked = 0.0;
     std::filesystem::file_time_type viewmodel_rig_stamp{};
     const auto update_viewmodel = [&]() {
+        sync_viewmodel_team();
         // Hot reload: re-exporting the held weapon's viewmodel (e.g. from Blender) swaps it in.
         if (const double now = now_seconds();
             now - viewmodel_rig_checked > 1.0 && shown_viewmodel < viewmodel_rigs.size()) {
@@ -570,7 +590,8 @@ int main(int argc, char** argv) {
         viewmodel_animator = maps::ViewmodelAnimator{};
         std::vector<Vec3> muzzle_points;
         if (const maps::SkinnedModel* rig = viewmodel_rig()) {
-            RenderSkinnedModel skinned = to_authored_viewmodel_skinned_model(*rig);
+            RenderSkinnedModel skinned =
+                to_authored_viewmodel_skinned_model(*rig, viewmodel_controller.team);
             viewmodel_weapon_vertices.clear();
             for (const RenderSkinnedVertex& v : skinned.vertices) {
                 const std::size_t strongest = static_cast<std::size_t>(

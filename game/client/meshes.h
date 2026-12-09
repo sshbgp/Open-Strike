@@ -8,6 +8,7 @@
 #include "game/maps/map_geometry.h"
 #include "game/maps/skinned_gltf.h"
 #include "game/maps/viewmodel_animator.h"
+#include "game/viewmodel/viewmodel_controller.h"
 
 #include <glm/glm.hpp>
 #include <imgui.h>
@@ -35,7 +36,8 @@ to_authored_viewmodel_render_mesh(const ose::maps::GeometryMesh& geometry);
 // basis); viewmodel_palette maps the animated pose into viewmodel space, like the static
 // to_authored_viewmodel_render_mesh does for vertices.
 [[nodiscard]] ose::RenderSkinnedModel
-to_authored_viewmodel_skinned_model(const ose::maps::SkinnedModel& model);
+to_authored_viewmodel_skinned_model(const ose::maps::SkinnedModel& model,
+                                    ose::viewmodel::Team team);
 [[nodiscard]] std::vector<std::array<float, 16>>
 viewmodel_palette(const ose::maps::SkinnedModel& model,
                   const ose::maps::ViewmodelAnimator& animator);

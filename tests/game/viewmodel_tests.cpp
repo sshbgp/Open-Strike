@@ -1,5 +1,6 @@
 #include "game/maps/skinned_gltf.h"
 #include "game/viewmodel/skeleton.h"
+#include "game/viewmodel/sleeves.h"
 #include "game/viewmodel/viewmodel_controller.h"
 
 #include <gtest/gtest.h>
@@ -97,6 +98,43 @@ TEST(ViewmodelController, ClampsAimPoseAndRejectsNonFiniteInput) {
     EXPECT_FALSE(controller.set_aim_pose(std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f));
     EXPECT_FLOAT_EQ(controller.aim_pitch, 89.0f);
     EXPECT_TRUE(std::isfinite(controller.aim_pitch));
+}
+
+TEST(ViewmodelSleeves, AppliesTeamColorsOnlyToSleeveWeightedVertices) {
+    ose::maps::SkinnedModel source;
+    source.joints.resize(4);
+    source.joints[0].name = "upperarm_l";
+    source.joints[1].name = "forearm_r";
+    source.joints[2].name = "hand_l";
+    source.joints[3].name = "weapon";
+
+    const auto vertex = [](std::uint32_t first_joint, std::uint32_t second_joint = 0,
+                           float first_weight = 1.0f, float second_weight = 0.0f) {
+        ose::maps::SkinVertex result;
+        result.vertex.color = {0.1f, 0.11f, 0.12f};
+        result.joints = {first_joint, second_joint, 0, 0};
+        result.weights = {first_weight, second_weight, 0.0f, 0.0f};
+        return result;
+    };
+    source.vertices = {vertex(0), vertex(1), vertex(2), vertex(3), vertex(0, 2, 0.5f, 0.5f)};
+    auto ct = source;
+    auto t = source;
+
+    ose::viewmodel::apply_sleeve_variant(ct, ose::viewmodel::Team::ct);
+    ose::viewmodel::apply_sleeve_variant(t, ose::viewmodel::Team::t);
+
+    EXPECT_NE(ct.vertices[0].vertex.color.x, t.vertices[0].vertex.color.x);
+    EXPECT_NE(ct.vertices[1].vertex.color.y, t.vertices[1].vertex.color.y);
+    for (const std::size_t index : {2u, 3u}) {
+        EXPECT_FLOAT_EQ(ct.vertices[index].vertex.color.x, source.vertices[index].vertex.color.x);
+        EXPECT_FLOAT_EQ(ct.vertices[index].vertex.color.y, source.vertices[index].vertex.color.y);
+        EXPECT_FLOAT_EQ(ct.vertices[index].vertex.color.z, source.vertices[index].vertex.color.z);
+        EXPECT_FLOAT_EQ(t.vertices[index].vertex.color.x, source.vertices[index].vertex.color.x);
+        EXPECT_FLOAT_EQ(t.vertices[index].vertex.color.y, source.vertices[index].vertex.color.y);
+        EXPECT_FLOAT_EQ(t.vertices[index].vertex.color.z, source.vertices[index].vertex.color.z);
+    }
+    EXPECT_NE(ct.vertices[4].vertex.color.x, source.vertices[4].vertex.color.x);
+    EXPECT_NE(ct.vertices[4].vertex.color.x, ct.vertices[0].vertex.color.x);
 }
 
 TEST(ViewmodelAssets, AuthoredRigsContainWeightedArmsAndHands) {
