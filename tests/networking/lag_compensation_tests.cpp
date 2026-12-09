@@ -1,6 +1,7 @@
 #include "engine/networking/lag_compensation.h"
 
 #include <gtest/gtest.h>
+#include <limits>
 
 namespace {
 
@@ -81,6 +82,38 @@ TEST(LagCompensation, LandingTickIsTheNewestTouchdownAtOrBeforeTheShot) {
     EXPECT_EQ(history.latest_landing_tick(1, 30), 20u);
     EXPECT_EQ(history.latest_landing_tick(1, 40), 40u);
     EXPECT_FALSE(history.latest_landing_tick(2, 40).has_value());
+}
+
+TEST(LagCompensation, WraparoundLookupsRemainOrdered) {
+    LagCompensationHistory history{16};
+    MovementState state;
+
+    state.position.x = 1.0f;
+    history.record(1, std::numeric_limits<uint32_t>::max() - 1, state);
+    state.position.x = 2.0f;
+    history.record(1, std::numeric_limits<uint32_t>::max(), state);
+    state.position.x = 3.0f;
+    history.record(1, 0, state);
+    state.position.x = 4.0f;
+    history.record(1, 1, state);
+
+    const auto exact = history.rewind(1, 0);
+    ASSERT_TRUE(exact.has_value());
+    EXPECT_EQ(exact->server_tick, 0u);
+    EXPECT_FLOAT_EQ(exact->state.position.x, 3.0f);
+
+    const auto forward = history.rewind(1, 1);
+    ASSERT_TRUE(forward.has_value());
+    EXPECT_EQ(forward->server_tick, 1u);
+
+    const auto older = history.rewind(1, std::numeric_limits<uint32_t>::max() - 2);
+    ASSERT_TRUE(older.has_value());
+    EXPECT_EQ(older->server_tick, std::numeric_limits<uint32_t>::max() - 1u);
+
+    history.expire_before(1);
+    const auto expired = history.rewind(1, std::numeric_limits<uint32_t>::max() - 2);
+    ASSERT_TRUE(expired.has_value());
+    EXPECT_EQ(expired->server_tick, 1u);
 }
 
 } // namespace

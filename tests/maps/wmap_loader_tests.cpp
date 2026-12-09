@@ -1,5 +1,7 @@
 #include "game/maps/wmap_loader.h"
 
+#include "engine/renderer/material_layers.h"
+
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -158,6 +160,24 @@ TEST(WmapValidation, OnlyPracticeMapsSkipBombsites) {
     map.name = "custom_range";
     map.bot_spawns.push_back({});
     EXPECT_FALSE(has_bombsite_issue());
+}
+
+// The reproducible renderer benchmark scene must stay loadable and practice-ready.
+TEST(WmapLoader, RenderBenchMapIsPracticeReady) {
+    ose::maps::RuntimeMap map;
+    std::string error;
+    const std::string path = std::string{OS_SOURCE_DIR} + "/assets/maps/render_bench.wmap";
+    ASSERT_TRUE(ose::maps::load_runtime_map(path, map, error)) << error;
+    EXPECT_EQ(map.name, "render_bench");
+    EXPECT_EQ(map.bot_spawns.size(), 4u);
+    EXPECT_EQ(map.lights.size(), 2u);
+    EXPECT_FALSE(map.terrorist_spawns.empty());
+    EXPECT_GE(map.brushes.size(), 13u);
+    EXPECT_TRUE(ose::maps::is_practice_map(map.name, !map.bot_spawns.empty()));
+    EXPECT_TRUE(ose::maps::validate_runtime_map(map).empty());
+    for (const ose::maps::MapBrush& brush : map.brushes) {
+        EXPECT_GE(ose::material_layer_index(brush.material), 0) << brush.material;
+    }
 }
 
 } // namespace

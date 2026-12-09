@@ -40,6 +40,32 @@
         "OS_BUILD_TESTS": "ON",
         "OS_WARNINGS_AS_ERRORS": "ON"
       }
+    },
+    {
+      "name": "linux-server-sanitize",
+      "displayName": "Linux dedicated server (ASan + UBSan)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-server-sanitize",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "g++-14",
+        "OS_BUILD_TESTS": "ON",
+        "OS_WARNINGS_AS_ERRORS": "ON",
+        "OS_ENABLE_SANITIZERS": "ON"
+      }
+    },
+    {
+      "name": "linux-server-fuzz",
+      "displayName": "Linux protocol libFuzzer",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-server-fuzz",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "OS_BUILD_TESTS": "OFF",
+        "OS_WARNINGS_AS_ERRORS": "ON",
+        "OS_ENABLE_FUZZERS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -54,6 +80,14 @@
     {
       "name": "linux-server-release",
       "configurePreset": "linux-server-release"
+    },
+    {
+      "name": "linux-server-sanitize",
+      "configurePreset": "linux-server-sanitize"
+    },
+    {
+      "name": "linux-server-fuzz",
+      "configurePreset": "linux-server-fuzz"
     }
   ],
   "testPresets": [
@@ -67,6 +101,13 @@
     {
       "name": "windows-gcc-release",
       "configurePreset": "windows-gcc-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-server-sanitize",
+      "configurePreset": "linux-server-sanitize",
       "output": {
         "outputOnFailure": true
       }

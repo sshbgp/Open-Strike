@@ -90,7 +90,7 @@ void PredictingClient::apply_snapshot(const WorldSnapshot& snapshot) {
 
     last_acknowledged_ = authoritative->last_processed_command;
     while (!unacked_.empty() &&
-           unacked_.front().sequence <= authoritative->last_processed_command) {
+           !serial_after(unacked_.front().sequence, authoritative->last_processed_command)) {
         unacked_.pop_front();
     }
 

@@ -43,7 +43,15 @@ void draw_training_panel(Console& console) {
     const float width = 360.0f;
     ImGui::SetNextWindowPos({display.x - width - 24.0f, 90.0f});
     ImGui::SetNextWindowSize({width, display.y - 180.0f});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {20.0f, 18.0f});
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4{0.05f, 0.06f, 0.08f, 0.92f});
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{1.0f, 1.0f, 1.0f, 0.08f});
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4{0.08f, 0.095f, 0.115f, 0.95f});
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4{0.12f, 0.14f, 0.16f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_SliderGrab, fe::kAccentV4);
+    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4{0.98f, 0.76f, 0.42f, 1.0f});
     ImGui::Begin("##training", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                      ImGuiWindowFlags_NoSavedSettings);
@@ -104,7 +112,8 @@ void draw_training_panel(Console& console) {
         (void)console.execute("aim_respawn");
     }
     ImGui::End();
-    ImGui::PopStyleColor();
+    ImGui::PopStyleColor(6);
+    ImGui::PopStyleVar(3);
 }
 
 } // namespace ose::ui

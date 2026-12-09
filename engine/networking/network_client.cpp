@@ -92,6 +92,7 @@ uint32_t NetworkClient::send_shot(const Vec3& origin, const Vec3& direction, uin
     shot.origin = origin;
     shot.direction = direction;
     shot.weapon_id = weapon_id;
+    shot.session_generation = session_generation_;
 
     std::string error;
     if (!socket_.send_to(server_, serialize_shot_request(shot), error)) {
@@ -112,6 +113,7 @@ uint32_t NetworkClient::send_throw(uint8_t grenade, const Vec3& direction, uint3
     request.grenade = grenade;
     request.direction = direction;
     request.lob = lob;
+    request.session_generation = session_generation_;
     std::string error;
     if (!socket_.send_to(server_, serialize_throw_request(request), error)) {
         last_error_ = error;
@@ -125,8 +127,9 @@ uint32_t NetworkClient::send_buy(uint8_t item) {
         return 0;
     }
     BuyRequest request;
-    request.sequence = next_action_sequence_++;
+    request.sequence = next_economy_action_sequence_++;
     request.item = item;
+    request.session_generation = session_generation_;
     std::string error;
     if (!socket_.send_to(server_, serialize_buy_request(request), error)) {
         last_error_ = error;
@@ -140,8 +143,9 @@ uint32_t NetworkClient::send_plant(const Vec3& position) {
         return 0;
     }
     PlantRequest request;
-    request.sequence = next_action_sequence_++;
+    request.sequence = next_match_action_sequence_++;
     request.position = position;
+    request.session_generation = session_generation_;
     std::string error;
     if (!socket_.send_to(server_, serialize_plant_request(request), error)) {
         last_error_ = error;
@@ -155,7 +159,8 @@ uint32_t NetworkClient::send_defuse() {
         return 0;
     }
     DefuseRequest request;
-    request.sequence = next_action_sequence_++;
+    request.sequence = next_match_action_sequence_++;
+    request.session_generation = session_generation_;
     std::string error;
     if (!socket_.send_to(server_, serialize_defuse_request(request), error)) {
         last_error_ = error;
@@ -169,8 +174,9 @@ uint32_t NetworkClient::send_team(uint8_t team) {
         return 0;
     }
     TeamRequest request;
-    request.sequence = next_action_sequence_++;
+    request.sequence = next_match_action_sequence_++;
     request.team = team;
+    request.session_generation = session_generation_;
     std::string error;
     if (!socket_.send_to(server_, serialize_team_request(request), error)) {
         last_error_ = error;
@@ -184,7 +190,8 @@ uint32_t NetworkClient::send_disconnect() {
         return 0;
     }
     DisconnectRequest request;
-    request.sequence = next_action_sequence_++;
+    request.sequence = next_lifecycle_action_sequence_++;
+    request.session_generation = session_generation_;
     std::string error;
     if (!socket_.send_to(server_, serialize_disconnect(request), error)) {
         last_error_ = error;
@@ -198,7 +205,8 @@ uint32_t NetworkClient::send_drop() {
         return 0;
     }
     DropRequest request;
-    request.sequence = next_action_sequence_++;
+    request.sequence = next_weapon_action_sequence_++;
+    request.session_generation = session_generation_;
     std::string error;
     if (!socket_.send_to(server_, serialize_drop_request(request), error)) {
         last_error_ = error;
@@ -212,7 +220,8 @@ uint32_t NetworkClient::send_reload() {
         return 0;
     }
     ReloadRequest request;
-    request.sequence = next_action_sequence_++;
+    request.sequence = next_weapon_action_sequence_++;
+    request.session_generation = session_generation_;
     std::string error;
     if (!socket_.send_to(server_, serialize_reload_request(request), error)) {
         last_error_ = error;
@@ -226,8 +235,9 @@ uint32_t NetworkClient::send_select_weapon(uint8_t slot) {
         return 0;
     }
     SelectWeaponRequest request;
-    request.sequence = next_action_sequence_++;
+    request.sequence = next_weapon_action_sequence_++;
     request.slot = slot;
+    request.session_generation = session_generation_;
     std::string error;
     if (!socket_.send_to(server_, serialize_select_weapon(request), error)) {
         last_error_ = error;
@@ -278,6 +288,11 @@ void NetworkClient::receive(double now) {
                 predictor_.set_tick_seconds(tick_seconds);
             }
             player_id_ = welcome.player_id;
+            session_generation_ = welcome.session_generation;
+            next_economy_action_sequence_ = 1;
+            next_weapon_action_sequence_ = 1;
+            next_match_action_sequence_ = 1;
+            next_lifecycle_action_sequence_ = 1;
             predictor_.set_player_id(player_id_);
             welcome_received_ = true;
             next_time_ping_time_ = now;

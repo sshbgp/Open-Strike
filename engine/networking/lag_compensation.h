@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/movement/movement.h"
+#include "engine/networking/protocol.h"
 
 #include <cstddef>
 #include <cstdint>

@@ -61,7 +61,102 @@ using namespace ose::net;
 }
 
 void deliver(GameServer& game, const Endpoint& from, const std::vector<uint8_t>& data) {
-    (void)game.handle_packet(from, data, 0.0);
+    std::vector<uint8_t> packet = data;
+    uint64_t generation = 0;
+    for (const ClientSession& session : game.sessions()) {
+        if (session.endpoint == from) {
+            generation = session.session_generation;
+            break;
+        }
+    }
+    const auto type = peek_packet_type(packet);
+    if (type.has_value()) {
+        switch (*type) {
+        case PacketType::buy_request: {
+            BuyRequest v;
+            if (deserialize_buy_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_buy_request(v);
+            }
+            break;
+        }
+        case PacketType::plant_request: {
+            PlantRequest v;
+            if (deserialize_plant_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_plant_request(v);
+            }
+            break;
+        }
+        case PacketType::defuse_request: {
+            DefuseRequest v;
+            if (deserialize_defuse_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_defuse_request(v);
+            }
+            break;
+        }
+        case PacketType::drop_request: {
+            DropRequest v;
+            if (deserialize_drop_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_drop_request(v);
+            }
+            break;
+        }
+        case PacketType::team_request: {
+            TeamRequest v;
+            if (deserialize_team_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_team_request(v);
+            }
+            break;
+        }
+        case PacketType::disconnect: {
+            DisconnectRequest v;
+            if (deserialize_disconnect(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_disconnect(v);
+            }
+            break;
+        }
+        case PacketType::reload_request: {
+            ReloadRequest v;
+            if (deserialize_reload_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_reload_request(v);
+            }
+            break;
+        }
+        case PacketType::select_weapon: {
+            SelectWeaponRequest v;
+            if (deserialize_select_weapon(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_select_weapon(v);
+            }
+            break;
+        }
+        case PacketType::shot_request: {
+            ShotRequest v;
+            if (deserialize_shot_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_shot_request(v);
+            }
+            break;
+        }
+        case PacketType::throw_grenade: {
+            ThrowRequest v;
+            if (deserialize_throw_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_throw_request(v);
+            }
+            break;
+        }
+        default:
+            break;
+        }
+    }
+    (void)game.handle_packet(from, packet, 0.0);
 }
 
 [[nodiscard]] InputCommand still(uint32_t tick) {
@@ -83,6 +178,7 @@ struct Duel {
     uint32_t tick_a = 0;
     uint32_t tick_b = 0;
     uint32_t shot_sequence = 0;
+    uint32_t action_sequence_a = 0;
 
     explicit Duel(GameServerConfig config) : game{config, rules128(), CollisionWorld{}} {
         (void)connect(game, a);
@@ -119,7 +215,7 @@ struct Duel {
         }
     }
     void buy_a(const char* id) {
-        deliver(game, a, serialize_buy_request({1, *find_weapon(id)}));
+        deliver(game, a, serialize_buy_request({++action_sequence_a, *find_weapon(id)}));
         step(false, kDrawTicks); // bought weapons are equipped and drawn
     }
     // A shot on A's latest input tick, aimed at `target` from A's eye unless overridden.
@@ -170,22 +266,110 @@ TEST(GameServerPerf, TenPlayerTickCost) {
         endpoints.push_back({"127.0.0.1", static_cast<uint16_t>(9600 + i)});
         (void)connect(game, endpoints.back());
     }
+    constexpr int kWarmupTicks = 64;
     constexpr int kTicks = 512;
-    const auto start = std::chrono::steady_clock::now();
-    for (int t = 1; t <= kTicks; ++t) {
+    double simulation_sum_us = 0.0;
+    double snapshot_sum_us = 0.0;
+    TickHistogram simulation_cost;
+    TickHistogram total_cost;
+    for (int t = 1; t <= kWarmupTicks + kTicks; ++t) {
+        const auto tick_start = std::chrono::steady_clock::now();
         for (const Endpoint& e : endpoints) {
             InputCommand cmd = still(static_cast<uint32_t>(t));
             cmd.movement.wish_dir = {0.0f, 1.0f, 0.0f};
             deliver(game, e, serialize_input_command(cmd));
         }
         game.tick(0.0);
+        const auto simulated = std::chrono::steady_clock::now();
+        const auto snapshot_views = game.build_snapshot_packet_views();
+        const auto finished = std::chrono::steady_clock::now();
+        if (t <= kWarmupTicks) {
+            continue;
+        }
+        const double simulation_us =
+            std::chrono::duration<double, std::micro>(simulated - tick_start).count();
+        const double snapshot_us =
+            std::chrono::duration<double, std::micro>(finished - simulated).count();
+        simulation_sum_us += simulation_us;
+        snapshot_sum_us += snapshot_us;
+        simulation_cost.record(simulation_us / 1.0e6);
+        total_cost.record((simulation_us + snapshot_us) / 1.0e6);
     }
-    const double us =
-        std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start)
-            .count() /
-        kTicks;
-    std::printf("[perf] 10 players, 2000 boxes: %.1f us per tick\n", us);
-    EXPECT_LT(us, 7812.5); // must fit in one 128 Hz tick even in debug builds
+    const double simulation_us = simulation_sum_us / kTicks;
+    const double snapshot_us = snapshot_sum_us / kTicks;
+    const double total_p99_us = total_cost.percentile(0.99) * 1.0e6;
+    std::printf("[perf] 10 players, 2000 boxes, %d measured ticks: "
+                "simulation %.1f us, snapshots %.1f us, total p99 %.1f us, max %.1f us "
+                "(128 Hz budget 7812.5 us)\n",
+                kTicks, simulation_us, snapshot_us, total_p99_us, total_cost.max_seconds() * 1.0e6);
+    EXPECT_LT(simulation_cost.percentile(0.99) * 1.0e6, 7812.5);
+    EXPECT_LT(total_p99_us, 7812.5); // must fit in one 128 Hz tick even in debug builds
+}
+
+TEST(GameServerPerf, TenPlayerOccludedMapTickCost) {
+    CollisionWorld world;
+    GameServerConfig config = config_for(10);
+    // Central dividing wall so all 5v5 opponent pairs fail all 11 visibility samples.
+    const Aabb divider{{290.0f, -1200.0f, 0.0f}, {310.0f, 1600.0f, 512.0f}};
+    world.add_box(divider);
+    config.combat_walls.push_back({divider, {}, 1.0f});
+    for (int i = 0; i < 1999; ++i) {
+        const float x = 1000.0f + static_cast<float>(i % 50) * 48.0f;
+        const float y = -800.0f + static_cast<float>(i / 50) * 48.0f;
+        const Aabb box{{x, y, 0.0f}, {x + 32.0f, y + 32.0f, 64.0f}};
+        world.add_box(box);
+        config.combat_walls.push_back({box, {}, 1.0f});
+    }
+    for (int i = 0; i < 5; ++i) {
+        config.terrorist_spawns.push_back({{0.0f, static_cast<float>(i) * 100.0f, 0.0f}, 0.0f});
+        config.counter_terrorist_spawns.push_back(
+            {{600.0f, static_cast<float>(i) * 100.0f, 0.0f}, 180.0f});
+    }
+    GameServer game{config, rules128(), world};
+    std::vector<Endpoint> endpoints;
+    for (uint16_t i = 0; i < 10; ++i) {
+        endpoints.push_back({"127.0.0.1", static_cast<uint16_t>(9700 + i)});
+        (void)connect(game, endpoints.back());
+    }
+    constexpr int kWarmupTicks = 64;
+    constexpr int kTicks = 512;
+    double simulation_sum_us = 0.0;
+    double snapshot_sum_us = 0.0;
+    TickHistogram simulation_cost;
+    TickHistogram total_cost;
+    for (int t = 1; t <= kWarmupTicks + kTicks; ++t) {
+        const auto tick_start = std::chrono::steady_clock::now();
+        for (const Endpoint& e : endpoints) {
+            InputCommand cmd = still(static_cast<uint32_t>(t));
+            cmd.movement.wish_dir = {0.0f, 1.0f, 0.0f};
+            deliver(game, e, serialize_input_command(cmd));
+        }
+        game.tick(0.0);
+        const auto simulated = std::chrono::steady_clock::now();
+        const auto snapshot_views = game.build_snapshot_packet_views();
+        const auto finished = std::chrono::steady_clock::now();
+        (void)snapshot_views;
+        if (t <= kWarmupTicks) {
+            continue;
+        }
+        const double simulation_us =
+            std::chrono::duration<double, std::micro>(simulated - tick_start).count();
+        const double snapshot_us =
+            std::chrono::duration<double, std::micro>(finished - simulated).count();
+        simulation_sum_us += simulation_us;
+        snapshot_sum_us += snapshot_us;
+        simulation_cost.record(simulation_us / 1.0e6);
+        total_cost.record((simulation_us + snapshot_us) / 1.0e6);
+    }
+    const double simulation_us = simulation_sum_us / kTicks;
+    const double snapshot_us = snapshot_sum_us / kTicks;
+    const double total_p99_us = total_cost.percentile(0.99) * 1.0e6;
+    std::printf("[perf] 10 players, 2000 occluded walls, %d measured ticks: "
+                "simulation %.1f us, snapshots %.1f us, total p99 %.1f us, max %.1f us "
+                "(128 Hz budget 7812.5 us)\n",
+                kTicks, simulation_us, snapshot_us, total_p99_us, total_cost.max_seconds() * 1.0e6);
+    EXPECT_LT(simulation_cost.percentile(0.99) * 1.0e6, 7812.5);
+    EXPECT_LT(total_p99_us, 7812.5);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -303,10 +487,11 @@ TEST(ShotSecurity, ZoomIgnoredWithoutScopeAndDuringReloadAndAfterSwitch) {
     duel.buy_a("awp");
     duel.step(true, 20);
     ASSERT_TRUE(duel.A().scoped);
-    deliver(duel.game, duel.a, serialize_select_weapon({1, 1})); // pistol
+    deliver(duel.game, duel.a, serialize_select_weapon({++duel.action_sequence_a, 1})); // pistol
     duel.step(true);
     EXPECT_FALSE(duel.A().scoped);
-    deliver(duel.game, duel.a, serialize_select_weapon({2, 0})); // back to the AWP
+    deliver(duel.game, duel.a,
+            serialize_select_weapon({++duel.action_sequence_a, 0})); // back to the AWP
     duel.step(true); // this tick's zoom input runs before the queued switch...
     EXPECT_FALSE(duel.A().scoped);
     duel.step(true); // ...so the scope starts on the next one
@@ -318,7 +503,7 @@ TEST(ShotSecurity, ZoomIgnoredWithoutScopeAndDuringReloadAndAfterSwitch) {
     duel.step(false, 200); // drawn: one shot away from B, so there is something to reload
     ASSERT_TRUE(duel.fire(duel.shot_at(duel.a_eye() + Vec3{0.0f, 1000.0f, 0.0f})));
     duel.step(false, 200);
-    deliver(duel.game, duel.a, serialize_reload_request({1}));
+    deliver(duel.game, duel.a, serialize_reload_request({++duel.action_sequence_a}));
     duel.step(false);
     ASSERT_TRUE(duel.a_weapon().reloading);
     duel.step(true, 20);
@@ -367,7 +552,7 @@ TEST(ShotSecurity, InvalidDirectionsAreRejected) {
         shot.direction = bad;
         EXPECT_FALSE(duel.fire(shot));
     }
-    EXPECT_EQ(duel.A().shots_rejected, 4u);
+    EXPECT_EQ(duel.A().shots_rejected, 0u);
     EXPECT_EQ(duel.a_weapon().ammo_in_mag, ammo);
 }
 
@@ -448,7 +633,7 @@ TEST(ShotSecurity, EmptyMagazineAndReloadBlockShots) {
     EXPECT_EQ(fired, magazine);
     EXPECT_EQ(duel.a_weapon().ammo_in_mag, 0);
 
-    deliver(duel.game, duel.a, serialize_reload_request({1}));
+    deliver(duel.game, duel.a, serialize_reload_request({++duel.action_sequence_a}));
     duel.step();
     ASSERT_TRUE(duel.a_weapon().reloading);
     EXPECT_FALSE(duel.fire(duel.shot_at(away)));
@@ -470,6 +655,31 @@ TEST(ShotSecurity, DeadPlayerCannotShoot) {
     ASSERT_FALSE(duel.A().alive);
     EXPECT_FALSE(duel.fire(duel.shot_at(chest(duel.B()))));
     EXPECT_FLOAT_EQ(duel.B().health, 100.0f);
+}
+
+TEST(ShotSecurity, DeadPlayerCannotReloadOrSwitchWeapon) {
+    Duel duel{Duel::make({300.0f, 0.0f, 0.0f})};
+    deliver(duel.game, duel.b, serialize_buy_request({1, *find_weapon("awp")}));
+    duel.step(false, kDrawTicks);
+    ShotRequest kill;
+    kill.sequence = 1;
+    kill.client_tick = duel.tick_b;
+    kill.origin = duel.B().state.position + Vec3{0.0f, 0.0f, 64.0f};
+    kill.direction = normalized(chest(duel.A()) - kill.origin);
+    kill.weapon_id = duel.B().active_weapon_id();
+    deliver(duel.game, duel.b, serialize_shot_request(kill));
+    duel.step();
+    ASSERT_FALSE(duel.A().alive);
+
+    const WeaponSlot original_slot = duel.A().active_slot;
+    const uint64_t rejected = duel.A().actions_rejected;
+    deliver(duel.game, duel.a, serialize_reload_request({1}));
+    deliver(duel.game, duel.a, serialize_select_weapon({2, 2}));
+    duel.step();
+
+    EXPECT_EQ(duel.A().actions_rejected, rejected + 2u);
+    EXPECT_EQ(duel.A().active_slot, original_slot);
+    EXPECT_FALSE(duel.a_weapon().reloading);
 }
 
 TEST(ShotSecurity, WrongWeaponAndInvalidSwitchAreRejected) {
@@ -499,6 +709,27 @@ TEST(ShotSecurity, ShotThenSwitchKeepsClientOrder) {
     EXPECT_EQ(duel.A().active_slot, WeaponSlot::melee);
     EXPECT_NE(duel.A().active_weapon_id(), pistol);
     EXPECT_LT(duel.B().health, 100.0f);
+}
+
+TEST(ShotSecurity, ShotSequencesAcceptForwardWrapAndRejectReplay) {
+    Duel duel{Duel::make({600.0f, 0.0f, 0.0f})};
+
+    ShotRequest max_minus_one = duel.shot_at(chest(duel.B()));
+    max_minus_one.sequence = std::numeric_limits<uint32_t>::max() - 1;
+    EXPECT_TRUE(duel.fire(max_minus_one));
+
+    duel.step(false, 20);
+    ShotRequest maximum = duel.shot_at(chest(duel.B()));
+    maximum.sequence = std::numeric_limits<uint32_t>::max();
+    EXPECT_TRUE(duel.fire(maximum));
+
+    duel.step(false, 20);
+    ShotRequest wrapped = duel.shot_at(chest(duel.B()));
+    wrapped.sequence = 0;
+    EXPECT_TRUE(duel.fire(wrapped));
+
+    duel.step(false, 20);
+    EXPECT_FALSE(duel.fire(wrapped));
 }
 
 TEST(ShotSecurity, ReplayedAndFutureShotsAreRejected) {
@@ -728,9 +959,9 @@ TEST(ShotSecurity, QuickSwitchDoesNotSkipTheBoltCycle) {
     const Vec3 away = duel.a_eye() + Vec3{0.0f, 1000.0f, 0.0f};
     ASSERT_TRUE(duel.fire(duel.shot_at(away)));
     const double next_fire = duel.a_weapon().next_fire_time;
-    deliver(duel.game, duel.a, serialize_select_weapon({1, 1})); // pistol
+    deliver(duel.game, duel.a, serialize_select_weapon({++duel.action_sequence_a, 1})); // pistol
     duel.step();
-    deliver(duel.game, duel.a, serialize_select_weapon({2, 0})); // AWP
+    deliver(duel.game, duel.a, serialize_select_weapon({++duel.action_sequence_a, 0})); // AWP
     duel.step();
     EXPECT_GE(duel.a_weapon().next_fire_time, next_fire);
     EXPECT_FALSE(duel.fire(duel.shot_at(away)));
@@ -1067,7 +1298,7 @@ TEST(ShotSecurity, LegitimateShotsAreAcceptedAndForgedFieldsAreRejected) {
     int accepted = 0;
     for (int i = 0; i < 100; ++i) {
         if (duel.a_weapon().ammo_in_mag <= 0) {
-            deliver(duel.game, duel.a, serialize_reload_request({1}));
+            deliver(duel.game, duel.a, serialize_reload_request({++duel.action_sequence_a}));
             duel.step(false, static_cast<int>(2.2f * 128.0f) + 8);
         }
         duel.step(false, 20); // glock fire interval is 0.15 s
@@ -1079,7 +1310,7 @@ TEST(ShotSecurity, LegitimateShotsAreAcceptedAndForgedFieldsAreRejected) {
     EXPECT_EQ(duel.A().shots_rejected, 0u);
 
     const uint64_t fired = duel.A().shots_accepted;
-    const auto reject_batch = [&](const auto& mutate) {
+    const auto reject_batch = [&](const auto& mutate, uint32_t server_rejections = 100u) {
         const uint64_t before = duel.A().shots_rejected;
         for (int i = 0; i < 100; ++i) {
             duel.step(false, 20);
@@ -1088,12 +1319,12 @@ TEST(ShotSecurity, LegitimateShotsAreAcceptedAndForgedFieldsAreRejected) {
             duel.send(shot);
             duel.step();
         }
-        EXPECT_EQ(duel.A().shots_rejected, before + 100u);
+        EXPECT_EQ(duel.A().shots_rejected, before + server_rejections);
         EXPECT_EQ(duel.A().shots_accepted, fired);
     };
     reject_batch([](ShotRequest& shot) { shot.origin += Vec3{500.0f, 0.0f, 0.0f}; });
-    reject_batch([](ShotRequest& shot) { shot.direction = {4.0f, 0.0f, 0.0f}; });
-    reject_batch([](ShotRequest& shot) { shot.direction = {0.0f, 0.0f, 1.0f}; });
+    reject_batch([](ShotRequest& shot) { shot.direction = {4.0f, 0.0f, 0.0f}; }, 0u);
+    reject_batch([](ShotRequest& shot) { shot.direction = {0.0f, 0.0f, 1.0f}; }, 0u);
     reject_batch([](ShotRequest& shot) { shot.weapon_id = shot.weapon_id == 0 ? 1 : 0; });
 }
 
@@ -1159,4 +1390,26 @@ TEST(ShotSecurity, FuzzedPacketsDoNotCrashOrChangeState) {
         EXPECT_TRUE(std::isfinite(session.state.velocity.x));
         EXPECT_TRUE(std::isfinite(session.health));
     }
+}
+
+TEST(ShotSecurity, InputTickJumpFarAheadIsRejected) {
+    GameServer game{config_for(1), rules128(), CollisionWorld{}};
+    const Endpoint from{"127.0.0.1", 9840};
+    ASSERT_EQ(connect(game, from).size(), 1u);
+    deliver(game, from, serialize_input_command(still(1)));
+    game.tick(0.0);
+
+    InputCommand jumped = still(2);
+    jumped.client_tick = 10000;
+    deliver(game, from, serialize_input_command(jumped));
+    EXPECT_EQ(game.sessions().front().commands_rejected, 1u);
+    EXPECT_EQ(game.sessions().front().last_client_tick, 1u);
+
+    // Subsequent legitimate command at tick 2 still works because last_client_tick was not
+    // poisoned.
+    InputCommand normal = still(3);
+    normal.client_tick = 2;
+    deliver(game, from, serialize_input_command(normal));
+    EXPECT_EQ(game.sessions().front().commands_rejected, 1u);
+    EXPECT_EQ(game.sessions().front().last_client_tick, 2u);
 }

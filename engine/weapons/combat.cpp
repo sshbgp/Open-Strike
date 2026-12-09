@@ -18,12 +18,15 @@ struct TargetHit {
     float t = std::numeric_limits<float>::max();
 };
 
-struct WallHit {
-    bool hit = false;
-    float t_enter = 0.0f;
-    float t_exit = 0.0f;
-    float resistance = 1.0f;
-};
+[[nodiscard]] RayHit test_wall_ray(const Vec3& origin, const Vec3& direction, float max_distance,
+                                   const StaticMaterialBox& wall) {
+    if (!valid_box(wall.box)) {
+        return {};
+    }
+    return wall.planes.empty()
+               ? ray_vs_aabb(origin, direction, max_distance, wall.box)
+               : ray_vs_convex(origin, direction, max_distance, wall.box, wall.planes);
+}
 
 [[nodiscard]] TargetHit nearest_target_hit(const Vec3& origin, const Vec3& direction,
                                            float max_distance,
@@ -53,17 +56,11 @@ struct WallHit {
 
 [[nodiscard]] WallHit nearest_wall_hit(const Vec3& origin, const Vec3& direction,
                                        float max_distance,
-                                       const std::vector<StaticMaterialBox>& walls) {
+                                       std::span<const StaticMaterialBox> walls) {
     WallHit result;
     float nearest = max_distance + 1.0f;
     for (const StaticMaterialBox& wall : walls) {
-        if (!valid_box(wall.box)) {
-            continue;
-        }
-        const RayHit hit =
-            wall.planes.empty()
-                ? ray_vs_aabb(origin, direction, max_distance, wall.box)
-                : ray_vs_convex(origin, direction, max_distance, wall.box, wall.planes);
+        const RayHit hit = test_wall_ray(origin, direction, max_distance, wall);
         if (hit.hit && hit.t_enter < nearest) {
             nearest = hit.t_enter;
             result.hit = true;
@@ -75,7 +72,74 @@ struct WallHit {
     return result;
 }
 
+[[nodiscard]] bool any_wall_hit(const Vec3& origin, const Vec3& direction, float max_distance,
+                                std::span<const StaticMaterialBox> walls) {
+    for (const StaticMaterialBox& wall : walls) {
+        if (test_wall_ray(origin, direction, max_distance, wall).hit) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
+
+void WallBvh::build(std::span<const StaticMaterialBox> walls) {
+    constexpr std::size_t kMinWallsForBvh = 16;
+    clear();
+    if (walls.size() < kMinWallsForBvh) {
+        return;
+    }
+    bvh_.build(walls.size(), [&](uint32_t i) {
+        const Aabb& box = walls[i].box;
+        return BvhBounds{box.min, box.max};
+    });
+    size_ = walls.size();
+}
+
+void WallBvh::clear() {
+    bvh_.clear();
+    size_ = 0;
+}
+
+bool WallBvh::any_hit(const Vec3& origin, const Vec3& direction, float max_distance,
+                      std::span<const StaticMaterialBox> walls) const {
+    if (size_ != walls.size() || bvh_.empty()) {
+        return any_wall_hit(origin, direction, max_distance, walls);
+    }
+    bool hit = false;
+    float max_t = max_distance;
+    bvh_.query_ray(origin, direction, max_t, [&](uint32_t idx, float&) {
+        if (test_wall_ray(origin, direction, max_distance, walls[idx]).hit) {
+            hit = true;
+            return false;
+        }
+        return true;
+    });
+    return hit;
+}
+
+WallHit WallBvh::nearest_hit(const Vec3& origin, const Vec3& direction, float max_distance,
+                             std::span<const StaticMaterialBox> walls) const {
+    if (size_ != walls.size() || bvh_.empty()) {
+        return nearest_wall_hit(origin, direction, max_distance, walls);
+    }
+    WallHit result;
+    float best_t = max_distance;
+    bvh_.query_ray(origin, direction, best_t, [&](uint32_t idx, float& current_max_t) {
+        const StaticMaterialBox& wall = walls[idx];
+        const RayHit hit = test_wall_ray(origin, direction, current_max_t, wall);
+        if (hit.hit && (!result.hit || hit.t_enter < result.t_enter)) {
+            result.hit = true;
+            result.t_enter = hit.t_enter;
+            result.t_exit = hit.t_exit;
+            result.resistance = wall.resistance;
+            current_max_t = hit.t_enter;
+        }
+        return true;
+    });
+    return result;
+}
 
 RayHit ray_vs_aabb(const Vec3& origin, const Vec3& direction, float max_distance, const Aabb& box) {
     RayHit result;
@@ -176,7 +240,17 @@ bool segment_blocked(const Vec3& from, const Vec3& to,
     if (distance < 1.0e-3f) {
         return false;
     }
-    return nearest_wall_hit(from, delta / distance, distance, walls).hit;
+    return any_wall_hit(from, delta / distance, distance, walls);
+}
+
+bool segment_blocked(const Vec3& from, const Vec3& to, std::span<const StaticMaterialBox> walls,
+                     const WallBvh& bvh) {
+    const Vec3 delta = to - from;
+    const float distance = length(delta);
+    if (distance < 1.0e-3f) {
+        return false;
+    }
+    return bvh.any_hit(from, delta / distance, distance, walls);
 }
 
 std::vector<Plane> slope_planes(const Aabb& box, float rise) {
@@ -230,7 +304,11 @@ ResolvedShot resolve_shot(const ShotEvent& shot, const WeaponDef& weapon, Combat
         WallHit wall_hit = nearest_wall_hit(origin, direction, remaining, world.walls);
         if (world.shared_walls != nullptr) {
             const WallHit shared =
-                nearest_wall_hit(origin, direction, remaining, *world.shared_walls);
+                world.shared_wall_bvh != nullptr &&
+                        world.shared_wall_bvh->size() == world.shared_walls->size()
+                    ? world.shared_wall_bvh->nearest_hit(origin, direction, remaining,
+                                                         *world.shared_walls)
+                    : nearest_wall_hit(origin, direction, remaining, *world.shared_walls);
             if (shared.hit && (!wall_hit.hit || shared.t_enter < wall_hit.t_enter)) {
                 wall_hit = shared;
             }

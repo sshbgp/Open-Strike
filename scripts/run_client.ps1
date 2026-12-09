@@ -7,12 +7,19 @@
       powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -Frames 120
       powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -Preset windows-gcc-release
       powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -Map assets/maps/default.wmap
+      powershell -ExecutionPolicy Bypass -File scripts/run_client.ps1 -Benchmark -BenchmarkOut reports/bench.json
+
+    -Benchmark runs assets/maps/render_bench.wmap with frozen input and writes a JSON report
+    (render_bench.json in the repository root unless -BenchmarkOut is given).
 #>
 param(
     [ValidateSet("windows-gcc-debug", "windows-gcc-release")]
     [string]$Preset = "windows-gcc-debug",
     [int]$Frames = 0,
-    [string]$Map = ""
+    [string]$Map = "",
+    [switch]$Benchmark,
+    [int]$BenchmarkWarmup = 120,
+    [string]$BenchmarkOut = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -33,6 +40,15 @@ if ($Frames -gt 0) {
 if ($Map -ne "") {
     $arguments += "--map"
     $arguments += $Map
+}
+if ($Benchmark) {
+    $arguments += "--benchmark"
+    $arguments += "--benchmark-warmup"
+    $arguments += "$BenchmarkWarmup"
+    if ($BenchmarkOut -ne "") {
+        $arguments += "--benchmark-out"
+        $arguments += $BenchmarkOut
+    }
 }
 
 & $exe @arguments

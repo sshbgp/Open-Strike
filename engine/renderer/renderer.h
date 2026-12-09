@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/math.h"
+#include "engine/renderer/render_stats.h"
 #include "engine/renderer/video_quality.h"
 
 #include <array>
@@ -155,6 +156,34 @@ class Renderer {
     [[nodiscard]] double last_submit_cpu_ms() const;
     // Latest completed GPU frame, in milliseconds. Negative when none is ready.
     [[nodiscard]] double last_gpu_ms() const;
+    // The same frame broken down per pass. All values are negative until a sample completes.
+    [[nodiscard]] const GpuPassTimes& last_gpu_passes() const;
+    // Draws and triangles the last draw() submitted, per pass. ImGui draws are excluded.
+    [[nodiscard]] const RenderFrameStats& last_frame_stats() const;
+    // Resident renderer textures (material arrays, targets, shadow map) and mesh buffers.
+    [[nodiscard]] std::uint64_t texture_memory_bytes() const;
+    [[nodiscard]] std::uint64_t mesh_memory_bytes() const;
+    [[nodiscard]] std::string texture_memory_report() const;
+    // One line per material layer: index, source resolution, 512/1024 target and bytes.
+    [[nodiscard]] std::string material_table() const;
+
+    // 1024 px hero material layers. Applied on the next frame; `budget_mb` caps the arrays.
+    // A negative budget means "keep the current budget"; disabling releases the arrays.
+    void set_hero_textures(bool enabled, int budget_mb);
+    [[nodiscard]] bool hero_textures_enabled() const;
+    [[nodiscard]] std::uint32_t hero_layer_count() const;
+    // Actual MSAA sample count after device capability checks (1 when MSAA is off/unavailable).
+    [[nodiscard]] int msaa_samples() const;
+
+    // Adapter description ("NVIDIA GeForce ..."), empty before init.
+    [[nodiscard]] const std::string& gpu_name() const;
+
+    // Stages the rendered back buffer just before Present() on the next draw() call so a
+    // flip-model swap chain (FLIP_DISCARD) can be captured reliably.
+    void request_backbuffer_capture();
+    // Writes the captured (or current) back buffer as a PNG. Returns false and fills `error` on
+    // failure. The capture path waits for the GPU; use it for benchmarks, not per frame.
+    [[nodiscard]] bool capture_backbuffer(const std::string& path, std::string& error);
 
     // Starts an ImGui frame. The client builds UI between this and draw().
     [[nodiscard]] bool begin_ui_frame();

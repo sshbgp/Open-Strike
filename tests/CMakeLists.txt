@@ -32,6 +32,7 @@ set(OS_TEST_SOURCES
     networking/server_cfg_tests.cpp
     game/impact_tests.cpp
     game/camera_feel_tests.cpp
+    game/benchmark_tests.cpp
     game/match_tests.cpp
     ui/hud_layout_tests.cpp
     editor/wrench_document_tests.cpp
@@ -41,6 +42,9 @@ set(OS_TEST_SOURCES
     maps/map_pipeline_tests.cpp
     core/bc_texture_tests.cpp
     core/frame_stats_tests.cpp
+    core/hero_layers_tests.cpp
+    core/png_writer_tests.cpp
+    core/render_stats_tests.cpp
     core/frustum_tests.cpp
     console/console_tests.cpp
     console/perf_overlay_tests.cpp

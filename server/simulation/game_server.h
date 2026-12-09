@@ -126,6 +126,17 @@ struct BuyZone {
     game::Team team = game::Team::none; // none means both teams
 };
 
+inline constexpr std::size_t kChallengeTrackingCapacity = 256;
+inline constexpr uint32_t kDefaultChallengeResponsesPerWindow = 4;
+inline constexpr double kChallengeWindowSeconds = 1.0;
+
+struct ChallengeBucket {
+    net::Endpoint endpoint;
+    double window_start = 0.0;
+    uint32_t count = 0;
+    bool occupied = false;
+};
+
 struct GameServerConfig {
     uint32_t max_clients = 16;
     double tick_seconds = 1.0 / 128.0;
@@ -133,6 +144,8 @@ struct GameServerConfig {
     std::size_t history_ticks = 256;
     uint32_t max_packets_per_second = 4096;
     std::size_t max_packet_bytes = 1400;
+    uint32_t challenge_responses_per_window = kDefaultChallengeResponsesPerWindow;
+    double challenge_window_seconds = kChallengeWindowSeconds;
 
     game::MatchConfig match_config;
     Vec3 terrorist_spawn{-200.0f, 0.0f, 0.0f};
@@ -156,6 +169,7 @@ struct GameServerConfig {
 struct PendingAction {
     enum class Kind : uint8_t { shot, reload, select, drop, throw_grenade };
     Kind kind = Kind::shot;
+    uint32_t sequence = 0;
     net::ShotRequest shot{};
     net::ThrowRequest throw_request{};
     uint8_t slot = 0;           // select
@@ -166,9 +180,12 @@ struct ClientSession {
     uint32_t player_id = 0;
     std::string name;
     net::Endpoint endpoint;
+    uint64_t session_generation = 0;
     MovementState state;
     uint32_t last_processed_command = 0;
+    bool has_last_processed_command = false;
     uint32_t last_client_tick = 0;
+    bool has_last_client_tick = false;
     MovementInput last_input{};
     bool has_last_input = false;
     bool last_use = false;     // use held on the last real command; repeated across a gap
@@ -187,8 +204,17 @@ struct ClientSession {
     bool helmet = false;
     bool alive = true;
     game::Team team = game::Team::none;
-    bool bot = false;             // server-driven; no socket and no timeout
-    bool bot_objective = false;   // walk to the bomb and plant or defuse
+    bool bot = false;           // server-driven; no socket and no timeout
+    bool bot_objective = false; // walk to the bomb and plant or defuse
+    bool bot_combat = false;    // buy rifles, acquire visible enemies, burst-fire
+    uint32_t bot_target_id = 0;
+    double bot_target_seen_since = 0.0;
+    double bot_blind_until = 0.0;
+    double bot_burst_pause_until = 0.0;
+    int bot_burst_left = 0;
+    uint32_t bot_shot_sequence = 0;
+    float bot_yaw_degrees = 0.0f;
+    float bot_pitch_degrees = 0.0f;
     uint32_t spectate_target = 0; // living player being watched while dead or spectating
     // Inventory: one weapon per slot (kNoWeapon when empty), indexed by WeaponSlot.
     std::array<WeaponId, static_cast<std::size_t>(WeaponSlot::count)> loadout{kNoWeapon, kNoWeapon,
@@ -227,6 +253,7 @@ struct ClientSession {
     // Shot bookkeeping: replay protection and the server's own shot counter (spread seed input).
     uint32_t last_shot_sequence = 0;
     uint64_t shots_accepted = 0;
+    bool has_last_shot_sequence = false;
     Vec3 last_shot_direction{}; // authoritative direction of the last accepted shot (diagnostics)
     bool last_shot_scoped = false;
     float last_shot_spread_degrees = 0.0f;
@@ -237,6 +264,11 @@ struct ClientSession {
     double next_attack_time = 0.0; // gun fire is blocked briefly after a throw
     uint64_t throws_accepted = 0;
     uint64_t throws_rejected = 0;
+    bool has_last_throw_sequence = false;
+    uint32_t last_action_sequence = 0;
+    bool has_last_action_sequence = false;
+    std::array<net::SerialReplayWindow, static_cast<std::size_t>(net::ActionReplayClass::count)>
+        replay_windows{};
     uint8_t flash_serial = 0; // bumped each time this player is flashed
     uint8_t flash_amount = 0;
     // Maps processed command sequence -> server tick, for shot rewind.
@@ -256,6 +288,7 @@ struct ClientSession {
     double next_time_ping_time = 0.0;
     uint32_t pending_time_ping_sequence = 0;
     double pending_time_ping_sent = 0.0;
+    bool has_pending_time_ping = false;
 };
 
 // A grenade simulated by the server. Detonated HE and flash grenades stay listed briefly so every
@@ -330,14 +363,24 @@ class GameServer {
     [[nodiscard]] const std::vector<ServerGrenade>& grenades() const {
         return grenades_;
     }
+    [[nodiscard]] std::size_t challenge_tracking_count() const {
+        std::size_t count = 0;
+        for (const ChallengeBucket& bucket : challenge_buckets_) {
+            if (bucket.occupied) {
+                ++count;
+            }
+        }
+        return count;
+    }
 
-    // A player with no socket. `objective` walks them to plant or defuse; otherwise they stand
-    // and can be shot. Returns 0 when the server is full or `team` is not a playing side.
-    uint32_t add_bot(game::Team team, std::string name, bool objective);
+    // A player with no socket. `objective` walks them to plant or defuse; `combat` enables
+    // buying, target acquisition and burst fire. Returns 0 when full or `team` is invalid.
+    uint32_t add_bot(game::Team team, std::string name, bool objective, bool combat = false);
 
     // Bot sight: false when a wall or a bloomed smoke cloud lies on the segment. Objective bots
     // look at a goal only while this is true. They still walk and plant through smoke.
     [[nodiscard]] bool bot_can_see(const Vec3& from, const Vec3& to) const;
+    [[nodiscard]] bool wall_blocked(const Vec3& from, const Vec3& to) const;
 
   private:
     [[nodiscard]] ClientSession* find_session(const net::Endpoint& endpoint);
@@ -346,6 +389,10 @@ class GameServer {
     [[nodiscard]] uint64_t challenge_cookie(const net::Endpoint& endpoint, int64_t window) const;
     [[nodiscard]] bool valid_cookie(const net::Endpoint& endpoint, uint64_t cookie,
                                     double now) const;
+    [[nodiscard]] bool challenge_allowed(const net::Endpoint& endpoint, double now);
+    [[nodiscard]] bool accept_action_sequence(ClientSession& session,
+                                              net::ActionReplayClass replay_class,
+                                              uint64_t session_generation, uint32_t sequence);
     void handle_input_command(ClientSession& session, const net::InputCommand& command, double now);
     void handle_shot(ClientSession& shooter, const net::ShotRequest& shot);
     void handle_throw(ClientSession& thrower, const net::ThrowRequest& request);
@@ -411,6 +458,7 @@ class GameServer {
     GameServerConfig config_;
     Movement movement_;
     CollisionWorld world_;
+    WallBvh combat_wall_bvh_;
     uint32_t map_hash_ = 0; // collision_fingerprint(world_) at startup
     net::LagCompensationHistory history_;
     std::vector<Weapon> weapons_; // one per catalog entry
@@ -425,6 +473,7 @@ class GameServer {
     uint32_t next_player_id_ = 1;
     std::array<uint64_t, 2> cookie_secret_{};
     uint64_t shot_secret_ = 0;
+    std::array<ChallengeBucket, kChallengeTrackingCapacity> challenge_buckets_{};
     std::vector<ServerGrenade> grenades_;
     bool decoy_noise_active_ = false; // a decoy fired on the previous grenade pass
     Vec3 decoy_noise_{};
@@ -435,6 +484,8 @@ class GameServer {
 
     uint32_t server_tick_ = 0;
     double server_time_ = 0.0;
+    uint64_t server_ticks_elapsed_ = 0;
+    uint64_t next_session_generation_ = 1;
 };
 
 } // namespace ose::server

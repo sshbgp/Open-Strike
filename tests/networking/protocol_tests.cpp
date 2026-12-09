@@ -1,10 +1,14 @@
 #include "engine/networking/protocol.h"
+#include "engine/weapons/weapon_def.h"
 
 #include <gtest/gtest.h>
 
 #include <limits>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <functional>
 
 namespace {
 
@@ -391,4 +395,401 @@ TEST(Protocol, TimePingPongRoundTrip) {
     EXPECT_DOUBLE_EQ(decoded_pong.client_time, pong.client_time);
     EXPECT_DOUBLE_EQ(decoded_pong.server_time, pong.server_time);
     EXPECT_EQ(decoded_pong.server_tick, pong.server_tick);
+}
+
+TEST(Protocol, FixedPacketsRejectTrailingBytes) {
+    struct Case {
+        std::vector<uint8_t> valid;
+        std::function<bool(std::span<const uint8_t>)> deserialize;
+    };
+
+    const auto accept = [](std::span<const uint8_t>) { return true; };
+    (void)accept;
+
+    InputCommand input;
+    std::vector<InputCommand> batch{input};
+    TimePing ping;
+    TimePong pong;
+    ClientHello hello;
+    ServerChallenge challenge;
+    ServerWelcome welcome;
+    ShotRequest shot;
+    ThrowRequest thrown;
+    BuyRequest buy;
+    PlantRequest plant;
+    DefuseRequest defuse;
+    TeamRequest team;
+    DisconnectRequest disconnect;
+    DropRequest drop;
+    ReloadRequest reload;
+    SelectWeaponRequest select;
+    WorldSnapshot snapshot;
+
+    welcome.tick_rate = 128;
+    shot.weapon_id = 0;
+
+    Case cases[] = {
+        {serialize_input_command(input),
+         [](std::span<const uint8_t> bytes) {
+             InputCommand out;
+             return deserialize_input_command(bytes, out);
+         }},
+        {serialize_input_batch(batch),
+         [](std::span<const uint8_t> bytes) {
+             std::vector<InputCommand> out;
+             return deserialize_input_batch(bytes, out);
+         }},
+        {serialize_time_ping(ping),
+         [](std::span<const uint8_t> bytes) {
+             TimePing out;
+             return deserialize_time_ping(bytes, out);
+         }},
+        {serialize_time_pong(pong),
+         [](std::span<const uint8_t> bytes) {
+             TimePong out;
+             return deserialize_time_pong(bytes, out);
+         }},
+        {serialize_snapshot(snapshot),
+         [](std::span<const uint8_t> bytes) {
+             WorldSnapshot out;
+             return deserialize_snapshot(bytes, out);
+         }},
+        {serialize_client_hello(hello),
+         [](std::span<const uint8_t> bytes) {
+             ClientHello out;
+             return deserialize_client_hello(bytes, out);
+         }},
+        {serialize_server_challenge(challenge),
+         [](std::span<const uint8_t> bytes) {
+             ServerChallenge out;
+             return deserialize_server_challenge(bytes, out);
+         }},
+        {serialize_server_welcome(welcome),
+         [](std::span<const uint8_t> bytes) {
+             ServerWelcome out;
+             return deserialize_server_welcome(bytes, out);
+         }},
+        {serialize_shot_request(shot),
+         [](std::span<const uint8_t> bytes) {
+             ShotRequest out;
+             return deserialize_shot_request(bytes, out);
+         }},
+        {serialize_throw_request(thrown),
+         [](std::span<const uint8_t> bytes) {
+             ThrowRequest out;
+             return deserialize_throw_request(bytes, out);
+         }},
+        {serialize_buy_request(buy),
+         [](std::span<const uint8_t> bytes) {
+             BuyRequest out;
+             return deserialize_buy_request(bytes, out);
+         }},
+        {serialize_plant_request(plant),
+         [](std::span<const uint8_t> bytes) {
+             PlantRequest out;
+             return deserialize_plant_request(bytes, out);
+         }},
+        {serialize_defuse_request(defuse),
+         [](std::span<const uint8_t> bytes) {
+             DefuseRequest out;
+             return deserialize_defuse_request(bytes, out);
+         }},
+        {serialize_team_request(team),
+         [](std::span<const uint8_t> bytes) {
+             TeamRequest out;
+             return deserialize_team_request(bytes, out);
+         }},
+        {serialize_disconnect(disconnect),
+         [](std::span<const uint8_t> bytes) {
+             DisconnectRequest out;
+             return deserialize_disconnect(bytes, out);
+         }},
+        {serialize_drop_request(drop),
+         [](std::span<const uint8_t> bytes) {
+             DropRequest out;
+             return deserialize_drop_request(bytes, out);
+         }},
+        {serialize_reload_request(reload),
+         [](std::span<const uint8_t> bytes) {
+             ReloadRequest out;
+             return deserialize_reload_request(bytes, out);
+         }},
+        {serialize_select_weapon(select),
+         [](std::span<const uint8_t> bytes) {
+             SelectWeaponRequest out;
+             return deserialize_select_weapon(bytes, out);
+         }},
+    };
+
+    for (std::size_t i = 0; i < std::size(cases); ++i) {
+        SCOPED_TRACE(i);
+        EXPECT_TRUE(cases[i].deserialize(cases[i].valid));
+        std::vector<uint8_t> trailing = cases[i].valid;
+        trailing.push_back(0);
+        EXPECT_FALSE(cases[i].deserialize(trailing));
+        trailing.push_back(0);
+        EXPECT_FALSE(cases[i].deserialize(trailing));
+        if (!cases[i].valid.empty()) {
+            std::vector<uint8_t> truncated = cases[i].valid;
+            truncated.pop_back();
+            EXPECT_FALSE(cases[i].deserialize(truncated));
+        }
+    }
+}
+
+TEST(Protocol, RejectsNonFiniteMovementAndPingValues) {
+    const float bad_values[] = {
+        std::numeric_limits<float>::quiet_NaN(),
+        std::numeric_limits<float>::infinity(),
+        -std::numeric_limits<float>::infinity(),
+    };
+    for (float bad : bad_values) {
+        InputCommand input;
+        input.movement.wish_dir = {bad, 0.0f, 0.0f};
+        InputCommand decoded_input;
+        EXPECT_FALSE(deserialize_input_command(serialize_input_command(input), decoded_input));
+
+        input.movement.wish_dir = {1.0f, 0.0f, 0.0f};
+        input.yaw_degrees = bad;
+        EXPECT_FALSE(deserialize_input_command(serialize_input_command(input), decoded_input));
+
+        TimePing ping{1, static_cast<double>(bad)};
+        TimePing decoded_ping;
+        EXPECT_FALSE(deserialize_time_ping(serialize_time_ping(ping), decoded_ping));
+
+        TimePong pong{1, 0.0, static_cast<double>(bad), 1};
+        TimePong decoded_pong;
+        EXPECT_FALSE(deserialize_time_pong(serialize_time_pong(pong), decoded_pong));
+    }
+
+    InputCommand input;
+    input.movement.wish_dir = {1.0e30f, 0.0f, 0.0f};
+    InputCommand decoded_input;
+    EXPECT_FALSE(deserialize_input_command(serialize_input_command(input), decoded_input));
+}
+
+TEST(Protocol, RejectsInvalidSnapshotValues) {
+    const float bad_values[] = {
+        std::numeric_limits<float>::quiet_NaN(),
+        std::numeric_limits<float>::infinity(),
+        -std::numeric_limits<float>::infinity(),
+    };
+    for (float bad : bad_values) {
+        WorldSnapshot snapshot;
+        snapshot.phase_time_left = bad;
+        WorldSnapshot decoded;
+        EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+
+        snapshot.phase_time_left = 1.0f;
+        snapshot.server_time = static_cast<double>(bad);
+        EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+
+        snapshot.server_time = 0.0;
+        snapshot.bomb.position = {bad, 0.0f, 0.0f};
+        EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+
+        PlayerSnapshot player;
+        player.position = {bad, 0.0f, 0.0f};
+        snapshot.bomb.position = {};
+        snapshot.players = {player};
+        EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+    }
+
+    PlayerSnapshot player;
+    player.team = 3;
+    WorldSnapshot snapshot;
+    snapshot.players = {player};
+    WorldSnapshot decoded;
+    EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+
+    player.team = 1;
+    player.health = 101.0f;
+    snapshot.players = {player};
+    EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+
+    player.health = 100.0f;
+    player.armor = -1.0f;
+    snapshot.players = {player};
+    EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+
+    player.armor = 100.0f;
+    player.ducking = 1.5f;
+    snapshot.players = {player};
+    EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+
+    player.ducking = 1.0f;
+    player.pitch_degrees = 90;
+    snapshot.players = {player};
+    EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+
+    snapshot.phase_time_left = -1.0f;
+    snapshot.players = {};
+    EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+
+    snapshot.phase_time_left = 1.0f;
+    snapshot.bomb.timer = -1.0f;
+    EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+
+    snapshot.bomb.timer = 40.0f;
+    snapshot.bomb.plant_progress = 1.5f;
+    EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+
+    snapshot.bomb.plant_progress = 0.5f;
+    snapshot.round_phase = 99;
+    EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+}
+
+TEST(Protocol, RejectsInvalidSemanticRequests) {
+    TeamRequest team{1, 3};
+    TeamRequest decoded_team;
+    EXPECT_FALSE(deserialize_team_request(serialize_team_request(team), decoded_team));
+    team.team = kTeamSpectateNext;
+    EXPECT_TRUE(deserialize_team_request(serialize_team_request(team), decoded_team));
+
+    SelectWeaponRequest select{1, static_cast<uint8_t>(WeaponSlot::count)};
+    SelectWeaponRequest decoded_select;
+    EXPECT_FALSE(deserialize_select_weapon(serialize_select_weapon(select), decoded_select));
+
+    BuyRequest buy{1, 0xFF};
+    BuyRequest decoded_buy;
+    EXPECT_FALSE(deserialize_buy_request(serialize_buy_request(buy), decoded_buy));
+
+    ThrowRequest thrown;
+    thrown.grenade = kGrenadeTypes;
+    ThrowRequest decoded_thrown;
+    EXPECT_FALSE(deserialize_throw_request(serialize_throw_request(thrown), decoded_thrown));
+
+    thrown.grenade = 0;
+    thrown.direction = {0.0f, 0.0f, 1.0f};
+    EXPECT_FALSE(deserialize_throw_request(serialize_throw_request(thrown), decoded_thrown));
+
+    ShotRequest shot;
+    shot.weapon_id = 0xFF;
+    ShotRequest decoded_shot;
+    EXPECT_FALSE(deserialize_shot_request(serialize_shot_request(shot), decoded_shot));
+
+    shot.weapon_id = 0;
+    shot.direction = {1.0e30f, 0.0f, 0.0f};
+    EXPECT_FALSE(deserialize_shot_request(serialize_shot_request(shot), decoded_shot));
+
+    PlantRequest plant{1, {1.0e30f, 0.0f, 0.0f}};
+    PlantRequest decoded_plant;
+    EXPECT_FALSE(deserialize_plant_request(serialize_plant_request(plant), decoded_plant));
+}
+
+TEST(Protocol, PlayerNameValidationPolicy) {
+    EXPECT_TRUE(valid_player_name("Player"));
+    EXPECT_TRUE(valid_player_name("Ninja"));
+    EXPECT_TRUE(valid_player_name("Müller"));
+    EXPECT_TRUE(valid_player_name("東京"));
+    EXPECT_TRUE(valid_player_name("🎯"));
+
+    EXPECT_FALSE(valid_player_name(""));
+    EXPECT_FALSE(valid_player_name("   "));
+    EXPECT_FALSE(valid_player_name(std::string("bad\0hidden", 10)));
+    EXPECT_FALSE(valid_player_name("line\nbreak"));
+    EXPECT_FALSE(valid_player_name("line\rbreak"));
+    EXPECT_FALSE(valid_player_name("\x1B[31mRed"));
+    EXPECT_FALSE(valid_player_name("\tTabbed"));
+    EXPECT_FALSE(valid_player_name(std::string("\xC0\xAF")));
+    EXPECT_FALSE(valid_player_name(std::string("\xE2\x82")));
+    EXPECT_FALSE(valid_player_name(std::string("\xF4\x90\x80\x80")));
+    EXPECT_FALSE(valid_player_name(std::string("\xC2\x80")));
+    EXPECT_FALSE(valid_player_name(std::string("\xE2\x80\xAE")));
+    EXPECT_TRUE(valid_player_name("1234567890"));
+    EXPECT_FALSE(valid_player_name("12345678901"));
+}
+
+TEST(Protocol, ClientHelloNameValidation) {
+    ClientHello hello;
+    hello.name = "";
+    ClientHello decoded;
+    EXPECT_TRUE(deserialize_client_hello(serialize_client_hello(hello), decoded));
+    EXPECT_TRUE(decoded.name.empty());
+
+    hello.name = "1234567890";
+    EXPECT_TRUE(deserialize_client_hello(serialize_client_hello(hello), decoded));
+
+    hello.name = "12345678901";
+    EXPECT_FALSE(deserialize_client_hello(serialize_client_hello(hello), decoded));
+
+    hello.name = "bad\nname";
+    EXPECT_FALSE(deserialize_client_hello(serialize_client_hello(hello), decoded));
+
+    hello.name = "\x1B[31m";
+    EXPECT_FALSE(deserialize_client_hello(serialize_client_hello(hello), decoded));
+
+    hello.name = std::string("\xE2\x82");
+    EXPECT_FALSE(deserialize_client_hello(serialize_client_hello(hello), decoded));
+}
+
+TEST(Protocol, SnapshotRejectsUnsafePlayerNames) {
+    WorldSnapshot snapshot;
+    snapshot.players.resize(1);
+    snapshot.players[0].name = "Safe";
+    WorldSnapshot decoded;
+    EXPECT_TRUE(deserialize_snapshot(serialize_snapshot(snapshot), decoded));
+
+    snapshot.players[0].name = "unsafe\nname";
+    auto bytes = serialize_snapshot(snapshot);
+    EXPECT_EQ(deserialize_snapshot(bytes, decoded), true);
+    EXPECT_EQ(decoded.players[0].name, "Player");
+
+    snapshot.players[0].name = "Safe";
+    bytes = serialize_snapshot(snapshot);
+    const std::array<uint8_t, 4> safe_bytes{'S', 'a', 'f', 'e'};
+    const auto safe = std::search(bytes.begin(), bytes.end(), safe_bytes.begin(), safe_bytes.end());
+    ASSERT_NE(safe, bytes.end());
+    *(safe - 1) = 1;
+    *safe = '\n';
+    EXPECT_FALSE(deserialize_snapshot(bytes, decoded));
+}
+
+TEST(Protocol, SerialArithmeticHandlesUint32Wrap) {
+    EXPECT_TRUE(serial_before(1, 2));
+    EXPECT_FALSE(serial_before(2, 1));
+    EXPECT_TRUE(serial_after(2, 1));
+    EXPECT_FALSE(serial_after(1, 2));
+
+    EXPECT_TRUE(serial_before(std::numeric_limits<uint32_t>::max() - 1,
+                              std::numeric_limits<uint32_t>::max()));
+    EXPECT_TRUE(serial_before(std::numeric_limits<uint32_t>::max(), 0));
+    EXPECT_TRUE(serial_after(0, std::numeric_limits<uint32_t>::max()));
+    EXPECT_EQ(serial_delta(std::numeric_limits<uint32_t>::max(), 0), 1u);
+    EXPECT_EQ(serial_delta(0, std::numeric_limits<uint32_t>::max()),
+              std::numeric_limits<uint32_t>::max());
+
+    EXPECT_TRUE(serial_within(100, 104, 4));
+    EXPECT_FALSE(serial_within(100, 105, 4));
+    EXPECT_TRUE(serial_within(std::numeric_limits<uint32_t>::max(), 3, 4));
+    EXPECT_FALSE(serial_within(std::numeric_limits<uint32_t>::max(), 5, 4));
+
+    EXPECT_FALSE(serial_before(0, kSerialHalfRange));
+    EXPECT_EQ(serial_delta(kSerialHalfRange, 0), kSerialHalfRange);
+}
+
+TEST(Protocol, ReplayWindowAcceptsOutOfOrderWithin64) {
+    SerialReplayWindow replay;
+    EXPECT_TRUE(replay.accept(100));
+    EXPECT_TRUE(replay.accept(102));
+    EXPECT_TRUE(replay.accept(101));
+    EXPECT_FALSE(replay.accept(101));
+    EXPECT_FALSE(replay.accept(100));
+    EXPECT_TRUE(replay.accept(164));
+    EXPECT_TRUE(replay.accept(103));
+}
+
+TEST(Protocol, ReplayWindowBoundaryAndUint32Wrap) {
+    SerialReplayWindow replay;
+    EXPECT_TRUE(replay.accept(std::numeric_limits<uint32_t>::max() - 1));
+    EXPECT_TRUE(replay.accept(std::numeric_limits<uint32_t>::max()));
+    EXPECT_TRUE(replay.accept(0));
+    EXPECT_TRUE(replay.accept(1));
+    EXPECT_FALSE(replay.accept(0));
+    EXPECT_FALSE(replay.accept(std::numeric_limits<uint32_t>::max()));
+
+    SerialReplayWindow bounded;
+    EXPECT_TRUE(bounded.accept(100));
+    EXPECT_FALSE(bounded.accept(164));
+    EXPECT_TRUE(bounded.accept(163));
 }

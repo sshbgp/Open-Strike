@@ -3,7 +3,10 @@
 // CS:GO cl_showfps and net_graph placement. Source draws the fps line with
 // CFPSPanel at (2, 2) as "%3i fps on %s", and net_graph from the bottom edge.
 
+#include "engine/renderer/render_stats.h"
+
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <string>
@@ -65,6 +68,28 @@ struct PerfOverlayLines {
     lines.gpu = gpu_ready ? std::format("gpu {:.2f} ms  p99 {:.2f}", gpu_avg_ms, gpu_p99_ms)
                           : std::string{"gpu n/a"};
     return lines;
+}
+
+// r_perf_overlay 2: one line with the per-pass GPU milliseconds. Values are negative until a
+// timestamp sample completes; the line says so instead of printing garbage.
+[[nodiscard]] inline std::string perf_pass_line(const GpuPassTimes& times) {
+    if (!times.ready()) {
+        return "gpu passes n/a";
+    }
+    std::string text = "passes";
+    for (int pass = 0; pass < kGpuPassCount; ++pass) {
+        text += std::format(" {} {:.2f}", kGpuPassNames[static_cast<std::size_t>(pass)],
+                            times.ms[static_cast<std::size_t>(pass)]);
+    }
+    return text;
+}
+
+// r_perf_overlay 2: draws, triangles and resident renderer memory for the last frame.
+[[nodiscard]] inline std::string perf_draw_line(const RenderFrameStats& stats,
+                                                std::uint64_t texture_bytes,
+                                                std::uint64_t mesh_bytes) {
+    return std::format("draws {}  tris {}  tex {}  mesh {}", stats.total_draw_calls,
+                       stats.total_triangles, format_mib(texture_bytes), format_mib(mesh_bytes));
 }
 
 struct OverlayAnchor {

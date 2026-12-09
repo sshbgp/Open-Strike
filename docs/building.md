@@ -66,6 +66,8 @@ runs the Windows build there.
 | `windows-gcc-debug` | Default development build |
 | `windows-gcc-release` | Optimised build for playtesting and performance work |
 | `linux-server-release` | Linux only: the dedicated server, `net_client` and the server-side tests (see `docs/linux-server.md`) |
+| `linux-server-sanitize` | Linux only: ASan + UBSan server/test build |
+| `linux-server-fuzz` | Linux only: Clang/libFuzzer protocol deserializer target |
 
 ## CMake options
 
@@ -75,6 +77,7 @@ runs the Windows build there.
 | `OS_WARNINGS_AS_ERRORS` | `OFF` | Treat warnings as errors (CI turns it on) |
 | `OS_ENABLE_SANITIZERS` | `OFF` | ASan + UBSan on GCC/Clang |
 | `OS_ENABLE_CLANG_TIDY` | `OFF` | Run `clang-tidy` during the build |
+| `OS_ENABLE_FUZZERS` | `OFF` | Build the Linux Clang/libFuzzer protocol target |
 
 ## Running
 
@@ -108,6 +111,25 @@ GoogleTest (pinned v1.14.0) sources live in `tests/`, grouped by module. The sin
 `os_tests` executable runs them all; `ctest` runs it for you, with the source tree as
 the working directory so `assets/weapons` is visible. Tests are headless — no GPU or
 window is needed.
+
+### Sanitizers and protocol fuzzing
+
+Run the Linux server test suite with AddressSanitizer and UndefinedBehaviorSanitizer:
+
+```bash
+cmake --preset linux-server-sanitize
+cmake --build --preset linux-server-sanitize
+build/linux-server-sanitize/tests/os_tests --gtest_brief=1
+```
+
+Build and run the production-protocol libFuzzer target with Clang:
+
+```bash
+cmake --preset linux-server-fuzz
+cmake --build --preset linux-server-fuzz
+build/linux-server-fuzz/tools/fuzz/protocol_fuzzer \
+  -runs=10000 -max_len=1400 -timeout=5
+```
 
 ## Renderer notes
 

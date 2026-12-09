@@ -45,6 +45,7 @@ class AuthoritativeServer {
     double server_time_ = 0.0;
     uint32_t server_tick_ = 0;
     uint32_t last_processed_ = 0;
+    bool has_last_processed_ = false;
 
     std::deque<InputCommand> commands_;
     MovementInput last_input_{};

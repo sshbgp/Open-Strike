@@ -91,3 +91,7 @@ deploy/vps.env
 # The JSON traces in assets/source/weapons/ are committed; the exported glb models are too.
 *.blend
 assets/source/references/
+
+# Generated BC7/BC5 material caches (512 px world and 1024 px hero). Rebuild with
+# tools/compress_materials; the game encodes any missing cache at load time.
+assets/materials/*.osbc

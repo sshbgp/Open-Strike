@@ -52,9 +52,10 @@ void ListenServer::stop() {
     port_ = 0;
 }
 
-uint32_t ListenServer::add_bot(game::Team team, const std::string& name, bool objective) {
+uint32_t ListenServer::add_bot(game::Team team, const std::string& name, bool objective,
+                               bool combat) {
     std::lock_guard lock(mutex_);
-    return game_.add_bot(team, name, objective);
+    return game_.add_bot(team, name, objective, combat);
 }
 
 void ListenServer::loop() {

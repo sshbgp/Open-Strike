@@ -109,4 +109,33 @@ TEST(BcTexture, SrgbEndpointsAndChainSizes) {
     EXPECT_NEAR(ose::linear_to_srgb(ose::srgb_to_linear(128)), 128, 1);
     EXPECT_EQ(ose::rgba_chain_bytes(512, 10), 1398100u);
     EXPECT_EQ(ose::bc_chain_bytes(512, 10), 349552u);
+    EXPECT_EQ(ose::bc_chain_bytes(1024, 11), 1398128u);
+}
+
+// The hero texture path encodes 1024 px layers, so the container and the encoder must be
+// size-generic. One mip keeps the test cheap; the 11-mip size is covered above.
+TEST(BcTexture, OsbcRoundTripsA1024PxLayer) {
+    constexpr std::uint32_t kSize = 1024;
+    std::vector<std::uint8_t> image(static_cast<std::size_t>(kSize) * kSize * 4u);
+    for (std::uint32_t y = 0; y < kSize; ++y) {
+        for (std::uint32_t x = 0; x < kSize; ++x) {
+            const std::size_t at = (static_cast<std::size_t>(y) * kSize + x) * 4u;
+            image[at + 0] = static_cast<std::uint8_t>(x / 4u);
+            image[at + 1] = static_cast<std::uint8_t>(y / 4u);
+            image[at + 2] = 96;
+            image[at + 3] = 255;
+        }
+    }
+    const std::vector<std::uint8_t> file =
+        ose::encode_osbc(ose::BcKind::bc7, image.data(), kSize, 1);
+    ASSERT_EQ(file.size(), 24u + ose::bc_level_bytes(kSize, kSize));
+    ose::OsbcView view;
+    ASSERT_TRUE(ose::parse_osbc(file.data(), file.size(), ose::BcKind::bc7, kSize, 1, view));
+    EXPECT_EQ(view.width, kSize);
+    EXPECT_EQ(view.height, kSize);
+    std::uint8_t decoded[16 * 4]{};
+    ose::decode_bc7_mode6(view.payload, decoded);
+    // A smooth ramp reconstructs faithfully; the blue channel is flat.
+    EXPECT_LE(std::abs(static_cast<int>(decoded[2]) - 96), 2);
+    EXPECT_GE(decoded[3], 250);
 }

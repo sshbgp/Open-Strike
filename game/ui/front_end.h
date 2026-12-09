@@ -1,7 +1,6 @@
 #pragma once
 
-// Open-Strike front-end widgets: glass panels over the blurred live scene, a centred animated
-// navigation bar, tall mode cards and the in-game pause menu. Immediate-mode (Dear ImGui).
+// Open-Strike UI primitives shared by the front end, settings, and pause menu.
 
 #include <imgui.h>
 
@@ -9,17 +8,17 @@
 
 namespace ose::ui::fe {
 
-// Palette (Open-Strike identity: deep slate glass, signal teal, warm amber).
-inline constexpr ImU32 kAccent = IM_COL32(222, 160, 60, 255);
-inline constexpr ImU32 kAccentSoft = IM_COL32(222, 160, 60, 40);
-inline constexpr ImU32 kAmber = IM_COL32(255, 178, 74, 255);
+// Palette: graphite surfaces, warm signal amber, and restrained status colours.
+inline constexpr ImU32 kAccent = IM_COL32(238, 174, 76, 255);
+inline constexpr ImU32 kAccentSoft = IM_COL32(238, 174, 76, 34);
+inline constexpr ImU32 kAmber = IM_COL32(255, 190, 96, 255);
 inline constexpr ImU32 kDanger = IM_COL32(255, 92, 92, 255);
 inline constexpr ImU32 kText = IM_COL32(240, 244, 248, 255);
 inline constexpr ImU32 kMuted = IM_COL32(160, 170, 182, 255);
-inline constexpr ImU32 kGlass = IM_COL32(14, 18, 24, 150);
-inline constexpr ImU32 kGlassStrong = IM_COL32(10, 13, 18, 205);
+inline constexpr ImU32 kGlass = IM_COL32(14, 19, 26, 176);
+inline constexpr ImU32 kGlassStrong = IM_COL32(10, 14, 20, 224);
 inline constexpr ImU32 kHairline = IM_COL32(255, 255, 255, 26);
-inline constexpr ImVec4 kAccentV4{222.0f / 255.0f, 160.0f / 255.0f, 60.0f / 255.0f, 1.0f};
+inline constexpr ImVec4 kAccentV4{238.0f / 255.0f, 174.0f / 255.0f, 76.0f / 255.0f, 1.0f};
 
 [[nodiscard]] ImFont* font(int index); // 0 regular, 1 bold
 [[nodiscard]] float ease_out(float t);
@@ -44,7 +43,7 @@ struct NavItem {
     const char* icon; // engine/renderer/icons.h
     const char* label;
 };
-// Left sidebar: wordmark, icon nav rows with animated highlight, settings/quit and profile.
+// Left rail: wordmark, icon navigation, settings/quit, and local player profile.
 // `selected` -1 = none highlighted.
 NavResult side_nav(std::span<const NavItem> items, int selected, bool settings_active,
                    const char* profile_name);
@@ -58,7 +57,7 @@ struct ModeCard {
     ImU32 accent;
     bool enabled = true;
 };
-// Tall vertical card. Returns true when clicked.
+// Selectable mode tile. Returns true when clicked.
 bool mode_card(const char* id, const ModeCard& card, ImVec2 size, bool selected, int anim_slot);
 
 enum class ButtonStyle { primary, ghost, danger };

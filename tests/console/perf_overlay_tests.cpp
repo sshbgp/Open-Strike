@@ -39,6 +39,22 @@ TEST(PerfOverlay, PerfOverlayShowsCpuGpuAndOnePercentLow) {
     EXPECT_EQ(waiting.gpu, "gpu n/a");
 }
 
+TEST(PerfOverlay, PassAndDrawLinesDescribeTheFrame) {
+    ose::GpuPassTimes times;
+    EXPECT_EQ(ose::perf_pass_line(times), "gpu passes n/a");
+    for (double& value : times.ms) {
+        value = 0.5;
+    }
+    EXPECT_EQ(ose::perf_pass_line(times),
+              "passes shadow 0.50 world 0.50 characters 0.50 viewmodel 0.50 post 0.50 ui 0.50");
+
+    ose::RenderFrameStats stats;
+    stats.total_draw_calls = 120;
+    stats.total_triangles = 25000;
+    const std::string draws = ose::perf_draw_line(stats, 16u * 1024u * 1024u, 2u * 1024u * 1024u);
+    EXPECT_EQ(draws, "draws 120  tris 25000  tex 16.0 MiB  mesh 2.0 MiB");
+}
+
 TEST(PerfOverlay, NetGraphSitsOnTheBottomLikeCsgo) {
     const ose::OverlayAnchor right = ose::net_graph_anchor(1920.0f, 1080.0f, 1, 64);
     EXPECT_FLOAT_EQ(right.x, 1918.0f);

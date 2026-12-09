@@ -68,13 +68,13 @@ def _orient(rig, side, fingers, palm):
 MIN_CURL = {"01": 15, "02": 25, "03": 15}
 
 
-def _grip_fingers(rig, side, bvh, palm, hand_spec, trigger_finger=False, only_finger=None):
+def _grip_fingers(rig, side, bvh, palm, hand_spec, trigger_finger=False, only_finger=None,
+                  target_gap=0.0015):
     """Fit each finger joint to the weapon surface, keeping the trigger finger nearly straight."""
     for finger in FINGERS:
         if only_finger is not None and finger != only_finger:
             continue
         finger_spec = hand_spec["fingers"][finger]
-        target_gap = 0.0015
         for j in ("01", "02", "03"):
             pb = rig.pose.bones.get(f"{finger}_{j}_{side}")
             if pb is None:
@@ -121,7 +121,7 @@ def _grip_fingers(rig, side, bvh, palm, hand_spec, trigger_finger=False, only_fi
             pb.rotation_euler.x = sign * math.radians(best_angle)
             bpy.context.view_layer.update()
 
-def _surface_contact_targets(rig, side, bvh, hand_spec):
+def _surface_contact_targets(rig, side, bvh, hand_spec, target_gaps=None):
     """Offset each nearby surface point by the modeled glove radius."""
     targets = {}
     for finger in FINGERS:
@@ -138,23 +138,63 @@ def _surface_contact_targets(rig, side, bvh, hand_spec):
             normal = toward_hand.normalized()
         finger_spec = hand_spec["fingers"][finger]
         radius = finger_spec["width_m"] * 0.5 * 1.35 * 0.84
-        targets[finger] = point + normal * (radius + 0.0015)
+        target_gap = (target_gaps or {}).get(finger, 0.0015)
+        targets[finger] = point + normal * (radius + target_gap)
     return targets
 
 
-def _report_fingertip_gaps(rig, side, bvh, hand_spec):
+def _report_fingertip_gaps(rig, side, bvh, hand_spec, surfaces=None):
     for finger in FINGERS:
         tip = rig.pose.bones.get(f"{finger}_03_{side}")
         if tip is None:
             continue
-        nearest = bvh.find_nearest(tip.tail, 0.12)
+        nearest = (surfaces or {}).get(finger, bvh).find_nearest(tip.tail, 0.12)
         if nearest[0] is None:
-            print(f"grip contact {side}.{finger}: no weapon surface within 120 mm (miss)")
+            print(f"grip contact {side}.{finger}: no contact surface within 120 mm (miss)")
             continue
         radius = hand_spec["fingers"][finger]["width_m"] * 0.5 * 1.35 * 0.84
         skin_gap = (Vector(nearest[0]) - tip.tail).length - radius
-        status = "ok" if abs(skin_gap - 0.0015) <= 0.003 else "miss"
+        status = "ok" if 0.0 <= skin_gap <= 0.003 else "miss"
         print(f"grip contact {side}.{finger}: skin gap {skin_gap * 1000:+.1f} mm ({status})")
+
+
+def _correct_fingertip_penetrations(rig, side, bvh, hand_spec, palm, target_gaps):
+    """Re-fit tips that landed inside a nearer contact surface."""
+    for _ in range(3):
+        penetrating = {}
+        for finger in FINGERS:
+            tip = rig.pose.bones.get(f"{finger}_03_{side}")
+            if tip is None:
+                continue
+            nearest = bvh.find_nearest(tip.tail, 0.12)
+            if nearest[0] is None:
+                continue
+            radius = hand_spec["fingers"][finger]["width_m"] * 0.5 * 1.35 * 0.84
+            gap = (Vector(nearest[0]) - tip.tail).length - radius
+            if gap < 0.0:
+                penetrating[finger] = gap
+        if not penetrating:
+            return
+
+        targets = _surface_contact_targets(rig, side, bvh, hand_spec, target_gaps)
+        corrections = {finger: targets[finger] for finger in penetrating if finger in targets}
+        if not corrections:
+            return
+        _ik_fingers(rig, side, corrections, bvh, palm, fallback_on_miss=True)
+
+        improved = False
+        for finger, old_gap in penetrating.items():
+            tip = rig.pose.bones.get(f"{finger}_03_{side}")
+            if tip is None:
+                continue
+            nearest = bvh.find_nearest(tip.tail, 0.12)
+            if nearest[0] is None:
+                continue
+            radius = hand_spec["fingers"][finger]["width_m"] * 0.5 * 1.35 * 0.84
+            gap = (Vector(nearest[0]) - tip.tail).length - radius
+            improved |= gap > old_gap + 1e-5
+        if not improved:
+            return
 
 
 def _fist_fingers(rig, side, palm):
@@ -266,16 +306,19 @@ def _natural_arm(rig, side, h):
         h["palm"] = (p if p.length > 1e-6 else Vector((0.0, 0.0, 1.0))).normalized()
 
 
-def _with_hand(bvh, tris_v, tris_f, mesh, side):
-    """Weapon BVH plus the posed hand of `side` (pistol support fingers wrap the firing hand)."""
+def _with_hand(bvh, tris_v, tris_f, mesh, side, include_weapon=True):
+    """Build a BVH for the posed hand, optionally combined with the weapon surfaces."""
     ev = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
     hand = {g.index for g in mesh.vertex_groups if g.name.endswith("_" + side) and g.name.startswith(("hand_",) + FINGERS)}
     own = {v.index for v in mesh.data.vertices if v.groups and max(v.groups, key=lambda g: g.weight).group in hand}
     if not own:
+        if not include_weapon:
+            raise RuntimeError(f"cannot fit a wrapping hand: no posed hand geometry for side {side}")
         return bvh
-    base = len(tris_v)
-    verts = tris_v + [mesh.matrix_world @ v.co for v in ev.data.vertices]
-    faces = tris_f + [[base + i for i in p.vertices] for p in ev.data.polygons if all(i in own for i in p.vertices)]
+    base = len(tris_v) if include_weapon else 0
+    verts = (list(tris_v) if include_weapon else []) + [mesh.matrix_world @ v.co for v in ev.data.vertices]
+    faces = (list(tris_f) if include_weapon else []) + [
+        [base + i for i in p.vertices] for p in ev.data.polygons if all(i in own for i in p.vertices)]
     return BVHTree.FromPolygons(verts, faces)
 
 
@@ -668,7 +711,11 @@ def build_arms(weapon_meshes, hands, part_boxes=None):
         fa.matrix = fa.matrix @ Matrix.Rotation(twist, 4, 'Y')
         bpy.context.view_layer.update()
         _orient(rig, side, Vector(h["fingers"]), Vector(h["palm"]))
-        touch = _with_hand(bvh, tris_v, tris_f, mesh, "r") if h.get("wrap_hand") else bvh
+        touch = (
+            _with_hand(bvh, tris_v, tris_f, mesh, "r", include_weapon=False)
+            if h.get("wrap_hand")
+            else bvh
+        )
         aimed = (h.get("finger_targets") or {}).get(side)
         if aimed and side == "r" and h.get("fit") == "ak47" and part_boxes:
             aimed = dict(aimed)
@@ -679,19 +726,24 @@ def build_arms(weapon_meshes, hands, part_boxes=None):
             _ik_fingers(rig, side, aimed, bvh, Vector(h["palm"]))
         else:
             trigger = h.get("trigger", side == "r")
+            finger_gaps = h.get("finger_gaps", {})
             for finger in FINGERS:
                 _grip_fingers(rig, side, touch, Vector(h["palm"]).normalized(), hand_spec,
                               trigger_finger=trigger and finger == "index",
-                              only_finger=finger)
-            contact_targets = _surface_contact_targets(rig, side, touch, hand_spec)
+                              only_finger=finger, target_gap=finger_gaps.get(finger, 0.0015))
+            contact_targets = _surface_contact_targets(rig, side, touch, hand_spec, finger_gaps)
+            contact_surfaces = {finger: touch for finger in contact_targets}
             if contact_targets:
                 _ik_fingers(rig, side, contact_targets, touch, Vector(h["palm"]), fallback_on_miss=True)
+                _correct_fingertip_penetrations(
+                    rig, side, touch, hand_spec, Vector(h["palm"]), finger_gaps
+                )
             for finger in FINGERS:
                 if finger not in contact_targets:
                     _grip_fingers(rig, side, touch, Vector(h["palm"]).normalized(), hand_spec,
                                   trigger_finger=trigger and finger == "index",
-                                  only_finger=finger)
-            _report_fingertip_gaps(rig, side, touch, hand_spec)
+                                  only_finger=finger, target_gap=finger_gaps.get(finger, 0.0015))
+            _report_fingertip_gaps(rig, side, touch, hand_spec, contact_surfaces)
     bpy.ops.object.mode_set(mode='OBJECT')
     # Bake: posed mesh becomes the mesh, posed skeleton becomes the rest skeleton.
     bpy.ops.object.select_all(action='DESELECT')

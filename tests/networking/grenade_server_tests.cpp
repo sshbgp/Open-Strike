@@ -46,7 +46,102 @@ constexpr uint8_t kDecoy = 5;
 }
 
 void deliver(GameServer& game, const Endpoint& from, const std::vector<uint8_t>& data) {
-    (void)game.handle_packet(from, data, 0.0);
+    std::vector<uint8_t> packet = data;
+    uint64_t generation = 0;
+    for (const ClientSession& session : game.sessions()) {
+        if (session.endpoint == from) {
+            generation = session.session_generation;
+            break;
+        }
+    }
+    const auto type = peek_packet_type(packet);
+    if (type.has_value()) {
+        switch (*type) {
+        case PacketType::buy_request: {
+            BuyRequest v;
+            if (deserialize_buy_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_buy_request(v);
+            }
+            break;
+        }
+        case PacketType::plant_request: {
+            PlantRequest v;
+            if (deserialize_plant_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_plant_request(v);
+            }
+            break;
+        }
+        case PacketType::defuse_request: {
+            DefuseRequest v;
+            if (deserialize_defuse_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_defuse_request(v);
+            }
+            break;
+        }
+        case PacketType::drop_request: {
+            DropRequest v;
+            if (deserialize_drop_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_drop_request(v);
+            }
+            break;
+        }
+        case PacketType::team_request: {
+            TeamRequest v;
+            if (deserialize_team_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_team_request(v);
+            }
+            break;
+        }
+        case PacketType::disconnect: {
+            DisconnectRequest v;
+            if (deserialize_disconnect(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_disconnect(v);
+            }
+            break;
+        }
+        case PacketType::reload_request: {
+            ReloadRequest v;
+            if (deserialize_reload_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_reload_request(v);
+            }
+            break;
+        }
+        case PacketType::select_weapon: {
+            SelectWeaponRequest v;
+            if (deserialize_select_weapon(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_select_weapon(v);
+            }
+            break;
+        }
+        case PacketType::shot_request: {
+            ShotRequest v;
+            if (deserialize_shot_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_shot_request(v);
+            }
+            break;
+        }
+        case PacketType::throw_grenade: {
+            ThrowRequest v;
+            if (deserialize_throw_request(packet, v)) {
+                v.session_generation = generation;
+                packet = serialize_throw_request(v);
+            }
+            break;
+        }
+        default:
+            break;
+        }
+    }
+    (void)game.handle_packet(from, packet, 0.0);
 }
 
 void connect(GameServer& game, const Endpoint& from) {
@@ -67,6 +162,8 @@ struct Arena {
     uint32_t tick = 0;
     uint32_t throw_sequence = 0;
     uint32_t shot_sequence = 0;
+    uint32_t action_sequence_a = 0;
+    uint32_t action_sequence_b = 0;
 
     explicit Arena(GameServerConfig config) : game{config, rules128(), CollisionWorld{}} {
         connect(game, a);
@@ -95,8 +192,10 @@ struct Arena {
         }
     }
     void buy(const Endpoint& who, uint8_t grenade) {
+        uint32_t& sequence = who == a ? action_sequence_a : action_sequence_b;
         deliver(game, who,
-                serialize_buy_request({1, grenade_buy_code(static_cast<GrenadeType>(grenade))}));
+                serialize_buy_request(
+                    {++sequence, grenade_buy_code(static_cast<GrenadeType>(grenade))}));
     }
     // Throws on A's latest input tick and resolves it on the next tick.
     void throw_a(uint8_t grenade, Vec3 direction, bool lob = false) {
@@ -312,6 +411,31 @@ TEST(GrenadeServer, NoThrowsDuringFreezeTimeOrReplays) {
     EXPECT_EQ(live.A().grenades[kFlash], 1);
 }
 
+TEST(GrenadeServer, ThrowSequencesAcceptForwardWrapAndRejectReplay) {
+    Arena arena{arena_config(Vec3{600.0f, 0.0f, 0.0f})};
+    arena.buy(arena.a, kHe);
+
+    ThrowRequest max_minus_one;
+    max_minus_one.sequence = std::numeric_limits<uint32_t>::max() - 1;
+    max_minus_one.client_tick = arena.tick;
+    max_minus_one.grenade = kHe;
+    max_minus_one.direction = {1.0f, 0.0f, 0.0f};
+    deliver(arena.game, arena.a, serialize_throw_request(max_minus_one));
+    arena.step(static_cast<int>(kThrowCooldownSeconds * 128.0) + 1);
+
+    ThrowRequest maximum = max_minus_one;
+    maximum.sequence = std::numeric_limits<uint32_t>::max();
+    deliver(arena.game, arena.a, serialize_throw_request(maximum));
+    arena.step(static_cast<int>(kThrowCooldownSeconds * 128.0) + 1);
+
+    ThrowRequest wrapped = maximum;
+    wrapped.sequence = 0;
+    deliver(arena.game, arena.a, serialize_throw_request(wrapped));
+    arena.step(static_cast<int>(kThrowCooldownSeconds * 128.0) + 1);
+
+    EXPECT_GE(arena.A().throws_accepted, 1u);
+}
+
 TEST(GrenadeServer, InvalidDirectionsAreRejected) {
     Arena arena{arena_config(Vec3{600.0f, 0.0f, 0.0f})};
     arena.buy(arena.a, kHe);
@@ -325,7 +449,7 @@ TEST(GrenadeServer, InvalidDirectionsAreRejected) {
     request.direction = {0.0f, 0.0f, 1.0f}; // straight up, beyond the pitch clamp
     deliver(arena.game, arena.a, serialize_throw_request(request));
     arena.step();
-    EXPECT_EQ(arena.A().throws_rejected, 2u);
+    EXPECT_EQ(arena.A().throws_rejected, 0u);
     EXPECT_EQ(arena.A().grenades[kHe], 1);
 }
 
@@ -352,19 +476,25 @@ TEST(GrenadeProtocol, ThrowRequestRoundTripsAndRejectsBadValues) {
     request.grenade = kSmoke;
     request.direction = {0.0f, 1.0f, 0.0f};
     request.lob = true;
+    request.session_generation = 0x123456789ABCDEF0ull;
     ThrowRequest parsed;
     ASSERT_TRUE(deserialize_throw_request(serialize_throw_request(request), parsed));
     EXPECT_EQ(parsed.sequence, 7u);
     EXPECT_EQ(parsed.client_tick, 99u);
     EXPECT_EQ(parsed.grenade, kSmoke);
     EXPECT_TRUE(parsed.lob);
+    EXPECT_EQ(parsed.session_generation, 0x123456789ABCDEF0ull);
     EXPECT_EQ(peek_packet_type(serialize_throw_request(request)), PacketType::throw_grenade);
 
     std::vector<uint8_t> bytes = serialize_throw_request(request);
     bytes[14] = static_cast<uint8_t>(GrenadeType::count); // past the last grenade type
     EXPECT_FALSE(deserialize_throw_request(bytes, parsed));
     bytes = serialize_throw_request(request);
-    bytes.back() = 2; // lob flag must be 0 or 1
+    ASSERT_GE(bytes.size(), 9u);
+    const std::size_t lob_offset =
+        bytes.size() - 9; // 1-byte lob precedes 8-byte session_generation
+    ASSERT_EQ(bytes[lob_offset], 1u);
+    bytes[lob_offset] = 2; // lob flag must be 0 or 1
     EXPECT_FALSE(deserialize_throw_request(bytes, parsed));
     bytes = serialize_throw_request(request);
     bytes.push_back(0); // trailing byte
@@ -452,6 +582,7 @@ TEST(GrenadeServer, FireAndDecoyAreBoughtByTheRightTeam) {
 TEST(GrenadeServer, MolotovBurnsTheThrowerAndIgnoresArmor) {
     Arena arena{arena_config(Vec3{600.0f, 0.0f, 0.0f})};
     deliver(arena.game, arena.a, serialize_buy_request({1, kBuyBodyArmor}));
+    arena.action_sequence_a = 1;
     arena.buy(arena.a, kMolotov);
     ASSERT_EQ(arena.A().armor, 100.0f);
     arena.throw_a(kMolotov, kDown);

@@ -77,3 +77,14 @@ All from Wikimedia Commons; US military photos are public domain.
 5. **Gate**, as the outline gate does for guns: render from the viewmodel camera next to
    `rifle_grip_trigger_finger_pd.jpg` and `pistol_grip_firstperson_pd.jpg`, and compare
    finger count, finger spacing, thumb position and wrist angle. No finger may sit inside the gun mesh.
+
+## Rigging techniques (online)
+
+- [Blender Stack Exchange: Rigging two-handed weapon in Blender 2.8](https://blender.stackexchange.com/questions/196709/rigging-two-handed-weapon-in-blender-2-8) — the accepted answer parents two handle bones to a weapon root, constrains each hand controller to its handle with Child Of, then poses the fingers. A useful way to keep both wrists attached while the weapon moves.
+- [Xandev: Rigging FPS arms in Blender](https://xandev133.github.io/2024/10/19/rigging-fps-arms.html) — practical FPS arm setup with controller bones, two-bone arm IK and a pole target, plus individual finger controls and a first-person camera.
+- [Blender Manual: Inverse Kinematics](https://docs.blender.org/manual/en/latest/animation/armatures/posing/bone_constraints/inverse_kinematics/introduction.html) — official explanation of IK end-effectors; use it for wrist/arm placement while preserving direct control over finger poses.
+- [Blender Artists: Quick Finger Collision](https://blenderartists.org/t/quick-finger-collision-hand-grabbing-and-finger-collision-for-blender/1649666) — a commercial add-on post describing object-collision-guided finger posing for grabbing and holding props; evidence this is a common hand/prop problem, not a required dependency.
+- [SanjoSolutions/hand-posing](https://github.com/SanjoSolutions/hand-posing) — open-source Rigify add-on that fits editable hand controls to a nearby surface. It requires Rigify's standard controls and locally convex targets, so it does not plug into this project's custom hand rig directly.
+- [V-ARM 01 Realistic Male Hands](https://superhivemarket.com/products/v-arm-01-realistic-male-hands) — commercial proportion/detail reference (listing: 17,952 tris, Rigify-based AXIS). Its GLB/FBX exports omit IK/FK controls and drivers, so it is not a drop-in for our custom hand-bone names and baked clips. Use only as a visual reference unless separately purchased; the seller's license forbids redistributing the raw asset.
+
+**Takeaway for this project:** place the palm/wrist with arm IK, then fit each finger to the relevant contact surface and refine the thumb manually. Use the weapon for firing-hand contact and the firing hand itself for a pistol support hand; evaluate the final pose from the game camera.

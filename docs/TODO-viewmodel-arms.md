@@ -81,13 +81,15 @@ Read `AGENTS.md` first. Run `ai-test` after any code change and paste the summar
         trace_weapon._guard_bevels now drops a bevel that throws vertices out of its part, for every gun.
 - [~] C1. Fix finger contact in `_grip_fingers`: no finger inside the gun mesh (check with BVH
       overlap), no gap over 3 mm. Add a small self-check that prints the worst gap per finger.
-      → improved: generic fingers pre-curl against nearby geometry, then use non-stretching IK; a missed IK target keeps the curled pose. Rebuilt all 36 non-AK viewmodels; clip check reports `worst 0` throughout. Contact is still not verified on every weapon: P90 has no traced support-grip part, and its left pinky reports a 50.6 mm miss. Keep C1 partial.
+      → partial: generic fingers pre-curl, then use non-stretching IK; up to three additional fits now retry penetrating tips. A fresh 36-model build improved from 302/350 to 326/350 passing contacts. Of 24 misses, 16 still penetrate and 8 float beyond 3 mm: rifle L ring/pinky/thumb (-6.5/-6.5/-7.0 mm); lmg R index (-7.1); fiveseven L ring (-7.7); mac10 R thumb (-5.1), L pinky (+14.3); p90 R index (-8.2), L index/middle/ring/pinky (+18.7/+19.8/+35.1/+50.6); famas L pinky (+39.9); aug R thumb (-0.9); ssg08 R thumb (-7.5); scar20 L pinky (+37.7); g3sg1 R thumb/L ring (-9.4/-8.4); mag7 R index (-7.5); sawedoff R/L pinky (-0.5/-2.7); negev R index/thumb (-1.4/-9.5), L pinky (+12.5). These are approximate nearest-surface measurements, not visual proof. P90 has no traced support-grip part, so its support hold remains a family fallback. AK uses a separate approximate point-cloud check and is not included in the 350-contact count.
 - [x] C2. Trigger finger: right index straight on the frame at rest (pose) and on the trigger in
       the `fire` clip. Add a `trigger` point per weapon (from its trace JSON) if needed.
 - [ ] C3. Thumbs: right thumb over the grip; left thumb along the handguard (rifle) or forward
       (pistol). The hints are in `fp_hold`.
-- [ ] C4. Pistol two-hand hold (`fp_hold("pistol")`): left hand wraps the right; check on usp_s and glock17.
-- [ ] C5. Knife fist hold for m9_bayonet and butterfly.
+- [x] C4. Pistol two-hand hold (`fp_hold("pistol")`): left hand wraps the right; check on usp_s and glock17.
+      → done: support fingertips fit only to the firing hand; rebuilt Glock17 and USP-S, both visualized in live Blender, with all ten fingertips within 1.5 mm skin clearance.
+- [x] C5. Knife fist hold for m9_bayonet and butterfly.
+      → done: lowered the one-handed off-hand; all 3,314 left-arm vertices per knife fall outside a conservative 68° view frustum. Firing fingertips: M9 +1.5 mm each; butterfly +1.5 mm except pinky +0.7 mm, all non-penetrating and within 3 mm. Blender previews: `C:\Users\siR\OpenStrikeBuild\m9_bayonet_grip_updated.png` and `butterfly_grip_updated.png`. Not verified in-game.
 
 ### D. Arms
 - [ ] D1. Forearm and elbow angles natural (elbows down and out, no twisted wrists); shoulders
@@ -104,15 +106,12 @@ Read `AGENTS.md` first. Run `ai-test` after any code change and paste the summar
 - [x] E3. Clips: draw, idle, fire, reload and inspect still play, with hands staying on the gun during reload
       (the left hand on the magazine).
 
-      → E2/E3 done (Claude): all 37 viewmodels rebuilt with the new hands; `tools/blender/check_viewmodel_clips.py`
-        scanned every clip frame: 0 stretched vertices anywhere. In game: AK, USP-S, AWP, M9 checked.
-        Also: flat wrist cut + straight glove cuff line (no ragged edges), pistol shoulders pushed off screen.
-        Still to do: left-hand C-clamp detail (C1/C3/C4), knife off-hand, CT/T sleeves (D2), per-weapon
-        hand points from the trace JSON (E1).
+      → E2/E3 done: the 37-model roster was rebuilt and the fresh clip scan found `worst 0` in every model. Earlier in-game checks covered AK, USP-S, AWP and M9; the regenerated holds in this audit have not been rechecked in-game. Remaining visual work: C1/C3 contacts and thumb poses, CT/T sleeves (D2), and sourced per-weapon hold points where trace data is missing (E1).
 
 ### F. Finish
 - [~] F1. `ai-test` passes (paste the summary line). Viewmodel placement still prints `0.22 -0.30`.
-      → `ai-test`: 421 tests passed. Some placement readouts remain off-target, so F1 stays partial.
+      → fresh `ai-test` after the contact-fit change: 427/427 passed. The placement test passes, but diagnostic readouts still vary (for example LMG 0.17 -0.24 and Zeus 0.25 -0.44), so F1 stays partial.
 - [x] F2. Update `docs/weapon-gold-standard.md` with an "Arms and hold" section, and tick this file.
       → done: documented the generic contact solve and its fallback; source-backed hold points remain required for missing support parts.
-- [ ] F3. Report to the user: screenshots, what was guessed, what is still wrong.
+- [x] F3. Report to the user: screenshots, what was guessed, what is still wrong.
+      → done: reported knife fit, screenshot paths, unverified in-game view, and remaining thumb/arm tasks.

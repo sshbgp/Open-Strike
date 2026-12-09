@@ -29,7 +29,8 @@ enum class BcKind : std::uint32_t { bc7 = 1, bc5 = 2 };
     return static_cast<std::uint8_t>(std::clamp(encoded, 0.0f, 1.0f) * 255.0f + 0.5f);
 }
 
-[[nodiscard]] inline std::uint32_t bc_level_bytes(std::uint32_t width, std::uint32_t height) {
+[[nodiscard]] inline constexpr std::uint32_t bc_level_bytes(std::uint32_t width,
+                                                            std::uint32_t height) {
     const std::uint32_t blocks_x = std::max(1u, (width + 3u) / 4u);
     const std::uint32_t blocks_y = std::max(1u, (height + 3u) / 4u);
     return blocks_x * blocks_y * 16u;
@@ -44,7 +45,8 @@ enum class BcKind : std::uint32_t { bc7 = 1, bc5 = 2 };
     return total;
 }
 
-[[nodiscard]] inline std::uint32_t bc_chain_bytes(std::uint32_t size, std::uint32_t mips) {
+[[nodiscard]] inline constexpr std::uint32_t bc_chain_bytes(std::uint32_t size,
+                                                            std::uint32_t mips) {
     std::uint32_t total = 0;
     for (std::uint32_t mip = 0; mip < mips; ++mip) {
         const std::uint32_t side = std::max(1u, size >> mip);

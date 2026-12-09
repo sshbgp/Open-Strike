@@ -26,10 +26,11 @@ AuthoritativeServer::AuthoritativeServer(uint32_t player_id, MovementRules rules
       tick_seconds_(tick_seconds) {}
 
 void AuthoritativeServer::receive_command(const InputCommand& command) {
-    if (command.sequence <= last_processed_) {
+    if (has_last_processed_ &&
+        (!serial_after(command.sequence, last_processed_) || command.sequence == last_processed_)) {
         return; // duplicate or already processed
     }
-    if (!commands_.empty() && command.sequence <= commands_.back().sequence) {
+    if (!commands_.empty() && !serial_after(command.sequence, commands_.back().sequence)) {
         return; // out of order
     }
     commands_.push_back(command);
@@ -43,8 +44,9 @@ void AuthoritativeServer::tick() {
     if (!commands_.empty()) {
         const InputCommand command = commands_.front();
         commands_.pop_front();
-        if (command.sequence > last_processed_) {
+        if (!has_last_processed_ || serial_after(command.sequence, last_processed_)) {
             last_processed_ = command.sequence;
+            has_last_processed_ = true;
             input = command.movement;
             last_input_ = input;
             has_last_input_ = true;

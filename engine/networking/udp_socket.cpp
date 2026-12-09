@@ -48,7 +48,7 @@ namespace {
 [[nodiscard]] bool benign_receive_error() {
     const int code = WSAGetLastError();
     // WSAECONNRESET is common on Windows UDP when a peer closes; it is not fatal.
-    return code == WSAEWOULDBLOCK || code == WSAECONNRESET;
+    return code == WSAEWOULDBLOCK || code == WSAECONNRESET || code == WSAEMSGSIZE;
 }
 #else
 [[nodiscard]] bool ensure_winsock(std::string&) {
@@ -60,7 +60,7 @@ namespace {
 }
 
 [[nodiscard]] bool benign_receive_error() {
-    return errno == EAGAIN || errno == EWOULDBLOCK || errno == ECONNRESET;
+    return errno == EAGAIN || errno == EWOULDBLOCK || errno == ECONNRESET || errno == EMSGSIZE;
 }
 #endif
 
@@ -207,33 +207,53 @@ std::vector<ReceivedDatagram> UdpSocket::receive_all(std::string* error) {
         return packets;
     }
 
-    std::array<uint8_t, 2048> buffer{};
+    packets.reserve(kMaxReceiveBatch);
+    std::array<uint8_t, kReceiveBufferBytes> buffer{};
+    std::size_t datagrams_this_call = 0;
     for (;;) {
+        if (datagrams_this_call >= kMaxReceiveBatch) {
+            break;
+        }
         sockaddr_in from{};
 #if defined(_WIN32)
         int length = static_cast<int>(sizeof(from));
 #else
         socklen_t length = sizeof(from);
 #endif
-        const int received = ::recvfrom(
-            static_cast<NativeSocket>(socket_), reinterpret_cast<char*>(buffer.data()),
-            static_cast<int>(buffer.size()), 0, reinterpret_cast<sockaddr*>(&from), &length);
+        const int received =
+            ::recvfrom(static_cast<NativeSocket>(socket_), reinterpret_cast<char*>(buffer.data()),
+                       static_cast<int>(buffer.size()),
+#if defined(_WIN32)
+                       0,
+#else
+                       MSG_TRUNC,
+#endif
+                       reinterpret_cast<sockaddr*>(&from), &length);
 
-        if (received > 0) {
+        if (received >= 0) {
+            ++datagrams_this_call;
+            if (static_cast<std::size_t>(received) > kMaxProtocolPacketBytes) {
+                continue;
+            }
             char ip[INET_ADDRSTRLEN]{};
-            ::inet_ntop(AF_INET, &from.sin_addr, ip, sizeof(ip));
-            ReceivedDatagram packet;
-            packet.from.address = ip;
-            packet.from.port = ntohs(from.sin_port);
-            packet.data.assign(buffer.begin(), buffer.begin() + received);
-            packets.push_back(std::move(packet));
+            if (::inet_ntop(AF_INET, &from.sin_addr, ip, sizeof(ip)) != nullptr) {
+                ReceivedDatagram packet;
+                packet.from.address = ip;
+                packet.from.port = ntohs(from.sin_port);
+                packet.data.assign(buffer.begin(),
+                                   buffer.begin() + static_cast<std::size_t>(received));
+                packets.push_back(std::move(packet));
+            }
             continue;
         }
 
-        if (received == 0) {
-            break;
-        }
         if (benign_receive_error()) {
+#if defined(_WIN32)
+            if (WSAGetLastError() == WSAEMSGSIZE) {
+                ++datagrams_this_call;
+                continue;
+            }
+#endif
             break;
         }
         if (error != nullptr) {

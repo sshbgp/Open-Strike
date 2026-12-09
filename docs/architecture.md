@@ -67,14 +67,24 @@ Design rules:
 - Wrench's document, geometry and compiler code (`os_wrench_core`) is separate from
   the editor UI (`wrench` executable), so it is unit-tested headlessly.
 
+## Player-facing UI
+
+The client lobby and pause menu share presentation primitives from `game/ui/front_end.*`;
+settings remain in `game/client/settings_screen.cpp`. Match HUD, scoreboard, buy menu and
+training controls are separate draws under `game/ui/`. These screens read client presentation
+state and issue existing actions or cvar updates; they do not own match simulation.
+
+The lobby only lists modes supported by the available maps. Surf and Climb remain in the
+codebase but are not exposed in the mode selector until dedicated maps are available.
+
 ## Simulation and networking
 
 1. The platform layer samples keyboard state (physical scancodes) and raw mouse deltas.
 2. The client builds timestamped movement commands and predicts movement locally at
    a fixed **128 Hz**, independent of frame rate.
-3. Commands go to the server over UDP (protocol version 21; inputs carry look pitch, the use bit, and the
+3. Commands go to the server over UDP (protocol version 22; inputs carry look pitch, the use bit, and the
    wanted scope; new clients first answer a server challenge cookie so spoofed addresses cannot
-   take slots). The welcome tells the client the server's tick rate (it predicts at that rate),
+   take slots, and `ServerWelcome` issues a per-session `session_generation`). The welcome tells the client the server's tick rate (it predicts at that rate),
    its weapon-catalog hash and the static-collision fingerprint (a mismatch is refused). The
    server simulates movement, combat and the match authoritatively.
    Shots are resolved by the server after their input tick has been simulated: from its own eye
@@ -130,7 +140,7 @@ That local path is used offline only.
 `view_recoil_tracking` of the spray recoil), a per-shot kick by weapon class, explosion shake and
 the ejected shell launch. It never changes aim; hits still come from yaw/pitch plus weapon recoil.
 
-Online, the server owns grenades (added in protocol v11; the current protocol is v21, `server/simulation/game_server.cpp`):
+Online, the server owns grenades (added in protocol v11; the current protocol is v22, `server/simulation/game_server.cpp`):
 - **Buying:** `BuyRequest` items 250–252 buy HE, flash and smoke. Item 248 is a molotov (terrorists, $400), 247 an incendiary (counter-terrorists, $600) and 246 a decoy (either team, $50). Prices and carry limits are in `engine/weapons/grenade.h` (1 HE, 2 flashes, 1 smoke, 1 molotov, 1 incendiary, 1 decoy). Item 253 buys a defuse kit ($400, counter-terrorists only). Item 254 buys kevlar ($650, body only). Item 249 buys kevlar and a helmet ($1000, or $350 if kevlar is already worn). Headshots ignore armor without the helmet. Armor breaking, or dying, removes the helmet. `team_request` (protocol v17) joins terrorist, counter-terrorist or spectator. A dead player or spectator follows a living teammate in first person; mouse 1 cycles the target and mouse 2 switches to a free camera or a top-down overview. The HUD reads SPECTATING. Leaving a live team drops the bomb and can end the round. `disconnect` (protocol v18) removes the player immediately: the bomb and both guns drop, and an emptied live team loses. Offline competitive (`start_mode competitive`) runs that same server on 127.0.0.1. Its bots walk to plant or defuse; they do not shoot.
 - **Throwing:** `ThrowRequest` carries only the type, aim, lob flag and input tick. Like a shot, it waits for that input tick and is thrown from the server's eye and velocity at that tick. The server checks a carried grenade, life, live round, a 0.9 s throw cooldown and the aim; after a throw, gun fire is blocked for 0.5 s.
 - **Simulation:** the server steps grenades with `step_grenade` every tick. On detonation it applies HE damage (walls block it; kills are credited to the thrower with a $300 reward) and flash strength per player (from the server's view angles and line of sight), and keeps smoke for `kSmokeDuration`.

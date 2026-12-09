@@ -74,7 +74,15 @@ Render-only; the aim still comes from the player's own yaw and pitch plus the we
 - **Other viewmodels** still use `tools/blender/fp_arms.py`: an MPFB arm with our hand mesh, posed by
   `fp_hold` in `build_defaults.py`. Generic fingers are curled against the nearby weapon surface
   before non-stretching fingertip IK; if IK misses by more than 3 mm, the curled pose is retained
-  rather than stretching the finger. Build output reports fingertip skin gaps. Knives keep a fist.
+  rather than stretching the finger. When a fingertip penetrates the nearest surface, up to three
+  additional non-stretching fits retry that contact. Build output reports approximate fingertip skin
+  gaps; a full 36-model generic audit passed 326/350 contacts, with 24 still outside tolerance (16
+  penetrating and 8 floating). This is a geometry diagnostic, not proof of a visually correct hold.
+  Knives keep a firing-hand
+  fist; the one-handed off-hand is lowered out of first-person view.
+  The butterfly's pinky uses a wider target clearance for its paired handle surfaces.
+  For two-hand pistols, the support fingers fit against the firing hand rather than the slide, and
+  the support thumb wraps over the firing-hand thumb.
   A weapon without a traced support part still uses its family fallback and needs a sourced hold
   point before its support-hand contact can be considered verified.
 - Gate: `blender -b --python tools/blender/check_viewmodel_clips.py -- assets/models/viewmodels`

@@ -1,6 +1,7 @@
 #include "game/client/client_options.h"
 
 #include "engine/core/log.h"
+#include "engine/networking/protocol.h"
 
 #include <SDL3/SDL.h>
 
@@ -38,8 +39,9 @@ ClientOptions parse_client_options(int argc, char** argv) {
             options.connect_address = argv[++i];
         } else if (arg == "--name" && i + 1 < argc) {
             options.player_name = argv[++i];
-            if (options.player_name.size() > 32) {
-                options.player_name.resize(32);
+            if (!net::valid_player_name(options.player_name)) {
+                log::warn("Invalid --name: use 1-10 UTF-8 bytes with no controls");
+                options.player_name = "Player";
             }
         } else if (arg == "--buy-menu") {
             options.force_buy_menu = true;
@@ -52,6 +54,14 @@ ClientOptions parse_client_options(int argc, char** argv) {
             }
         } else if (arg == "--exec" && i + 1 < argc) {
             options.startup_commands.emplace_back(argv[++i]);
+        } else if (arg == "--benchmark") {
+            options.benchmark = true;
+        } else if (arg == "--benchmark-warmup" && i + 1 < argc) {
+            options.benchmark_warmup = std::clamp(std::atoi(argv[++i]), 0, 100000);
+        } else if (arg == "--benchmark-out" && i + 1 < argc) {
+            options.benchmark_out = argv[++i];
+        } else if (arg == "--screenshot" && i + 1 < argc) {
+            options.screenshot_path = argv[++i];
         } else if (arg == "--help") {
             options.show_help = true;
             break;

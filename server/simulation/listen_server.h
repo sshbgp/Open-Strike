@@ -33,7 +33,7 @@ class ListenServer {
         return running_.load();
     }
 
-    uint32_t add_bot(game::Team team, const std::string& name, bool objective);
+    uint32_t add_bot(game::Team team, const std::string& name, bool objective, bool combat = false);
 
   private:
     void loop();

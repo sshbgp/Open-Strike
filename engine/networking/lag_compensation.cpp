@@ -30,7 +30,7 @@ void LagCompensationHistory::record(uint32_t player_id, uint32_t server_tick,
     if (history.size > 0) {
         const std::size_t last_index = (history.head + history.size - 1) % history.entries.size();
         Entry& last = history.entries[last_index];
-        if (last.server_tick >= server_tick) {
+        if (last.server_tick == server_tick || !serial_after(server_tick, last.server_tick)) {
             // Replace the latest sample on the same tick; ignore out-of-order records.
             if (last.server_tick == server_tick) {
                 last.state = state;
@@ -66,7 +66,7 @@ std::optional<HistoricalPlayerState> LagCompensationHistory::rewind(uint32_t pla
         const std::size_t index =
             (history.head + history.size - 1 - offset) % history.entries.size();
         const Entry& entry = history.entries[index];
-        if (entry.server_tick <= server_tick) {
+        if (entry.server_tick == server_tick || serial_before(entry.server_tick, server_tick)) {
             return HistoricalPlayerState{entry.server_tick, entry.state, entry.landed};
         }
     }
@@ -85,7 +85,8 @@ std::optional<uint32_t> LagCompensationHistory::latest_landing_tick(uint32_t pla
         const std::size_t index =
             (history.head + history.size - 1 - offset) % history.entries.size();
         const Entry& entry = history.entries[index];
-        if (entry.server_tick <= server_tick && entry.landed) {
+        if ((entry.server_tick == server_tick || serial_before(entry.server_tick, server_tick)) &&
+            entry.landed) {
             return entry.server_tick;
         }
     }
@@ -95,7 +96,8 @@ std::optional<uint32_t> LagCompensationHistory::latest_landing_tick(uint32_t pla
 void LagCompensationHistory::expire_before(uint32_t server_tick) {
     for (auto it = players_.begin(); it != players_.end();) {
         PlayerHistory& history = it->second;
-        while (history.size > 0 && history.entries[history.head].server_tick < server_tick) {
+        while (history.size > 0 &&
+               serial_before(history.entries[history.head].server_tick, server_tick)) {
             history.head = (history.head + 1) % history.entries.size();
             --history.size;
         }

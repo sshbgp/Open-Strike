@@ -11,6 +11,7 @@ cbuffer FrameConstants : register(b0) {
     float4 camera_up;
     float4 quality_params; // x AO, y shader detail, z parallax, w HDR (0 Reinhard, 1 ACES)
     float4 present_params; // xy scene size, zw 1 / backbuffer size
+    float4 hero_params;    // x hero arrays active, y colour slices, z normal slices
 };
 
 cbuffer ObjectConstants : register(b1) {
@@ -29,6 +30,12 @@ SamplerState MaterialSampler : register(s0);
 SamplerComparisonState ShadowSampler : register(s1);
 Texture2D SceneColor : register(t5);
 SamplerState LinearClamp : register(s2);
+// 1024 px hero arrays. HeroColourSlice/HeroNormalSlice map a material layer to a slice + 1;
+// 0 means "the 512 px base array". Hero arrays are only sampled when hero_params.x >= 0.5.
+Texture2DArray HeroMaterialTexture : register(t6);
+Texture2DArray HeroNormalTexture : register(t7);
+StructuredBuffer<uint> HeroColourSlice : register(t8);
+StructuredBuffer<uint> HeroNormalSlice : register(t9);
 
 struct VSIn {
     float3 position : POSITION;
@@ -105,7 +112,12 @@ ShadowOut ShadowVS(VSIn input) {
 
 // Alpha-cutout casters (leaf cards, grass) punch holes in their shadows too.
 void ShadowPS(ShadowOut input) {
-    if (MaterialTexture.Sample(MaterialSampler, float3(input.uv, input.material)).a < 0.5) {
+    uint layer = (uint)clamp((int)input.material, 0, 255);
+    uint slice = hero_params.x >= 0.5 ? HeroColourSlice[layer] : 0;
+    float alpha = slice != 0
+                      ? HeroMaterialTexture.Sample(MaterialSampler, float3(input.uv, slice - 1)).a
+                      : MaterialTexture.Sample(MaterialSampler, float3(input.uv, layer)).a;
+    if (alpha < 0.5) {
         discard;
     }
 }
@@ -205,14 +217,17 @@ float3 tonemap(float3 color) {
 }
 
 // BC5 stores only XY. Z is reconstructed, and that 0..1 Z stands in for height.
-float3 sample_tangent_normal(float2 uv, float layer) {
-    float2 xy = NormalTexture.Sample(MaterialSampler, float3(uv, layer)).xy * 2.0 - 1.0;
+float3 sample_tangent_normal(float2 uv, float layer, uint hero_slice) {
+    float2 xy = hero_slice != 0
+                    ? HeroNormalTexture.Sample(MaterialSampler, float3(uv, hero_slice - 1)).xy
+                    : NormalTexture.Sample(MaterialSampler, float3(uv, layer)).xy;
+    xy = xy * 2.0 - 1.0;
     float z = sqrt(saturate(1.0 - dot(xy, xy)));
     return float3(xy, z);
 }
 
 // A few parallax steps. The normal's Z stands in for height (we have no height map).
-float2 parallax_uv(float3 geometric, float3 world, float2 uv, float layer) {
+float2 parallax_uv(float3 geometric, float3 world, float2 uv, float layer, uint hero_slice) {
     if (quality_params.z < 0.5) {
         return uv;
     }
@@ -233,15 +248,15 @@ float2 parallax_uv(float3 geometric, float3 world, float2 uv, float layer) {
     float2 view_uv = float2(dot(view, tangent), dot(view, bitangent));
     float2 offset = 0.0;
     [unroll] for (int step = 0; step < 4; ++step) {
-        float height = sample_tangent_normal(uv - offset, layer).z * 0.5 + 0.5;
+        float height = sample_tangent_normal(uv - offset, layer, hero_slice).z * 0.5 + 0.5;
         offset = view_uv * (1.0 - height) * 0.04;
     }
     return uv - offset;
 }
 
 // Tangent frame from screen-space derivatives (no vertex tangents needed).
-float3 perturb_normal(float3 normal, float3 world, float2 uv, float layer) {
-    float3 sampled = sample_tangent_normal(uv, layer);
+float3 perturb_normal(float3 normal, float3 world, float2 uv, float layer, uint hero_slice) {
+    float3 sampled = sample_tangent_normal(uv, layer, hero_slice);
     float3 dp1 = ddx(world);
     float3 dp2 = ddy(world);
     float2 duv1 = ddx(uv);
@@ -262,15 +277,20 @@ float4 MeshPS(VSOut input) : SV_TARGET {
     if (input.material < -0.5) {
         return float4(tonemap(input.color), 1.0); // emissive effects (muzzle flash): unlit
     }
+    uint layer_index = (uint)clamp((int)input.material, 0, 255);
+    uint colour_slice = hero_params.x >= 0.5 ? HeroColourSlice[layer_index] : 0;
+    uint normal_slice = hero_params.x >= 0.5 ? HeroNormalSlice[layer_index] : 0;
     float3 geometric = normalize(input.normal);
-    float2 uv = parallax_uv(geometric, input.world, input.uv, input.material);
-    float3 normal = perturb_normal(geometric, input.world, uv, input.material);
+    float2 uv = parallax_uv(geometric, input.world, input.uv, input.material, normal_slice);
+    float3 normal = perturb_normal(geometric, input.world, uv, input.material, normal_slice);
     float3 sun = sun_direction_normalized();
     float ndotl = max(dot(normal, sun), 0.0);
     float shadow = lerp(1.0, shadow_factor(input.normal, input.world), ambient.w);
     float direct = ndotl * sun_color.w * shadow;
 
-    float4 sampled = MaterialTexture.Sample(MaterialSampler, float3(uv, input.material));
+    float4 sampled = colour_slice != 0
+                         ? HeroMaterialTexture.Sample(MaterialSampler, float3(uv, colour_slice - 1))
+                         : MaterialTexture.Sample(MaterialSampler, float3(uv, input.material));
     if (sampled.a < 0.5) {
         discard; // alpha cutout (foliage); opaque layers are always 1
     }

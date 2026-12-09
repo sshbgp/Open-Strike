@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/networking/protocol.h"
+
 #include <cmath>
 #include <cstdint>
 
@@ -42,8 +44,10 @@ inline constexpr double kScopeInSeconds = 0.1;
 // tick that carried the zoom) for at least kScopeInSeconds. Ticks are client input ticks.
 [[nodiscard]] inline bool scope_settled(bool scoped, uint32_t start_tick, uint32_t shot_tick,
                                         double tick_seconds) {
-    return scoped && shot_tick >= start_tick &&
-           shot_tick - start_tick >= scope_in_ticks(tick_seconds);
+    if (!scoped || (shot_tick != start_tick && !ose::net::serial_before(start_tick, shot_tick))) {
+        return false;
+    }
+    return ose::net::serial_delta(start_tick, shot_tick) >= scope_in_ticks(tick_seconds);
 }
 
 } // namespace ose

@@ -44,6 +44,32 @@ jobs:
       - name: Test
         run: build/linux-server-release/tests/os_tests --gtest_brief=1
 
+  linux-server-sanitize:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GCC 14 and Ninja
+        run: sudo apt-get update && sudo apt-get install -y g++-14 ninja-build
+      - name: Configure
+        run: cmake --preset linux-server-sanitize -DCMAKE_CXX_COMPILER=g++-14
+      - name: Build
+        run: cmake --build --preset linux-server-sanitize
+      - name: Test
+        run: build/linux-server-sanitize/tests/os_tests --gtest_brief=1
+
+  protocol-fuzz-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clang and Ninja
+        run: sudo apt-get update && sudo apt-get install -y clang ninja-build
+      - name: Configure
+        run: cmake --preset linux-server-fuzz
+      - name: Build
+        run: cmake --build --preset linux-server-fuzz
+      - name: Smoke fuzz
+        run: build/linux-server-fuzz/tools/fuzz/protocol_fuzzer -runs=10000 -max_len=1400 -timeout=5
+
   format:
     runs-on: ubuntu-24.04
     steps:

@@ -18,6 +18,7 @@
 #include "engine/weapons/weapon.h"
 #include "engine/weapons/weapon_catalog.h"
 #include "game/bots/bots.h"
+#include "game/client/benchmark.h"
 #include "game/client/camera_feel.h"
 #include "game/client/client_options.h"
 #include "game/client/console_window.h"
@@ -47,6 +48,7 @@
 #include <cmath>
 
 #include "engine/renderer/icons.h"
+#include "engine/renderer/material_layers.h"
 #include "engine/weapons/weapon_catalog.h"
 
 #include <SDL3/SDL.h>
@@ -58,11 +60,14 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <set>
@@ -132,10 +137,21 @@ int main(int argc, char** argv) {
         log::info("usage: openstrike [--frames N] [--connect IP:PORT] [--map PATH] "
                   "[--buy-menu] [--width N] [--height N] [--sensitivity CS2_VALUE] [--m-yaw N] "
                   "[--m-pitch N] [--dpi N] "
-                  "[--windowed|--fullscreen|--fullscreen-windowed] [--console] [--exec COMMAND]");
+                  "[--windowed|--fullscreen|--fullscreen-windowed] [--console] [--exec COMMAND] "
+                  "[--benchmark [--benchmark-warmup N] [--benchmark-out PATH]] "
+                  "[--screenshot PATH]");
         return 0;
     }
+    // The benchmark is a fixed scene with frozen input so two runs are comparable.
+    const bool benchmark_mode = options.benchmark;
     int max_frames = options.max_frames;
+    if (benchmark_mode && max_frames == 0) {
+        // 20 s at 60 fps after the warm-up when the caller gives no frame budget.
+        max_frames = options.benchmark_warmup + 1200;
+    } else if (!options.screenshot_path.empty() && max_frames == 0) {
+        // Let the swap chain and initial world draw settle for a few frames before capture.
+        max_frames = 5;
+    }
     int window_width = options.window_width;
     int window_height = options.window_height;
     float mouse_sensitivity = options.mouse_sensitivity;
@@ -145,7 +161,8 @@ int main(int argc, char** argv) {
     DisplayMode initial_display_mode = options.initial_display_mode;
     std::string connect_address = options.connect_address;
     std::string player_name = options.player_name;
-    std::string map_path = options.map_path;
+    std::string map_path = benchmark_mode && !options.explicit_map ? "assets/maps/render_bench.wmap"
+                                                                   : options.map_path;
     int control_port = options.control_port;
     std::set<std::string> console_held, console_held_last; // console "+attack" etc.
     DroppedWeapons dropped_weapons;
@@ -159,7 +176,8 @@ int main(int argc, char** argv) {
     MovementProfile movement_profile = options.movement_profile;
     const std::vector<std::string>& startup_commands = options.startup_commands;
 
-    const bool quick_start = !connect_address.empty() || explicit_map || max_frames > 0;
+    const bool quick_start =
+        !connect_address.empty() || explicit_map || max_frames > 0 || benchmark_mode;
     bool main_menu_open = !quick_start;
     int menu_tab = 0;
     std::array<int, 4> menu_card{};
@@ -341,7 +359,7 @@ int main(int argc, char** argv) {
     if (!connect_address.empty()) {
         network = std::make_unique<net::NetworkClient>(
             rules, world, client::parse_endpoint(connect_address), rules.fixed_dt);
-        network->set_player_name(player_name);
+        (void)network->set_player_name(player_name);
         network->set_expected_catalog_hash(weapon_catalog_hash());
         network->set_expected_map_hash(collision_fingerprint(world));
         std::string net_error;
@@ -1213,7 +1231,7 @@ int main(int argc, char** argv) {
         }
         network = std::make_unique<net::NetworkClient>(
             rules, world, client::parse_endpoint(address), rules.fixed_dt);
-        network->set_player_name(player_name);
+        (void)network->set_player_name(player_name);
         network->set_expected_catalog_hash(weapon_catalog_hash());
         network->set_expected_map_hash(collision_fingerprint(world));
         if (!network->open(error_out)) {
@@ -1288,12 +1306,12 @@ int main(int argc, char** argv) {
         const int attackers = quota - defenders;
         for (int i = 0; i < attackers; ++i) {
             (void)listen->add_bot(game::Team::terrorists,
-                                  names[static_cast<std::size_t>(i) % names.size()], true);
+                                  names[static_cast<std::size_t>(i) % names.size()], true, true);
         }
         for (int i = 0; i < defenders; ++i) {
             (void)listen->add_bot(game::Team::counter_terrorists,
                                   names[static_cast<std::size_t>(attackers + i) % names.size()],
-                                  true);
+                                  true, true);
         }
         if (!listen->start(server_error)) {
             listen.reset();
@@ -1302,7 +1320,7 @@ int main(int argc, char** argv) {
         network = std::make_unique<net::NetworkClient>(
             rules, world, client::parse_endpoint("127.0.0.1:" + std::to_string(listen->port())),
             rules.fixed_dt);
-        network->set_player_name(player_name);
+        (void)network->set_player_name(player_name);
         network->set_expected_catalog_hash(weapon_catalog_hash());
         network->set_expected_map_hash(collision_fingerprint(world));
         if (!network->open(server_error)) {
@@ -1336,6 +1354,7 @@ int main(int argc, char** argv) {
     FrameStats frame_stats;
     FrameStats cpu_stats;
     FrameStats gpu_stats;
+    BenchmarkRun benchmark_run(options.benchmark_warmup);
 
     log::info("Client started. Simulation rate: {:.0f} Hz.", 1.0 / rules.fixed_dt);
 
@@ -1489,7 +1508,13 @@ int main(int argc, char** argv) {
                           CvarFlags::archive);
     console.register_cvar("r_hdr", "1", "0 performance, 1 quality", CvarFlags::archive);
     console.register_cvar("r_perf_overlay", "0",
-                          "Performance overlay: 0 off, 1 CPU and GPU frame times");
+                          "Performance overlay: 0 off, 1 CPU/GPU times, 2 adds passes, draws and "
+                          "texture memory");
+    console.register_cvar("r_hero_textures", "1",
+                          "1024 px hero material layers for listed sources: 0 off, 1 on",
+                          CvarFlags::archive, {}, CvarRange{true, 0, true, 1});
+    console.register_cvar("r_hero_budget_mb", "64", "Hero texture memory cap in MiB (0-512)",
+                          CvarFlags::archive, {}, CvarRange{true, 0, true, 512});
     console.register_cvar("r_fsr", "0",
                           "0 native, 1 ultra quality, 2 quality, 3 balanced, 4 performance",
                           CvarFlags::archive);
@@ -1536,6 +1561,29 @@ int main(int argc, char** argv) {
     console.register_command(
         "r_cleardecals", "Remove every bullet hole",
         [&](Console&, const std::vector<std::string>&) { bullet_decals.clear(); });
+    const auto print_report = [](Console& c, const std::string& text) {
+        std::size_t start = 0;
+        while (start < text.size()) {
+            const std::size_t end = text.find('\n', start);
+            const std::string line =
+                text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+            if (!line.empty()) {
+                c.print(line);
+            }
+            if (end == std::string::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+    };
+    console.register_command("r_texmem", "Print renderer texture and mesh memory",
+                             [&](Console& c, const std::vector<std::string>&) {
+                                 print_report(c, renderer.texture_memory_report());
+                             });
+    console.register_command("r_materials", "Print the material layer table (512/1024, hero)",
+                             [&](Console& c, const std::vector<std::string>&) {
+                                 print_report(c, renderer.material_table());
+                             });
     console.register_cvar("cl_crosshairstyle", "4", "Crosshair style", CvarFlags::archive);
     console.register_cvar("cl_crosshair_t", "0", "T-style crosshair (hide top bar)",
                           CvarFlags::archive);
@@ -2386,6 +2434,26 @@ int main(int argc, char** argv) {
     migrate_crosshair("cl_crosshair_gap", "cl_crosshairgap", "0");
     migrate_crosshair("cl_crosshair_thickness", "cl_crosshairthickness", "0.5");
     migrate_crosshair("cl_crosshaircolor_a", "cl_crosshairalpha", "200");
+    if (benchmark_mode) {
+        // Pin the complete renderer workload after the user's config and autoexec so a benchmark
+        // is comparable between machines/profiles. Explicit --exec commands below still run last
+        // and may override any of these values on purpose.
+        (void)console.set_cvar("fps_max", "0", true);
+        (void)console.set_cvar("vsync", "0", true);
+        (void)console.set_cvar("r_perf_overlay", "0", true);
+        (void)console.set_cvar("r_anti_aliasing", "2", true);  // 4x
+        (void)console.set_cvar("r_shadow_quality", "3", true); // 4096
+        (void)console.set_cvar("r_dynamic_shadows", "1", true);
+        (void)console.set_cvar("r_model_detail", "2", true);
+        (void)console.set_cvar("r_texture_filtering", "4", true); // 8x AF
+        (void)console.set_cvar("r_shader_detail", "1", true);
+        (void)console.set_cvar("r_ambient_occlusion", "2", true);
+        (void)console.set_cvar("r_parallax", "0", true);
+        (void)console.set_cvar("r_hdr", "1", true);
+        (void)console.set_cvar("r_fsr", "0", true); // native resolution
+        (void)console.set_cvar("r_hero_textures", "1", true);
+        (void)console.set_cvar("r_hero_budget_mb", "64", true);
+    }
     for (const std::string& command : startup_commands) {
         console.print("] " + command, ConsoleColor::command);
         (void)console.execute(command);
@@ -2500,7 +2568,8 @@ int main(int argc, char** argv) {
         }
         // CPU time starts after the frame limiter. The limiter sleep is not CPU work.
         const bool perf_overlay = console.get_int("r_perf_overlay", 0) > 0;
-        const double cpu_work_start = perf_overlay ? now_seconds() : 0.0;
+        const bool timing_enabled = perf_overlay || benchmark_mode;
+        const double cpu_work_start = timing_enabled ? now_seconds() : 0.0;
         InputFrame frame;
         if (!platform.poll(frame)) {
             break;
@@ -2562,6 +2631,11 @@ int main(int argc, char** argv) {
             frame.mouse_dx = 0.0f;
             frame.mouse_dy = 0.0f;
             frame.fire = {};
+        }
+        if (benchmark_mode) {
+            // Frozen camera, no movement and no firing: two runs see the same frame.
+            frame = InputFrame{};
+            frame.quit = false;
         }
         const float zoom_fov = weapon_def(loadout.active_id()).zoom_fov;
         scoped = next_scoped(scoped, {zoom_fov, frame.zoom.pressed, false,
@@ -3358,6 +3432,8 @@ int main(int argc, char** argv) {
         quality.hdr = console.get_int("r_hdr", 1);
         quality.fsr = console.get_int("r_fsr", 0);
         renderer.set_video_quality(quality);
+        renderer.set_hero_textures(console.get_int("r_hero_textures", 1) > 0,
+                                   console.get_int("r_hero_budget_mb", 64));
         renderer.set_player_contrast(console.get_bool("r_player_contrast", true));
         renderer.set_vrr(console.get_bool("r_vrr"));
         renderer.set_low_latency(console.get_int("r_low_latency", 1));
@@ -4351,6 +4427,15 @@ int main(int argc, char** argv) {
                 ImGui::TextUnformatted(lines.fps.c_str());
                 ImGui::TextUnformatted(lines.cpu.c_str());
                 ImGui::TextUnformatted(lines.gpu.c_str());
+                if (console.get_int("r_perf_overlay", 0) >= 2) {
+                    // These describe the previous submitted frame: UI is built before draw().
+                    const std::string passes = perf_pass_line(renderer.last_gpu_passes());
+                    const std::string memory =
+                        perf_draw_line(renderer.last_frame_stats(), renderer.texture_memory_bytes(),
+                                       renderer.mesh_memory_bytes());
+                    ImGui::TextUnformatted(passes.c_str());
+                    ImGui::TextUnformatted(memory.c_str());
+                }
                 ImGui::End();
             }
 
@@ -4388,17 +4473,43 @@ int main(int argc, char** argv) {
         // horizontal speed for quick visual feedback.
         const float speed = length_2d(state.velocity);
         const float tint = std::min(speed / 1000.0f, 1.0f);
-        renderer.set_gpu_timing(perf_overlay);
-        const double before_draw = perf_overlay ? now_seconds() : 0.0;
+        const bool capture_this_frame =
+            !options.screenshot_path.empty() && max_frames > 0 && frame_count + 1 == max_frames;
+        if (capture_this_frame) {
+            renderer.request_backbuffer_capture();
+        }
+        renderer.set_gpu_timing(timing_enabled);
+        const double before_draw = timing_enabled ? now_seconds() : 0.0;
         if (!renderer.draw(0.04f + tint * 0.10f, 0.05f, 0.08f)) {
             log::error("Renderer draw failed; exiting.");
             break;
         }
-        if (perf_overlay) {
-            cpu_stats.add((before_draw - cpu_work_start) * 1000.0 + renderer.last_submit_cpu_ms());
+        if (capture_this_frame) {
+            const std::filesystem::path screenshot_out{options.screenshot_path};
+            std::error_code dir_error;
+            if (screenshot_out.has_parent_path()) {
+                std::filesystem::create_directories(screenshot_out.parent_path(), dir_error);
+            }
+            std::string capture_error;
+            if (renderer.capture_backbuffer(screenshot_out.string(), capture_error)) {
+                log::info("Screenshot written to {}", screenshot_out.string());
+            } else {
+                log::warn("Screenshot failed ({}): {}", screenshot_out.string(), capture_error);
+            }
+        }
+        if (timing_enabled) {
+            const double cpu_ms =
+                (before_draw - cpu_work_start) * 1000.0 + renderer.last_submit_cpu_ms();
             const double gpu_ms = renderer.last_gpu_ms();
-            if (gpu_ms >= 0.0) {
-                gpu_stats.add(gpu_ms);
+            if (!benchmark_mode) {
+                cpu_stats.add(cpu_ms);
+                if (gpu_ms >= 0.0) {
+                    gpu_stats.add(gpu_ms);
+                }
+            }
+            if (benchmark_mode) {
+                benchmark_run.add(raw_frame_time * 1000.0, cpu_ms, gpu_ms,
+                                  renderer.last_gpu_passes(), renderer.last_frame_stats());
             }
         }
 
@@ -4478,6 +4589,62 @@ int main(int argc, char** argv) {
         if (max_frames > 0 && frame_count >= max_frames) {
             log::info("Smoke frame limit reached ({}).", max_frames);
             running = false;
+        }
+    }
+
+    if (benchmark_mode) {
+        BenchmarkMeta meta;
+        const std::time_t now =
+            std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        std::tm utc{};
+#ifdef _WIN32
+        gmtime_s(&utc, &now);
+#else
+        gmtime_r(&now, &utc);
+#endif
+        char stamp[32]{};
+        std::strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%SZ", &utc);
+        meta.timestamp = stamp;
+        meta.gpu = renderer.gpu_name();
+        meta.preset =
+#ifdef NDEBUG
+            "release";
+#else
+            "debug";
+#endif
+        meta.map = map_path;
+        meta.width = window_width;
+        meta.height = window_height;
+        meta.render_scale = fsr_render_scale(console.get_int("r_fsr", 0));
+        meta.msaa = renderer.msaa_samples();
+        meta.shadow_size = 1 << (9 + std::clamp(console.get_int("r_shadow_quality", 3), 0, 3));
+        meta.texture_bytes = renderer.texture_memory_bytes();
+        meta.mesh_bytes = renderer.mesh_memory_bytes();
+        meta.material_layers = static_cast<std::uint32_t>(material_layer_names().size());
+        meta.hero_layers = renderer.hero_layer_count();
+        meta.hero_enabled = renderer.hero_textures_enabled();
+        meta.warmup_frames = options.benchmark_warmup;
+        if (benchmark_run.samples() == 0) {
+            log::warn("Benchmark produced no samples (warm-up {} of {} frames).",
+                      options.benchmark_warmup, benchmark_run.frames_seen());
+        } else {
+            const std::string summary = benchmark_summary(meta, benchmark_run);
+            log::info("{}", summary);
+            console.print(summary, ConsoleColor::info);
+        }
+        const std::filesystem::path out = options.benchmark_out.empty()
+                                              ? std::filesystem::path{"render_bench.json"}
+                                              : std::filesystem::path{options.benchmark_out};
+        std::error_code directory_error;
+        if (out.has_parent_path()) {
+            std::filesystem::create_directories(out.parent_path(), directory_error);
+        }
+        std::ofstream stream(out, std::ios::binary);
+        stream << benchmark_json(meta, benchmark_run);
+        if (!stream) {
+            log::warn("Could not write benchmark report to {}", out.string());
+        } else {
+            log::info("Benchmark report written to {}", out.string());
         }
     }
 

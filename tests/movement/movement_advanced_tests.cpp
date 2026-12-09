@@ -419,3 +419,50 @@ TEST(WeaponSpeed, HeldWeaponCapsGroundSpeed) {
     h.ticks(400, input);
     EXPECT_NEAR(length_2d(h.state.velocity), h.rules.max_speed, 1.0f);
 }
+
+TEST(CollisionBvh, LargeWorldMatchesSmallWorldAndPreservesDynamicTail) {
+    // 32 static boxes triggers the BVH (>= 16), plus 16 slopes and 16 convex brushes.
+    CollisionWorld bvh_world;
+    for (int i = 0; i < 32; ++i) {
+        const float x = 200.0f + static_cast<float>(i % 8) * 96.0f;
+        const float y = -200.0f + static_cast<float>(i / 8) * 96.0f;
+        bvh_world.add_box({{x, y, 0.0f}, {x + 48.0f, y + 48.0f, 64.0f}});
+    }
+    for (int i = 0; i < 16; ++i) {
+        const float x = -400.0f - static_cast<float>(i) * 120.0f;
+        bvh_world.add_slope({{x, -40.0f, 0.0f}, {x + 80.0f, 40.0f, 16.0f}}, 24.0f);
+        const Aabb cbox{{x, 120.0f, 0.0f}, {x + 40.0f, 160.0f, 40.0f}};
+        bvh_world.add_convex(cbox, box_planes(cbox));
+    }
+    bvh_world.build_bvh();
+
+    // Check floor_height on static box, slope, and convex brush.
+    EXPECT_NEAR(bvh_world.floor_height(224.0f, -176.0f, 100.0f), 64.0f, 1.0e-3f);
+    EXPECT_NEAR(bvh_world.floor_height(-360.0f, 0.0f, 100.0f), 28.0f, 1.0e-3f);
+    EXPECT_NEAR(bvh_world.floor_height(-380.0f, 140.0f, 100.0f), 40.0f, 1.0e-3f);
+
+    // Add a temporary dynamic box (representing another player) after the static BVH,
+    // verify collision stops against it, then truncate back to static size.
+    const std::size_t static_count = bvh_world.boxes().size();
+    bvh_world.add_box({{64.0f, -16.0f, 0.0f}, {96.0f, 16.0f, 72.0f}});
+
+    Movement movement{make_movement_rules(MovementProfile::csgo_inspired)};
+    MovementState state;
+    state.position = {16.0f, 0.0f, 0.0f};
+    state.grounded = true;
+    MovementInput forward = forward_input();
+    for (int i = 0; i < 64; ++i) {
+        state = movement.step(state, forward, bvh_world).state;
+    }
+    // Player hull half_width is 16 -> feet cannot cross x = 64 - 16 = 48.
+    EXPECT_LE(state.position.x, 48.05f);
+
+    // Truncate back to static boxes: dynamic obstacle vanishes without breaking the static BVH.
+    bvh_world.truncate_boxes(static_count);
+    for (int i = 0; i < 64; ++i) {
+        state = movement.step(state, forward, bvh_world).state;
+    }
+    EXPECT_GT(state.position.x, 120.0f);
+    EXPECT_TRUE(bvh_world.hull_overlaps_solid({224.0f, -176.0f, 10.0f}, {16.0f, 16.0f, 36.0f}));
+    EXPECT_FALSE(bvh_world.hull_overlaps_solid({0.0f, 0.0f, 0.0f}, {16.0f, 16.0f, 36.0f}));
+}

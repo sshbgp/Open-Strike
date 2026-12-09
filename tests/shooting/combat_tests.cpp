@@ -314,3 +314,78 @@ TEST(ConvexBullets, BoxBrushStaysAxisAligned) {
     world.targets.push_back(make_target());
     EXPECT_FALSE(resolve_shot(shot_at(46.0f), no_penetration_weapon(), world).hit_target);
 }
+
+TEST(WallBvh, SegmentBlockedAndShotResolutionMatchLinearScan) {
+    std::vector<StaticMaterialBox> walls;
+    for (int i = 0; i < 64; ++i) {
+        const float x = 40.0f + static_cast<float>(i % 8) * 35.0f;
+        const float y = -120.0f + static_cast<float>(i / 8) * 35.0f;
+        StaticMaterialBox box{{{x, y, 0.0f}, {x + 12.0f, y + 18.0f, 96.0f}}, {}, 0.75f};
+        if (i == 19) {
+            // Include a convex brush inside the BVH too.
+            StaticMaterialBox pillar = diamond_pillar();
+            pillar.box.min.x += 200.0f;
+            pillar.box.max.x += 200.0f;
+            for (Plane& plane : pillar.planes) {
+                plane.distance += plane.normal.x * 200.0f;
+            }
+            box = pillar;
+        }
+        walls.push_back(std::move(box));
+    }
+
+    WallBvh bvh;
+    bvh.build(walls);
+    EXPECT_EQ(bvh.size(), walls.size());
+
+    // Compare segment_blocked across a grid of origins and destinations (axis-aligned & angled).
+    for (int i = 0; i < 40; ++i) {
+        const float y = -140.0f + static_cast<float>(i) * 7.5f;
+        const Vec3 from{0.0f, y, 48.0f};
+        const Vec3 to{360.0f, -y * 0.5f, 48.0f};
+        EXPECT_EQ(segment_blocked(from, to, walls, bvh), segment_blocked(from, to, walls))
+            << "mismatch on ray " << i;
+        // Also test reversed ray and vertical ray.
+        EXPECT_EQ(segment_blocked(to, from, walls, bvh), segment_blocked(to, from, walls))
+            << "mismatch on reverse ray " << i;
+        const Vec3 vert_from{80.0f + static_cast<float>(i) * 5.0f, y * 0.25f, 200.0f};
+        const Vec3 vert_to{vert_from.x, vert_from.y, -10.0f};
+        EXPECT_EQ(segment_blocked(vert_from, vert_to, walls, bvh),
+                  segment_blocked(vert_from, vert_to, walls))
+            << "mismatch on vertical ray " << i;
+    }
+
+    // Compare penetration shot resolution with and without WallBvh.
+    WeaponDef rifle = damage_weapon();
+    rifle.penetration_power = 2.0f;
+    for (int i = 0; i < 16; ++i) {
+        const float y = -90.0f + static_cast<float>(i) * 12.0f;
+        ShotEvent shot;
+        shot.origin = {0.0f, y, 48.0f};
+        shot.direction = normalized(Vec3{1.0f, 0.12f, 0.0f});
+
+        CombatTarget target = make_target();
+        for (Aabb& hb : target.hitboxes.boxes) {
+            hb.min.x += 250.0f;
+            hb.max.x += 250.0f;
+            hb.min.y += y + 25.0f;
+            hb.max.y += y + 25.0f;
+        }
+
+        CombatWorld linear_world;
+        linear_world.shared_walls = &walls;
+        linear_world.targets.push_back(target);
+
+        CombatWorld bvh_world;
+        bvh_world.shared_walls = &walls;
+        bvh_world.shared_wall_bvh = &bvh;
+        bvh_world.targets.push_back(target);
+
+        const ResolvedShot a = resolve_shot(shot, rifle, linear_world);
+        const ResolvedShot b = resolve_shot(shot, rifle, bvh_world);
+        EXPECT_EQ(a.hit_target, b.hit_target);
+        EXPECT_EQ(a.walls_penetrated, b.walls_penetrated);
+        EXPECT_NEAR(a.damage, b.damage, 1.0e-3f);
+        EXPECT_NEAR(a.distance, b.distance, 1.0e-3f);
+    }
+}

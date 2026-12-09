@@ -29,6 +29,11 @@ struct ClientOptions {
     bool start_console = false;
     bool explicit_map = false;
     bool show_help = false;
+    // Reproducible renderer benchmark: fixed practice scene, frozen input, JSON report.
+    bool benchmark = false;
+    int benchmark_warmup = 120;
+    std::string benchmark_out;
+    std::string screenshot_path;
     MovementProfile movement_profile = MovementProfile::csgo_inspired;
     std::vector<std::string> startup_commands;
 };

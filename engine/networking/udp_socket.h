@@ -7,6 +7,10 @@
 
 namespace ose::net {
 
+inline constexpr std::size_t kMaxProtocolPacketBytes = 1400;
+inline constexpr std::size_t kMaxReceiveBatch = 64;
+inline constexpr std::size_t kReceiveBufferBytes = kMaxProtocolPacketBytes + 1;
+
 struct Endpoint {
     std::string address = "127.0.0.1";
     uint16_t port = 0;

@@ -57,10 +57,10 @@ void pop_console_style() {
 }
 
 bool primary_button(const char* label, const ImVec2& size) {
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.871f, 0.627f, 0.235f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{0.93f, 0.72f, 0.36f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.72f, 0.50f, 0.17f, 1.0f});
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.02f, 0.09f, 0.08f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_Button, kCs2SelectedNavColor);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{0.98f, 0.76f, 0.42f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.78f, 0.55f, 0.24f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.06f, 0.07f, 0.08f, 1.0f});
     const bool pressed = ImGui::Button(label, size);
     ImGui::PopStyleColor(4);
     return pressed;
@@ -132,7 +132,7 @@ bool settings_toggle(const char* id, bool value) {
     const bool next = clicked ? !value : value;
     ImDrawList* draw = ImGui::GetWindowDrawList();
     const ImU32 background =
-        next ? IM_COL32(222, 160, 60, 255) : IM_COL32(255, 255, 255, hovered ? 58 : 38);
+        next ? IM_COL32(238, 174, 76, 255) : IM_COL32(255, 255, 255, hovered ? 58 : 38);
     draw->AddRectFilled(position, {position.x + width, position.y + height}, background,
                         height * 0.5f);
     const float knob_x = position.x + (next ? width - height * 0.5f : height * 0.5f);
@@ -149,15 +149,15 @@ bool settings_category_button(int category, const char* label, bool selected) {
     ImDrawList* draw = ImGui::GetWindowDrawList();
     if (selected || hovered) {
         draw->AddRectFilled(position, {position.x + width, position.y + 44.0f},
-                            selected ? IM_COL32(222, 160, 60, 24) : IM_COL32(255, 255, 255, 9),
+                            selected ? IM_COL32(238, 174, 76, 24) : IM_COL32(255, 255, 255, 9),
                             7.0f);
     }
     if (selected) {
         draw->AddRectFilled({position.x, position.y + 8.0f},
-                            {position.x + 3.0f, position.y + 36.0f}, IM_COL32(222, 160, 60, 255),
+                            {position.x + 3.0f, position.y + 36.0f}, IM_COL32(238, 174, 76, 255),
                             1.5f);
     }
-    const ImU32 color = selected ? IM_COL32(222, 160, 60, 255) : IM_COL32(220, 226, 232, 255);
+    const ImU32 color = selected ? IM_COL32(238, 174, 76, 255) : IM_COL32(220, 226, 232, 255);
     settings_icon(category, {position.x + 22.0f, position.y + 22.0f}, 18.0f, color);
     draw->AddText(ImGui::GetFont(), 15.0f, {position.x + 44.0f, position.y + 13.0f}, color, label);
     return clicked;

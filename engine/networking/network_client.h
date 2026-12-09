@@ -82,8 +82,12 @@ class NetworkClient {
     [[nodiscard]] const Endpoint& server() const {
         return server_;
     }
-    void set_player_name(std::string name) {
+    [[nodiscard]] bool set_player_name(std::string name) {
+        if (!valid_player_name(name)) {
+            return false;
+        }
         player_name_ = std::move(name);
+        return true;
     }
     [[nodiscard]] const std::string& last_error() const {
         return last_error_;
@@ -211,8 +215,12 @@ class NetworkClient {
     double last_hello_time_ = -1.0e9;
     uint64_t cookie_ = 0; // handshake cookie from the server's challenge
     uint32_t player_id_ = 0;
+    uint64_t session_generation_ = 0;
     uint32_t next_shot_sequence_ = 1;
-    uint32_t next_action_sequence_ = 1;
+    uint32_t next_economy_action_sequence_ = 1;
+    uint32_t next_weapon_action_sequence_ = 1;
+    uint32_t next_match_action_sequence_ = 1;
+    uint32_t next_lifecycle_action_sequence_ = 1;
     uint32_t next_time_sequence_ = 1;
     double next_time_ping_time_ = 0.0;
     ClockSync clock_sync_;

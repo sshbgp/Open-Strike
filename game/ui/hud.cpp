@@ -738,8 +738,8 @@ void draw_scoreboard(ImDrawList* draw, const HudState& state, float width, float
     const float panel_w = width * 0.86f;
     const float panel_h = height * 0.78f;
     const Rect panel{(width - panel_w) * 0.5f, (height - panel_h) * 0.5f, panel_w, panel_h};
-    draw->AddRectFilled(tl(panel), br(panel), kPanelSolid, 2.0f * scale);
-    draw->AddRect(tl(panel), br(panel), kBorder, 2.0f * scale, 0, 1.0f * scale);
+    draw->AddRectFilled(tl(panel), br(panel), kPanelSolid, 12.0f * scale);
+    draw->AddRect(tl(panel), br(panel), kBorder, 12.0f * scale, 0, 1.0f * scale);
 
     textf(draw, {panel.x + 24.0f * scale, panel.y + 18.0f * scale}, 20.0f * scale, kText, "MATCH");
     text_center(
@@ -754,8 +754,10 @@ void draw_scoreboard(ImDrawList* draw, const HudState& state, float width, float
     const Rect t_panel{ct_panel.right() + column_gap, ct_panel.y, column_w, ct_panel.h};
     const auto draw_team = [&](const Rect& area, const char* name, int score, ImU32 header_fill,
                                ImU32 money_color, uint8_t team) {
+        draw->AddRectFilled(tl(area), br(area), kPanel, 9.0f * scale);
+        draw->AddRect(tl(area), br(area), kBorder, 9.0f * scale, 0, 1.0f * scale);
         const Rect header{area.x, area.y, area.w, 32.0f * scale};
-        draw->AddRectFilled(tl(header), br(header), header_fill);
+        draw->AddRectFilled(tl(header), br(header), header_fill, 8.0f * scale);
         textf(draw, {header.x + 12.0f * scale, header.y + 6.0f * scale}, 15.0f * scale,
               IM_COL32(255, 255, 255, 245), "%s", name);
         text_right(draw, header.right() - 12.0f * scale, header.y + 4.0f * scale, 17.0f * scale,
@@ -830,8 +832,8 @@ HudActions draw_buy_menu(const HudState& state, float width, float height, float
 
     draw->AddRectFilled({0.0f, 0.0f}, {width, height}, IM_COL32(0, 0, 0, 150));
     const Rect panel = buy_menu_rect(width, height);
-    draw->AddRectFilled(tl(panel), br(panel), IM_COL32(8, 10, 14, 242), 4.0f * scale);
-    draw->AddRect(tl(panel), br(panel), kBorder, 4.0f * scale, 0, 1.0f * scale);
+    draw->AddRectFilled(tl(panel), br(panel), IM_COL32(8, 10, 14, 242), 12.0f * scale);
+    draw->AddRect(tl(panel), br(panel), kBorder, 12.0f * scale, 0, 1.0f * scale);
     const ImU32 accent = state.team == 2 ? kTeamCT : kTeamT;
     draw->AddRectFilled({panel.x, panel.y}, {panel.right(), panel.y + 3.0f * scale}, accent);
 
@@ -892,12 +894,12 @@ HudActions draw_buy_menu(const HudState& state, float width, float height, float
         } else if (hovered) {
             fill = IM_COL32(255, 255, 255, 34);
         }
-        draw->AddRectFilled(tl(c), br(c), fill, 6.0f * scale);
+        draw->AddRectFilled(tl(c), br(c), fill, 8.0f * scale);
         draw->AddRect(tl(c), br(c),
                       hovered ? accent
                       : owned ? IM_COL32(136, 224, 136, 90)
                               : kBorder,
-                      6.0f * scale, 0, (hovered ? 1.6f : 1.0f) * scale);
+                      8.0f * scale, 0, (hovered ? 1.6f : 1.0f) * scale);
         const ImU32 text = enabled ? kText : IM_COL32(120, 126, 134, 200);
         const ImU32 price_color = owned ? kMoney : affordable(price) ? kMoney : kHealthLow;
         char p[24];
@@ -1101,8 +1103,9 @@ HudActions draw_buy_menu(const HudState& state, float width, float height, float
         }
         const bool hovered = ImGui::IsItemHovered();
         draw->AddRectFilled(tl(tab), br(tab),
-                            hovered ? IM_COL32(255, 255, 255, 28) : IM_COL32(255, 255, 255, 12));
-        draw->AddRect(tl(tab), br(tab), hovered ? accent : kBorder, 0.0f, 0, 1.0f * scale);
+                            hovered ? IM_COL32(255, 255, 255, 28) : IM_COL32(255, 255, 255, 12),
+                            6.0f * scale);
+        draw->AddRect(tl(tab), br(tab), hovered ? accent : kBorder, 6.0f * scale, 0, 1.0f * scale);
         textf(draw, {tab.x + 12.0f * scale, tab.y + 6.0f * scale}, 13.0f * scale, kText, "%s",
               state.inventory_open ? "BACK TO ARMORY" : "CHANGE LOADOUT");
         text_right(draw, panel.right() - 24.0f * scale, tab.y + 6.0f * scale, 12.0f * scale, kMuted,

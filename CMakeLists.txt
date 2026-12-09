@@ -29,6 +29,7 @@ option(OS_BUILD_TESTS "Build Open-Strike tests" ON)
 option(OS_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
 option(OS_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(OS_ENABLE_CLANG_TIDY "Run clang-tidy during compilation" OFF)
+option(OS_ENABLE_FUZZERS "Build the libFuzzer protocol target" OFF)
 
 # The game, Wrench and tools are Windows-only (Direct3D 11). Elsewhere only the headless
 # dedicated server and its tests are built, for Linux hosting (docs/linux-server.md).
@@ -52,6 +53,15 @@ endif()
 if(OS_ENABLE_CLANG_TIDY)
     find_program(OS_CLANG_TIDY_EXE NAMES clang-tidy REQUIRED)
     set(CMAKE_CXX_CLANG_TIDY "${OS_CLANG_TIDY_EXE}" CACHE STRING "" FORCE)
+endif()
+
+if(OS_ENABLE_FUZZERS)
+    if(WIN32)
+        message(FATAL_ERROR "Protocol fuzzing is supported only on the Linux server toolchain")
+    endif()
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "OS_ENABLE_FUZZERS requires a Clang compiler")
+    endif()
 endif()
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")

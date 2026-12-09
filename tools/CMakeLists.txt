@@ -1,5 +1,8 @@
 if(NOT WIN32)
     add_subdirectory(net_client) # scripted client for testing a hosted server
+    if(OS_ENABLE_FUZZERS)
+        add_subdirectory(fuzz)
+    endif()
     return()
 endif()
 add_subdirectory(compress_materials)

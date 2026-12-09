@@ -41,10 +41,14 @@
 #include <iterator>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "engine/renderer/bc_texture.h"
+#include "engine/renderer/hero_layers.h"
 #include "engine/renderer/material_layers.h"
+#include "engine/renderer/png_writer.h"
+#include "engine/renderer/render_stats.h"
 
 namespace ose {
 namespace {
@@ -82,6 +86,8 @@ struct FrameConstants {
     glm::vec4 camera_up{};
     glm::vec4 quality_params{};
     glm::vec4 present_params{};
+    // x: hero arrays active, y: colour slices, z: normal slices, w: reserved.
+    glm::vec4 hero_params{0.0f};
 };
 
 struct ObjectConstants {
@@ -94,6 +100,7 @@ struct GpuMesh {
     ID3D11Buffer* vertex_buffer = nullptr;
     ID3D11Buffer* index_buffer = nullptr;
     uint32_t index_count = 0;
+    uint32_t vertex_count = 0;
 };
 
 template <typename T> void release(T*& resource) {
@@ -288,29 +295,30 @@ void append_quad(RenderMesh& mesh, const glm::vec3& a, const glm::vec3& b, const
     return colors[layer % colors.size()];
 }
 
-void copy_osbc_mips(const OsbcView& view, std::vector<std::vector<uint8_t>>& mips) {
+void copy_osbc_mips(const OsbcView& view, uint32_t size, uint32_t mip_levels,
+                    std::vector<std::vector<uint8_t>>& mips) {
     const uint8_t* cursor = view.payload;
-    mips.resize(kMaterialMipLevels);
-    for (uint32_t mip = 0; mip < kMaterialMipLevels; ++mip) {
-        const uint32_t side = std::max(1u, kMaterialTextureSize >> mip);
+    mips.resize(mip_levels);
+    for (uint32_t mip = 0; mip < mip_levels; ++mip) {
+        const uint32_t side = std::max(1u, size >> mip);
         const uint32_t bytes = bc_level_bytes(side, side);
         mips[mip].assign(cursor, cursor + bytes);
         cursor += bytes;
     }
 }
 
-bool read_osbc_mips(const std::string& path, BcKind kind, std::vector<std::vector<uint8_t>>& mips) {
+bool read_osbc_mips(const std::string& path, BcKind kind, uint32_t size, uint32_t mip_levels,
+                    std::vector<std::vector<uint8_t>>& mips) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         return false;
     }
     const std::vector<uint8_t> file(std::istreambuf_iterator<char>(in), {});
     OsbcView view;
-    if (!parse_osbc(file.data(), file.size(), kind, kMaterialTextureSize, kMaterialMipLevels,
-                    view)) {
+    if (!parse_osbc(file.data(), file.size(), kind, size, mip_levels, view)) {
         return false;
     }
-    copy_osbc_mips(view, mips);
+    copy_osbc_mips(view, size, mip_levels, mips);
     return true;
 }
 
@@ -323,6 +331,12 @@ struct Renderer::Impl {
     IDXGISwapChain* swapchain = nullptr;
     ID3D11RenderTargetView* backbuffer_rtv = nullptr;
     ID3D11Texture2D* backbuffer_texture = nullptr;
+    ID3D11Texture2D* capture_staging = nullptr;
+    uint32_t capture_width = 0;
+    uint32_t capture_height = 0;
+    DXGI_FORMAT capture_format = DXGI_FORMAT_UNKNOWN;
+    bool capture_next_frame = false;
+    bool capture_ready = false;
     ID3D11Texture2D* msaa_texture = nullptr;
     ID3D11RenderTargetView* msaa_rtv = nullptr;
     ID3D11Texture2D* depth_texture = nullptr;
@@ -336,6 +350,21 @@ struct Renderer::Impl {
     ID3D11ShaderResourceView* normal_srv = nullptr;
     ID3D11Texture2D* orm_texture = nullptr;
     ID3D11ShaderResourceView* orm_srv = nullptr;
+    // 1024 px hero arrays (empty when disabled or when the manifest selects no layer).
+    ID3D11Texture2D* hero_material_texture = nullptr;
+    ID3D11ShaderResourceView* hero_material_srv = nullptr;
+    ID3D11Texture2D* hero_normal_texture = nullptr;
+    ID3D11ShaderResourceView* hero_normal_srv = nullptr;
+    // layer -> hero slice + 1 (0 = sample the 512 px base array).
+    ID3D11Buffer* hero_colour_slice_buffer = nullptr;
+    ID3D11ShaderResourceView* hero_colour_slice_srv = nullptr;
+    ID3D11Buffer* hero_normal_slice_buffer = nullptr;
+    ID3D11ShaderResourceView* hero_normal_slice_srv = nullptr;
+    bool hero_enabled = true;
+    std::uint64_t hero_budget_bytes = 64ull * 1024ull * 1024ull;
+    HeroLayerPlan hero_plan{};
+    std::vector<HeroSourceInfo> hero_sources;
+    bool hero_dirty = false;
     ID3D11SamplerState* material_sampler = nullptr;
     ID3D11Buffer* frame_cb = nullptr;
     ID3D11Buffer* object_cb = nullptr;
@@ -363,10 +392,12 @@ struct Renderer::Impl {
 
     // Three frames in flight so GetData never stalls the CPU. Issued only while the overlay is on.
     static constexpr int kGpuTimingSlots = 3;
+    // One timestamp per pass boundary: the start of the shadow pass plus one mark after each of
+    // the kGpuPassCount passes.
+    static constexpr int kGpuPassMarks = kGpuPassCount + 1;
     struct GpuTimingSlot {
         ID3D11Query* disjoint = nullptr;
-        ID3D11Query* begin_ts = nullptr;
-        ID3D11Query* end_ts = nullptr;
+        std::array<ID3D11Query*, kGpuPassMarks> marks{};
         bool issued = false;
     };
     std::array<GpuTimingSlot, kGpuTimingSlots> gpu_slots{};
@@ -376,16 +407,23 @@ struct Renderer::Impl {
     bool gpu_timing_supported = true;
     double last_submit_cpu_ms = 0.0;
     double last_gpu_ms = -1.0;
+    GpuPassTimes last_gpu_passes{};
+
+    // What the last draw() submitted, for the overlay and the benchmark report. ImGui's own
+    // draw list is not counted (see render_stats.h).
+    RenderFrameStats frame_stats{};
 
     void release_gpu_timing() {
         for (GpuTimingSlot& slot : gpu_slots) {
             release(slot.disjoint);
-            release(slot.begin_ts);
-            release(slot.end_ts);
+            for (ID3D11Query*& mark : slot.marks) {
+                release(mark);
+            }
             slot.issued = false;
         }
         gpu_open_slot = -1;
         gpu_slot_cursor = 0;
+        last_gpu_passes = GpuPassTimes{};
     }
 
     bool ensure_gpu_timing() {
@@ -404,11 +442,12 @@ struct Renderer::Impl {
                 return false;
             }
             desc.Query = D3D11_QUERY_TIMESTAMP;
-            if (FAILED(device->CreateQuery(&desc, &slot.begin_ts)) ||
-                FAILED(device->CreateQuery(&desc, &slot.end_ts))) {
-                gpu_timing_supported = false;
-                release_gpu_timing();
-                return false;
+            for (ID3D11Query*& mark : slot.marks) {
+                if (FAILED(device->CreateQuery(&desc, &mark))) {
+                    gpu_timing_supported = false;
+                    release_gpu_timing();
+                    return false;
+                }
             }
         }
         return true;
@@ -429,22 +468,40 @@ struct Renderer::Impl {
             if (ready != S_OK) {
                 continue;
             }
-            UINT64 start = 0;
-            UINT64 end = 0;
-            const HRESULT start_ready = context->GetData(slot.begin_ts, &start, sizeof(start),
-                                                         D3D11_ASYNC_GETDATA_DONOTFLUSH);
-            const HRESULT end_ready =
-                context->GetData(slot.end_ts, &end, sizeof(end), D3D11_ASYNC_GETDATA_DONOTFLUSH);
-            if (start_ready != S_OK || end_ready != S_OK) {
+            std::array<UINT64, kGpuPassMarks> stamps{};
+            bool stamps_ready = true;
+            for (int mark = 0; mark < kGpuPassMarks && stamps_ready; ++mark) {
+                stamps_ready =
+                    context->GetData(slot.marks[static_cast<std::size_t>(mark)],
+                                     &stamps[static_cast<std::size_t>(mark)], sizeof(UINT64),
+                                     D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK;
+            }
+            if (!stamps_ready) {
                 continue;
             }
             slot.issued = false;
-            const double ms =
-                gpu_elapsed_ms(start, end, disjoint.Frequency, disjoint.Disjoint != FALSE);
-            if (ms >= 0.0) {
-                last_gpu_ms = ms;
+            const bool clocks_valid = disjoint.Disjoint == FALSE && disjoint.Frequency != 0;
+            GpuPassTimes times;
+            for (int pass = 0; pass < kGpuPassCount; ++pass) {
+                times.ms[static_cast<std::size_t>(pass)] =
+                    gpu_elapsed_ms(stamps[static_cast<std::size_t>(pass)],
+                                   stamps[static_cast<std::size_t>(pass) + 1], disjoint.Frequency,
+                                   disjoint.Disjoint != FALSE);
+            }
+            last_gpu_passes = times;
+            if (clocks_valid) {
+                last_gpu_ms =
+                    gpu_elapsed_ms(stamps.front(), stamps.back(), disjoint.Frequency, false);
             }
         }
+    }
+
+    void mark_gpu_pass(int mark) {
+        if (gpu_open_slot < 0 || context == nullptr || mark < 0 || mark >= kGpuPassMarks) {
+            return;
+        }
+        context->End(gpu_slots[static_cast<std::size_t>(gpu_open_slot)]
+                         .marks[static_cast<std::size_t>(mark)]);
     }
 
     void begin_gpu_timing() {
@@ -457,7 +514,7 @@ struct Renderer::Impl {
             return;
         }
         context->Begin(slot.disjoint);
-        context->End(slot.begin_ts);
+        context->End(slot.marks[0]);
         gpu_open_slot = gpu_slot_cursor;
     }
 
@@ -466,7 +523,7 @@ struct Renderer::Impl {
             return;
         }
         GpuTimingSlot& slot = gpu_slots[gpu_open_slot];
-        context->End(slot.end_ts);
+        context->End(slot.marks[kGpuPassMarks - 1]);
         context->End(slot.disjoint);
         slot.issued = true;
         gpu_slot_cursor = (gpu_open_slot + 1) % kGpuTimingSlots;
@@ -633,6 +690,7 @@ struct Renderer::Impl {
         context->PSSetShaderResources(0, 2, views);
         context->PSSetShader(shader, nullptr, 0);
         context->Draw(3, 0);
+        frame_stats.add(GpuPass::post, 3);
     }
 
     void apply_backdrop_blur() {
@@ -693,11 +751,13 @@ struct Renderer::Impl {
     bool imgui_frame_active = false;
     std::vector<ID3D11ShaderResourceView*> ui_textures;
     std::string device_name;
+    std::string gpu_name;
 
     void destroy_mesh(GpuMesh& mesh) {
         release(mesh.vertex_buffer);
         release(mesh.index_buffer);
         mesh.index_count = 0;
+        mesh.vertex_count = 0;
     }
 
     void destroy_chunks() {
@@ -780,6 +840,7 @@ struct Renderer::Impl {
             return false;
         }
         output.index_count = static_cast<uint32_t>(indices.size());
+        output.vertex_count = static_cast<uint32_t>(vertices.size());
         return true;
     }
 
@@ -899,7 +960,8 @@ struct Renderer::Impl {
             // linear RGBA: it is not a colour map.
             std::vector<std::vector<uint8_t>> compressed_mips;
             if (compress) {
-                if (!read_osbc_mips(path + ".osbc", bc_kind, compressed_mips)) {
+                if (!read_osbc_mips(path + ".osbc", bc_kind, kMaterialTextureSize,
+                                    kMaterialMipLevels, compressed_mips)) {
                     const std::vector<uint8_t> encoded = encode_osbc(
                         bc_kind, images[layer].data(), kMaterialTextureSize, kMaterialMipLevels);
                     OsbcView view;
@@ -908,7 +970,7 @@ struct Renderer::Impl {
                         error = "material block encode failed";
                         return false;
                     }
-                    copy_osbc_mips(view, compressed_mips);
+                    copy_osbc_mips(view, kMaterialTextureSize, kMaterialMipLevels, compressed_mips);
                 }
             }
             uint32_t mip_size = kMaterialTextureSize;
@@ -966,6 +1028,287 @@ struct Renderer::Impl {
             return false;
         }
         return true;
+    }
+
+    // --- 1024 px hero material layers ------------------------------------------------
+    // The world arrays stay at 512 px. A layer listed in assets/materials/hero_layers.txt is
+    // uploaded a second time at 1024 px when its source is at least 1024 px on both axes, and a
+    // per-layer slice buffer tells MeshPS which array to sample. See docs/technical-decisions.md.
+
+    static std::uint32_t material_source_size(const std::string& base) {
+        for (const char* extension : {".png", ".jpg", ".jpeg", ".tga"}) {
+            int width = 0;
+            int height = 0;
+            int channels = 0;
+            if (stbi_info((base + extension).c_str(), &width, &height, &channels) && width > 0 &&
+                height > 0) {
+                return static_cast<std::uint32_t>(std::min(width, height));
+            }
+        }
+        return 0;
+    }
+
+    void scan_hero_sources() {
+        hero_sources.clear();
+        const std::vector<std::string>& names = material_layer_names();
+        hero_sources.reserve(names.size());
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            HeroSourceInfo info;
+            info.layer = static_cast<int>(i);
+            info.name = names[i];
+            const std::string base = "assets/materials/" + names[i];
+            info.colour_size = material_source_size(base);
+            info.normal_size = material_source_size(base + "_normal");
+            hero_sources.push_back(std::move(info));
+        }
+    }
+
+    [[nodiscard]] std::vector<std::string> read_hero_manifest() const {
+        std::ifstream in("assets/materials/hero_layers.txt");
+        if (!in) {
+            return {};
+        }
+        const std::string text{std::istreambuf_iterator<char>(in), {}};
+        return parse_hero_manifest(text);
+    }
+
+    void release_hero_resources() {
+        release(hero_material_srv);
+        release(hero_material_texture);
+        release(hero_normal_srv);
+        release(hero_normal_texture);
+        release(hero_colour_slice_srv);
+        release(hero_colour_slice_buffer);
+        release(hero_normal_slice_srv);
+        release(hero_normal_slice_buffer);
+    }
+
+    bool create_hero_slice_buffer(const std::vector<int>& layers, bool normal_map,
+                                  ID3D11Buffer** buffer, ID3D11ShaderResourceView** srv,
+                                  std::string& error) {
+        std::array<std::uint32_t, kMaxMaterialLayers> mapping{};
+        for (std::size_t slice = 0; slice < layers.size(); ++slice) {
+            const int layer = layers[slice];
+            if (layer >= 0 && static_cast<std::size_t>(layer) < mapping.size()) {
+                mapping[static_cast<std::size_t>(layer)] = static_cast<std::uint32_t>(slice) + 1u;
+            }
+        }
+        D3D11_BUFFER_DESC desc{};
+        desc.ByteWidth = static_cast<UINT>(mapping.size() * sizeof(std::uint32_t));
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+        desc.StructureByteStride = sizeof(std::uint32_t);
+        D3D11_SUBRESOURCE_DATA data{};
+        data.pSysMem = mapping.data();
+        if (FAILED(device->CreateBuffer(&desc, &data, buffer))) {
+            error = normal_map ? "hero normal slice buffer creation failed"
+                               : "hero colour slice buffer creation failed";
+            return false;
+        }
+        D3D11_SHADER_RESOURCE_VIEW_DESC view{};
+        // Structured buffers require an UNKNOWN SRV format; the element size comes from
+        // the buffer's StructureByteStride. R32_UINT is for typed buffers only.
+        view.Format = DXGI_FORMAT_UNKNOWN;
+        view.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+        view.Buffer.NumElements = static_cast<UINT>(mapping.size());
+        if (FAILED(device->CreateShaderResourceView(*buffer, &view, srv))) {
+            error = normal_map ? "hero normal slice SRV creation failed"
+                               : "hero colour slice SRV creation failed";
+            return false;
+        }
+        return true;
+    }
+
+    bool create_hero_array(const std::vector<int>& layers, bool normal_map,
+                           ID3D11Texture2D** texture, ID3D11ShaderResourceView** srv,
+                           std::string& error) {
+        const std::uint32_t layer_count = static_cast<std::uint32_t>(layers.size());
+        const BcKind kind = normal_map ? BcKind::bc5 : BcKind::bc7;
+        std::vector<std::vector<uint8_t>> mips(static_cast<std::size_t>(layer_count) *
+                                               kHeroMipLevels);
+        std::vector<D3D11_SUBRESOURCE_DATA> data(mips.size());
+        std::vector<uint8_t> image;
+        for (std::uint32_t layer = 0; layer < layer_count; ++layer) {
+            const int index = layers[layer];
+            const std::string& name = material_layer_names()[static_cast<std::size_t>(index)];
+            std::string path = "assets/materials/" + name;
+            if (normal_map) {
+                path += "_normal";
+            }
+            bool loaded = false;
+            for (const char* extension : {".png", ".jpg", ".jpeg", ".tga"}) {
+                if (load_material_image(path + extension, kHeroTextureSize, image)) {
+                    loaded = true;
+                    break;
+                }
+            }
+            if (!loaded) {
+                error = "hero source image missing: " + path;
+                return false;
+            }
+            std::vector<std::vector<uint8_t>> compressed;
+            if (!read_osbc_mips(path + "_hero.osbc", kind, kHeroTextureSize, kHeroMipLevels,
+                                compressed)) {
+                const double start = now_seconds();
+                const std::vector<uint8_t> encoded =
+                    encode_osbc(kind, image.data(), kHeroTextureSize, kHeroMipLevels);
+                OsbcView view;
+                if (!parse_osbc(encoded.data(), encoded.size(), kind, kHeroTextureSize,
+                                kHeroMipLevels, view)) {
+                    error = "hero block encode failed: " + path;
+                    return false;
+                }
+                copy_osbc_mips(view, kHeroTextureSize, kHeroMipLevels, compressed);
+                log::info("hero '{}'{} encoded in {:.0f} ms (no {}_hero.osbc cache)", name,
+                          normal_map ? " normal" : "", (now_seconds() - start) * 1000.0, path);
+            }
+            std::uint32_t side = kHeroTextureSize;
+            for (std::uint32_t mip = 0; mip < kHeroMipLevels; ++mip) {
+                std::vector<uint8_t>& level =
+                    mips[static_cast<std::size_t>(layer) * kHeroMipLevels + mip];
+                level = std::move(compressed[mip]);
+                D3D11_SUBRESOURCE_DATA& sub =
+                    data[static_cast<std::size_t>(layer) * kHeroMipLevels + mip];
+                sub.pSysMem = level.data();
+                sub.SysMemPitch = bc_level_bytes(side, 1u);
+                sub.SysMemSlicePitch = bc_level_bytes(side, side);
+                side = std::max(1u, side / 2u);
+            }
+        }
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = kHeroTextureSize;
+        desc.Height = kHeroTextureSize;
+        desc.MipLevels = kHeroMipLevels;
+        desc.ArraySize = layer_count;
+        desc.Format = normal_map ? DXGI_FORMAT_BC5_UNORM : DXGI_FORMAT_BC7_UNORM_SRGB;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(device->CreateTexture2D(&desc, data.data(), texture))) {
+            error = normal_map ? "hero normal array creation failed"
+                               : "hero colour array creation failed";
+            return false;
+        }
+        D3D11_SHADER_RESOURCE_VIEW_DESC view{};
+        view.Format = desc.Format;
+        view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+        view.Texture2DArray.MipLevels = kHeroMipLevels;
+        view.Texture2DArray.ArraySize = layer_count;
+        if (FAILED(device->CreateShaderResourceView(*texture, &view, srv))) {
+            error =
+                normal_map ? "hero normal SRV creation failed" : "hero colour SRV creation failed";
+            return false;
+        }
+        return true;
+    }
+
+    bool rebuild_hero_layers(std::string& error) {
+        release_hero_resources();
+        hero_plan = HeroLayerPlan{};
+        if (hero_enabled) {
+            hero_plan = plan_hero_layers(hero_sources, read_hero_manifest(), hero_budget_bytes);
+        }
+        for (const std::string& warning : hero_plan.warnings) {
+            log::warn("hero textures: {}", warning);
+        }
+        if (!hero_plan.colour_layers.empty() &&
+            !create_hero_array(hero_plan.colour_layers, false, &hero_material_texture,
+                               &hero_material_srv, error)) {
+            hero_plan = HeroLayerPlan{};
+            return false;
+        }
+        if (!hero_plan.normal_layers.empty() &&
+            !create_hero_array(hero_plan.normal_layers, true, &hero_normal_texture,
+                               &hero_normal_srv, error)) {
+            hero_plan = HeroLayerPlan{};
+            return false;
+        }
+        if (!create_hero_slice_buffer(hero_plan.colour_layers, false, &hero_colour_slice_buffer,
+                                      &hero_colour_slice_srv, error) ||
+            !create_hero_slice_buffer(hero_plan.normal_layers, true, &hero_normal_slice_buffer,
+                                      &hero_normal_slice_srv, error)) {
+            hero_plan = HeroLayerPlan{};
+            return false;
+        }
+        if (!hero_plan.empty()) {
+            log::info("hero textures: {} colour, {} normal layers, {} of {}",
+                      hero_plan.colour_layers.size(), hero_plan.normal_layers.size(),
+                      format_mib(hero_plan.bytes), format_mib(hero_budget_bytes));
+        } else {
+            log::info("hero textures: off (512 px world path only)");
+        }
+        return true;
+    }
+
+    void set_hero_textures(bool enabled, int budget_mb) {
+        const std::uint64_t budget =
+            budget_mb < 0
+                ? hero_budget_bytes
+                : static_cast<std::uint64_t>(std::min(budget_mb, 512)) * 1024ull * 1024ull;
+        if (enabled == hero_enabled && budget == hero_budget_bytes) {
+            return;
+        }
+        hero_enabled = enabled;
+        hero_budget_bytes = budget;
+        hero_dirty = true;
+    }
+
+    void bind_hero_resources() {
+        ID3D11ShaderResourceView* views[4]{
+            hero_material_srv != nullptr ? hero_material_srv : material_srv,
+            hero_normal_srv != nullptr ? hero_normal_srv : normal_srv,
+            hero_colour_slice_srv,
+            hero_normal_slice_srv,
+        };
+        context->PSSetShaderResources(6, 4, views);
+    }
+
+    [[nodiscard]] std::string material_table() const {
+        std::array<int, kMaxMaterialLayers> colour_slice{};
+        std::array<int, kMaxMaterialLayers> normal_slice{};
+        colour_slice.fill(-1);
+        normal_slice.fill(-1);
+        for (std::size_t slice = 0; slice < hero_plan.colour_layers.size(); ++slice) {
+            const int layer = hero_plan.colour_layers[slice];
+            if (layer >= 0 && static_cast<std::size_t>(layer) < colour_slice.size()) {
+                colour_slice[static_cast<std::size_t>(layer)] = static_cast<int>(slice);
+            }
+        }
+        for (std::size_t slice = 0; slice < hero_plan.normal_layers.size(); ++slice) {
+            const int layer = hero_plan.normal_layers[slice];
+            if (layer >= 0 && static_cast<std::size_t>(layer) < normal_slice.size()) {
+                normal_slice[static_cast<std::size_t>(layer)] = static_cast<int>(slice);
+            }
+        }
+        std::string text = "material layers (512 world path, 1024 hero)\n";
+        text += std::format("  {:>3}  {:<20} {:>9} {:>9} {:>7} {:>7}\n", "idx", "name", "colour",
+                            "normal", "hero c", "hero n");
+        std::uint64_t total = 0;
+        for (std::size_t i = 0; i < material_layer_names().size(); ++i) {
+            std::uint32_t colour = 0;
+            std::uint32_t normal = 0;
+            if (i < hero_sources.size()) {
+                colour = hero_sources[i].colour_size;
+                normal = hero_sources[i].normal_size;
+            }
+            const bool hero_c = colour_slice[i] >= 0;
+            const bool hero_n = normal_slice[i] >= 0;
+            // Per layer: BC7 colour + BC5 normal + RGBA8 ORM at 512, plus any hero chain.
+            std::uint64_t bytes = 2ull * bc_chain_bytes(kMaterialTextureSize, kMaterialMipLevels) +
+                                  rgba_chain_bytes(kMaterialTextureSize, kMaterialMipLevels);
+            bytes += static_cast<std::uint64_t>(hero_c) * kHeroArrayBytes;
+            bytes += static_cast<std::uint64_t>(hero_n) * kHeroArrayBytes;
+            total += bytes;
+            text += std::format("  {:>3}  {:<20} {:>9} {:>9} {:>7} {:>7}\n", static_cast<int>(i),
+                                material_layer_names()[i],
+                                colour == 0 ? "flat" : std::to_string(colour) + "px",
+                                normal == 0 ? "flat" : std::to_string(normal) + "px",
+                                hero_c ? "yes" : "-", hero_n ? "yes" : "-");
+        }
+        text += std::format("  materials: {} layers, {}\n", material_layer_names().size(),
+                            format_mib(total));
+        return text;
     }
 
     bool create_constant_buffer(const void* initial, UINT size, ID3D11Buffer** buffer) {
@@ -1162,6 +1505,97 @@ struct Renderer::Impl {
         return true;
     }
 
+    static TextureFormatClass texture_format_class(DXGI_FORMAT format) {
+        switch (format) {
+        case DXGI_FORMAT_BC7_UNORM:
+        case DXGI_FORMAT_BC7_UNORM_SRGB:
+            return TextureFormatClass::bc7;
+        case DXGI_FORMAT_BC5_UNORM:
+            return TextureFormatClass::bc5;
+        case DXGI_FORMAT_R32_TYPELESS:
+        case DXGI_FORMAT_D32_FLOAT:
+            return TextureFormatClass::depth32;
+        default:
+            return TextureFormatClass::rgba8;
+        }
+    }
+
+    // Reads the real allocation back from the resource so the report cannot drift from what
+    // CreateTexture2D actually committed.
+    static void collect_texture(ID3D11Texture2D* texture, std::string_view name,
+                                std::vector<TextureAllocation>& out) {
+        if (texture == nullptr) {
+            return;
+        }
+        D3D11_TEXTURE2D_DESC desc{};
+        texture->GetDesc(&desc);
+        TextureAllocation item;
+        item.name = std::string{name};
+        item.format = texture_format_class(desc.Format);
+        item.width = desc.Width;
+        item.height = desc.Height;
+        item.mips = desc.MipLevels;
+        item.layers = desc.ArraySize;
+        item.samples = desc.SampleDesc.Count;
+        out.push_back(std::move(item));
+    }
+
+    [[nodiscard]] std::vector<TextureAllocation> texture_allocations() const {
+        std::vector<TextureAllocation> items;
+        items.reserve(16);
+        collect_texture(backbuffer_texture, "backbuffer", items);
+        collect_texture(msaa_texture, "msaa_target", items);
+        collect_texture(scene_texture, "scene_target", items);
+        collect_texture(depth_texture, "depth_target", items);
+        collect_texture(shadow_texture, "shadow_map", items);
+        collect_texture(material_texture, "material_colour", items);
+        collect_texture(normal_texture, "material_normal", items);
+        collect_texture(orm_texture, "material_orm", items);
+        collect_texture(hero_material_texture, "hero_colour", items);
+        collect_texture(hero_normal_texture, "hero_normal", items);
+        collect_texture(blur_copy, "blur_copy", items);
+        for (std::size_t i = 0; i < blur_tex.size(); ++i) {
+            collect_texture(blur_tex[i], "blur_target" + std::to_string(i), items);
+        }
+        return items;
+    }
+
+    [[nodiscard]] std::uint64_t texture_memory_bytes() const {
+        std::uint64_t total = 0;
+        for (const TextureAllocation& item : texture_allocations()) {
+            total += item.bytes();
+        }
+        return total;
+    }
+
+    [[nodiscard]] std::uint64_t mesh_memory_bytes() const {
+        const auto size_of = [](const GpuMesh& mesh) -> std::uint64_t {
+            return static_cast<std::uint64_t>(mesh.index_count) * sizeof(std::uint32_t) +
+                   static_cast<std::uint64_t>(mesh.vertex_count) * sizeof(GpuVertex);
+        };
+        std::uint64_t total = size_of(world_mesh) + size_of(effect_mesh) + size_of(viewmodel_mesh) +
+                              size_of(viewmodel_skinned_mesh);
+        for (const GpuMesh& mesh : world_chunk_meshes) {
+            total += size_of(mesh);
+        }
+        for (const GpuMesh& mesh : skinned_meshes) {
+            total += size_of(mesh);
+        }
+        for (const GpuMesh& mesh : world_weapon_meshes) {
+            total += size_of(mesh);
+        }
+        return total;
+    }
+
+    [[nodiscard]] std::uint64_t hero_memory_bytes() const {
+        return hero_plan.bytes;
+    }
+
+    [[nodiscard]] std::string texture_memory_report() const {
+        return ose::texture_memory_report(texture_allocations(), hero_memory_bytes(),
+                                          hero_budget_bytes, mesh_memory_bytes());
+    }
+
     bool create_render_targets(std::string& error) {
         release(depth_dsv);
         release(depth_texture);
@@ -1172,6 +1606,8 @@ struct Renderer::Impl {
         release(scene_texture);
         release(backbuffer_rtv);
         release(backbuffer_texture);
+        release(capture_staging);
+        capture_ready = false;
         if (swapchain == nullptr) {
             return false;
         }
@@ -1265,6 +1701,8 @@ struct Renderer::Impl {
             return true;
         }
         context->OMSetRenderTargets(0, nullptr, nullptr);
+        release(capture_staging);
+        capture_ready = false;
         release(depth_dsv);
         release(depth_texture);
         release(msaa_rtv);
@@ -1274,6 +1712,8 @@ struct Renderer::Impl {
         release(scene_texture);
         release(backbuffer_rtv);
         release(backbuffer_texture);
+        release(capture_staging);
+        capture_ready = false;
         if (FAILED(swapchain->ResizeBuffers(
                 0, static_cast<UINT>(new_width), static_cast<UINT>(new_height), DXGI_FORMAT_UNKNOWN,
                 tearing_supported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0))) {
@@ -1341,6 +1781,31 @@ struct Renderer::Impl {
         apply_frame_latency();
         const char* level_name = selected == D3D_FEATURE_LEVEL_11_1 ? "11.1" : "11.0";
         device_name = std::string{"Direct3D 11 ("} + level_name + ")";
+        {
+            // Adapter name for the benchmark report ("NVIDIA GeForce RTX ...").
+            IDXGIDevice* dxgi_device = nullptr;
+            if (SUCCEEDED(device->QueryInterface(__uuidof(IDXGIDevice),
+                                                 reinterpret_cast<void**>(&dxgi_device)))) {
+                IDXGIAdapter* adapter = nullptr;
+                if (SUCCEEDED(dxgi_device->GetAdapter(&adapter))) {
+                    DXGI_ADAPTER_DESC adapter_desc{};
+                    if (SUCCEEDED(adapter->GetDesc(&adapter_desc))) {
+                        char text[256]{};
+                        const int written =
+                            WideCharToMultiByte(CP_UTF8, 0, adapter_desc.Description, -1, text,
+                                                static_cast<int>(sizeof(text)), nullptr, nullptr);
+                        if (written > 0) {
+                            gpu_name.assign(text, static_cast<std::size_t>(written - 1));
+                        }
+                    }
+                    adapter->Release();
+                }
+                dxgi_device->Release();
+            }
+            if (gpu_name.empty()) {
+                gpu_name = device_name;
+            }
+        }
         FrameConstants frame{};
         ObjectConstants object{};
         if (!create_constant_buffer(&frame, sizeof(frame), &frame_cb) ||
@@ -1349,6 +1814,13 @@ struct Renderer::Impl {
             !create_shadow_resources(error) || !create_states(error) || !create_pipeline(error) ||
             !create_render_targets(error)) {
             return false;
+        }
+        scan_hero_sources();
+        if (!rebuild_hero_layers(error)) {
+            // Hero textures are an optional quality path; a failure must not stop the game.
+            log::error("hero textures disabled: {}", error);
+            error.clear();
+            hero_plan = HeroLayerPlan{};
         }
         if (!ImGui::GetCurrentContext()) {
             ImGui::CreateContext();
@@ -1423,6 +1895,10 @@ struct Renderer::Impl {
         frame.quality_params = {ambient_occlusion_strength(video.ambient_occlusion),
                                 video.shader_detail > 0 ? 1.0f : 0.0f,
                                 video.parallax > 0 ? 1.0f : 0.0f, video.hdr > 0 ? 1.0f : 0.0f};
+        const bool hero_active = hero_material_srv != nullptr || hero_normal_srv != nullptr;
+        frame.hero_params = {hero_active ? 1.0f : 0.0f,
+                             static_cast<float>(hero_plan.colour_layers.size()),
+                             static_cast<float>(hero_plan.normal_layers.size()), 0.0f};
         frame.present_params = {static_cast<float>(scene_w), static_cast<float>(scene_h),
                                 1.0f / static_cast<float>(std::max(1u, width)),
                                 1.0f / static_cast<float>(std::max(1u, height))};
@@ -1499,7 +1975,7 @@ struct Renderer::Impl {
         context->Unmap(bone_buffer, 0);
     }
 
-    void draw_gpu_mesh(const GpuMesh& mesh) {
+    void draw_gpu_mesh(const GpuMesh& mesh, GpuPass pass) {
         if (mesh.index_count == 0) {
             return;
         }
@@ -1508,9 +1984,16 @@ struct Renderer::Impl {
         context->IASetVertexBuffers(0, 1, &mesh.vertex_buffer, &stride, &offset);
         context->IASetIndexBuffer(mesh.index_buffer, DXGI_FORMAT_R32_UINT, 0);
         context->DrawIndexed(mesh.index_count, 0, 0);
+        frame_stats.add(pass, mesh.index_count);
     }
 
-    void draw_world(bool shadow) {
+    // One fullscreen triangle (sky, upscale). Counted as a triangle in `pass`.
+    void draw_fullscreen(GpuPass pass) {
+        context->Draw(3, 0);
+        frame_stats.add(pass, 3);
+    }
+
+    void draw_world(GpuPass pass) {
         const glm::mat4 identity{1.0f};
         if (use_world_chunks) {
             for (std::size_t i = 0; i < world_chunk_meshes.size(); ++i) {
@@ -1520,7 +2003,7 @@ struct Renderer::Impl {
                 }
                 // The shadow pass keeps every chunk so a brush outside the view can
                 // still cast a shadow into it. The camera pass skips the draw only.
-                if (!shadow) {
+                if (pass != GpuPass::shadow) {
                     const RenderChunk& chunk = world_chunks_cpu[i];
                     if (!aabb_in_frustum(glm::value_ptr(current_view_proj), chunk.bounds_min,
                                          chunk.bounds_max)) {
@@ -1528,17 +2011,18 @@ struct Renderer::Impl {
                     }
                 }
                 update_object_constants(identity, glm::vec4{1.0f}, 0);
-                draw_gpu_mesh(mesh);
+                draw_gpu_mesh(mesh, pass);
             }
         } else {
             update_object_constants(identity, glm::vec4{1.0f}, 0);
-            draw_gpu_mesh(world_mesh);
+            draw_gpu_mesh(world_mesh, pass);
         }
     }
 
     void draw(float red, float green, float blue) {
         last_submit_cpu_ms = 0.0;
         last_gpu_ms = -1.0;
+        frame_stats.reset();
         if (device == nullptr || context == nullptr || swapchain == nullptr) {
             return;
         }
@@ -1546,6 +2030,17 @@ struct Renderer::Impl {
         if (!resize(error)) {
             log::error("{}", error);
             return;
+        }
+        if (hero_dirty) {
+            // Rebuild between frames: unbind the hero slots first so no in-flight draw keeps a
+            // released texture alive, then recreate the arrays and the slice buffers.
+            hero_dirty = false;
+            ID3D11ShaderResourceView* unbound_hero[4]{};
+            context->PSSetShaderResources(6, 4, unbound_hero);
+            std::string hero_error;
+            if (!rebuild_hero_layers(hero_error)) {
+                log::error("hero textures disabled: {}", hero_error);
+            }
         }
         const double submit_start = gpu_timing_enabled ? now_seconds() : 0.0;
         if (gpu_timing_enabled) {
@@ -1574,10 +2069,12 @@ struct Renderer::Impl {
             context->PSSetShader(shadow_ps, nullptr, 0);
             context->PSSetShaderResources(0, 1, &material_srv);
             context->PSSetSamplers(0, 1, &material_sampler);
+            bind_hero_resources();
             context->VSSetConstantBuffers(0, 1, &frame_cb);
             context->VSSetConstantBuffers(1, 1, &object_cb);
-            draw_world(true);
+            draw_world(GpuPass::shadow);
         }
+        mark_gpu_pass(1);
 
         const bool scaled = scene_srv != nullptr;
         ID3D11RenderTargetView* target =
@@ -1599,7 +2096,7 @@ struct Renderer::Impl {
         context->PSSetShader(sky_ps, nullptr, 0);
         context->VSSetConstantBuffers(0, 1, &frame_cb);
         context->PSSetConstantBuffers(0, 1, &frame_cb);
-        context->Draw(3, 0);
+        draw_fullscreen(GpuPass::world);
 
         context->OMSetDepthStencilState(depth_write, 0);
         context->IASetInputLayout(mesh_layout);
@@ -1613,11 +2110,13 @@ struct Renderer::Impl {
         context->PSSetShaderResources(1, 1, &shadow_srv);
         context->PSSetShaderResources(3, 1, &normal_srv);
         context->PSSetShaderResources(4, 1, &orm_srv);
+        bind_hero_resources();
         if (scene_visible) {
-            draw_world(false);
+            draw_world(GpuPass::world);
             update_object_constants(glm::mat4(1.0f), glm::vec4(1.0f), 0);
-            draw_gpu_mesh(effect_mesh);
+            draw_gpu_mesh(effect_mesh, GpuPass::world);
         }
+        mark_gpu_pass(2);
 
         const bool skinned_viewmodel = viewmodel_visible &&
                                        viewmodel_skinned_mesh.index_count > 0 &&
@@ -1650,6 +2149,7 @@ struct Renderer::Impl {
                                         {player.tint.x, player.tint.y, player.tint.z, contrast},
                                         static_cast<int>(i * kMaxSkinJoints));
                 context->DrawIndexed(skinned_mesh.index_count, 0, 0);
+                frame_stats.add(GpuPass::characters, skinned_mesh.index_count);
             }
         }
 
@@ -1674,9 +2174,10 @@ struct Renderer::Impl {
                 }
                 update_object_constants(
                     weapon_matrix, glm::vec4(1.0f, 1.0f, 1.0f, player_contrast ? 2.0f : 1.0f), 0);
-                draw_gpu_mesh(weapon);
+                draw_gpu_mesh(weapon, GpuPass::characters);
             }
         }
+        mark_gpu_pass(3);
 
         if (viewmodel_visible && (viewmodel_mesh.index_count > 0 || skinned_viewmodel)) {
             context->ClearDepthStencilView(depth_dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
@@ -1719,14 +2220,16 @@ struct Renderer::Impl {
                 context->IASetIndexBuffer(viewmodel_skinned_mesh.index_buffer, DXGI_FORMAT_R32_UINT,
                                           0);
                 context->DrawIndexed(viewmodel_skinned_mesh.index_count, 0, 0);
+                frame_stats.add(GpuPass::viewmodel, viewmodel_skinned_mesh.index_count);
             } else {
                 update_object_constants(model, glm::vec4(1.0f), 0);
                 context->IASetInputLayout(mesh_layout);
                 context->VSSetShader(mesh_vs, nullptr, 0);
                 context->PSSetShader(mesh_ps, nullptr, 0);
-                draw_gpu_mesh(viewmodel_mesh);
+                draw_gpu_mesh(viewmodel_mesh, GpuPass::viewmodel);
             }
         }
+        mark_gpu_pass(4);
 
         if (sample_count > 1) {
             context->ResolveSubresource(scaled ? scene_texture : backbuffer_texture, 0,
@@ -1749,10 +2252,11 @@ struct Renderer::Impl {
             context->PSSetConstantBuffers(0, 1, &frame_cb);
             context->PSSetShaderResources(5, 1, &scene_srv);
             context->PSSetSamplers(2, 1, &linear_sampler);
-            context->Draw(3, 0);
+            draw_fullscreen(GpuPass::post);
             ID3D11ShaderResourceView* unbound = nullptr;
             context->PSSetShaderResources(5, 1, &unbound);
         }
+        mark_gpu_pass(5);
         context->OMSetRenderTargets(1, &backbuffer_rtv, nullptr);
         apply_backdrop_blur();
         if (imgui_frame_active) {
@@ -1760,12 +2264,84 @@ struct Renderer::Impl {
             ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
             imgui_frame_active = false;
         }
+        mark_gpu_pass(6);
         if (gpu_timing_enabled) {
             end_gpu_timing();
             last_submit_cpu_ms = (now_seconds() - submit_start) * 1000.0;
         }
+        if (capture_next_frame) {
+            std::string capture_error;
+            if (!stage_backbuffer(capture_error)) {
+                log::warn("Backbuffer capture staging failed: {}", capture_error);
+            }
+            capture_next_frame = false;
+        }
         swapchain->Present(vsync ? 1 : 0,
                            !vsync && tearing_supported ? DXGI_PRESENT_ALLOW_TEARING : 0);
+    }
+
+    bool stage_backbuffer(std::string& error) {
+        if (device == nullptr || context == nullptr || backbuffer_texture == nullptr) {
+            error = "renderer has no back buffer";
+            return false;
+        }
+        D3D11_TEXTURE2D_DESC desc{};
+        backbuffer_texture->GetDesc(&desc);
+        const bool is_rgba = desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM ||
+                             desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+        const bool is_bgra = desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM ||
+                             desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+        if (!is_rgba && !is_bgra) {
+            error = "unsupported back buffer format";
+            return false;
+        }
+        if (capture_staging == nullptr || capture_width != desc.Width ||
+            capture_height != desc.Height || capture_format != desc.Format) {
+            release(capture_staging);
+            D3D11_TEXTURE2D_DESC staging{};
+            staging.Width = desc.Width;
+            staging.Height = desc.Height;
+            staging.MipLevels = 1;
+            staging.ArraySize = 1;
+            staging.Format = desc.Format;
+            staging.SampleDesc.Count = 1;
+            staging.Usage = D3D11_USAGE_STAGING;
+            staging.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            if (FAILED(device->CreateTexture2D(&staging, nullptr, &capture_staging))) {
+                error = "CreateTexture2D(staging) failed";
+                return false;
+            }
+            capture_width = desc.Width;
+            capture_height = desc.Height;
+            capture_format = desc.Format;
+        }
+        context->CopyResource(capture_staging, backbuffer_texture);
+        capture_ready = true;
+        return true;
+    }
+
+    bool capture_backbuffer(const std::string& path, std::string& error) {
+        if (!capture_ready && !stage_backbuffer(error)) {
+            return false;
+        }
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(context->Map(capture_staging, 0, D3D11_MAP_READ, 0, &mapped))) {
+            release(capture_staging);
+            capture_ready = false;
+            error = "Map(capture_staging) failed";
+            return false;
+        }
+        const std::size_t mapped_bytes = static_cast<std::size_t>(mapped.RowPitch) * capture_height;
+        const bool is_bgra = capture_format == DXGI_FORMAT_B8G8R8A8_UNORM ||
+                             capture_format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+        const std::vector<std::uint8_t> rgba = unpack_backbuffer_rgba(
+            std::span<const std::uint8_t>{static_cast<const std::uint8_t*>(mapped.pData),
+                                          mapped_bytes},
+            capture_width, capture_height, mapped.RowPitch, is_bgra);
+        context->Unmap(capture_staging, 0);
+        release(capture_staging);
+        capture_ready = false;
+        return write_png_rgba(path, capture_width, capture_height, rgba, error);
     }
 
     bool begin_ui_frame() {
@@ -1831,6 +2407,8 @@ struct Renderer::Impl {
         release(scene_texture);
         release(backbuffer_rtv);
         release(backbuffer_texture);
+        release(capture_staging);
+        capture_ready = false;
         release(frame_cb);
         release(object_cb);
         release(mesh_vs);
@@ -2166,6 +2744,56 @@ double Renderer::last_submit_cpu_ms() const {
 }
 double Renderer::last_gpu_ms() const {
     return impl_ ? impl_->last_gpu_ms : -1.0;
+}
+const GpuPassTimes& Renderer::last_gpu_passes() const {
+    static const GpuPassTimes empty;
+    return impl_ ? impl_->last_gpu_passes : empty;
+}
+const RenderFrameStats& Renderer::last_frame_stats() const {
+    static const RenderFrameStats empty;
+    return impl_ ? impl_->frame_stats : empty;
+}
+std::uint64_t Renderer::texture_memory_bytes() const {
+    return impl_ ? impl_->texture_memory_bytes() : 0;
+}
+std::uint64_t Renderer::mesh_memory_bytes() const {
+    return impl_ ? impl_->mesh_memory_bytes() : 0;
+}
+std::string Renderer::texture_memory_report() const {
+    return impl_ ? impl_->texture_memory_report() : std::string{};
+}
+std::string Renderer::material_table() const {
+    return impl_ ? impl_->material_table() : std::string{};
+}
+void Renderer::set_hero_textures(bool enabled, int budget_mb) {
+    if (impl_) {
+        impl_->set_hero_textures(enabled, budget_mb);
+    }
+}
+bool Renderer::hero_textures_enabled() const {
+    return impl_ ? impl_->hero_enabled : false;
+}
+std::uint32_t Renderer::hero_layer_count() const {
+    return impl_ ? static_cast<std::uint32_t>(impl_->hero_plan.layer_count()) : 0;
+}
+int Renderer::msaa_samples() const {
+    return impl_ ? static_cast<int>(impl_->sample_count) : 1;
+}
+const std::string& Renderer::gpu_name() const {
+    static const std::string empty;
+    return impl_ ? impl_->gpu_name : empty;
+}
+void Renderer::request_backbuffer_capture() {
+    if (impl_) {
+        impl_->capture_next_frame = true;
+    }
+}
+bool Renderer::capture_backbuffer(const std::string& path, std::string& error) {
+    if (!impl_) {
+        error = "renderer not initialized";
+        return false;
+    }
+    return impl_->capture_backbuffer(path, error);
 }
 bool Renderer::begin_ui_frame() {
     return impl_ && impl_->begin_ui_frame();

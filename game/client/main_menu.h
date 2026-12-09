@@ -1,6 +1,6 @@
 #pragma once
 
-// Main menu: section words, mode list with inline options (see main_menu.cpp).
+// Main menu: sidebar navigation, mode selection and session setup (see main_menu.cpp).
 
 #include "engine/console/console.h"
 

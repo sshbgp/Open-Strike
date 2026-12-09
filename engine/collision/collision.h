@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/collision/aabb_bvh.h"
 #include "engine/core/math.h"
 
 #include <bit>
@@ -69,13 +70,25 @@ class CollisionWorld {
     void truncate_boxes(std::size_t count) {
         if (count < boxes_.size()) {
             boxes_.resize(count);
+            if (count < box_bvh_count_) {
+                box_bvh_count_ = 0;
+                box_bvh_.clear();
+            }
         }
     }
     void clear_boxes() {
         boxes_.clear();
         slopes_.clear();
         convex_.clear();
+        box_bvh_count_ = 0;
+        box_bvh_.clear();
+        slope_bvh_count_ = 0;
+        slope_bvh_.clear();
+        convex_bvh_count_ = 0;
+        convex_bvh_.clear();
     }
+    // Pre-builds the static BVH indices for boxes, slopes, and convex brushes.
+    void build_bvh() const;
     [[nodiscard]] const std::vector<Aabb>& boxes() const {
         return boxes_;
     }
@@ -111,9 +124,17 @@ class CollisionWorld {
         return {feet_position.x, feet_position.y, feet_position.z + half_extents.z};
     }
 
+    void ensure_bvh() const;
+
     std::vector<Aabb> boxes_;
     std::vector<Slope> slopes_;
     std::vector<ConvexBrush> convex_;
+    mutable AabbBvh box_bvh_;
+    mutable std::size_t box_bvh_count_ = 0;
+    mutable AabbBvh slope_bvh_;
+    mutable std::size_t slope_bvh_count_ = 0;
+    mutable AabbBvh convex_bvh_;
+    mutable std::size_t convex_bvh_count_ = 0;
     float ground_z_ = 0.0f;
     float walkable_normal_z_ = 0.7f;
 };

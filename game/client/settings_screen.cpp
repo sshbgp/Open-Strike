@@ -90,17 +90,26 @@ void draw_settings_screen(SettingsContext& ctx) {
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{0.24f, 0.29f, 0.34f, 1.0f});
         ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4{1.0f, 1.0f, 1.0f, 0.08f});
         ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImVec4{0.55f, 0.60f, 0.66f, 1.0f});
-        ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4{0.871f, 0.627f, 0.235f, 1.0f});
-        ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4{0.871f, 0.627f, 0.235f, 0.85f});
-        ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4{0.93f, 0.72f, 0.36f, 1.0f});
+        ImGui::PushStyleColor(ImGuiCol_CheckMark, kCs2SelectedNavColor);
+        ImGui::PushStyleColor(
+            ImGuiCol_SliderGrab,
+            ImVec4{kCs2SelectedNavColor.x, kCs2SelectedNavColor.y, kCs2SelectedNavColor.z, 0.85f});
+        ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4{0.98f, 0.76f, 0.42f, 1.0f});
         ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4{0.07f, 0.08f, 0.10f, 1.0f});
-        ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4{0.871f, 0.627f, 0.235f, 0.18f});
-        ImGui::PushStyleColor(ImGuiCol_TabSelected, ImVec4{0.871f, 0.627f, 0.235f, 0.16f});
-        ImGui::PushStyleColor(ImGuiCol_TabSelectedOverline, ImVec4{0.871f, 0.627f, 0.235f, 1.0f});
+        ImGui::PushStyleColor(
+            ImGuiCol_TabHovered,
+            ImVec4{kCs2SelectedNavColor.x, kCs2SelectedNavColor.y, kCs2SelectedNavColor.z, 0.18f});
+        ImGui::PushStyleColor(
+            ImGuiCol_TabSelected,
+            ImVec4{kCs2SelectedNavColor.x, kCs2SelectedNavColor.y, kCs2SelectedNavColor.z, 0.16f});
+        ImGui::PushStyleColor(ImGuiCol_TabSelectedOverline, kCs2SelectedNavColor);
         ImGui::PushStyleColor(ImGuiCol_TabDimmed, ImVec4{0.04f, 0.05f, 0.06f, 1.0f});
-        ImGui::PushStyleColor(ImGuiCol_TabDimmedSelected, ImVec4{0.871f, 0.627f, 0.235f, 0.10f});
-        ImGui::PushStyleColor(ImGuiCol_TabDimmedSelectedOverline,
-                              ImVec4{0.871f, 0.627f, 0.235f, 0.80f});
+        ImGui::PushStyleColor(
+            ImGuiCol_TabDimmedSelected,
+            ImVec4{kCs2SelectedNavColor.x, kCs2SelectedNavColor.y, kCs2SelectedNavColor.z, 0.10f});
+        ImGui::PushStyleColor(
+            ImGuiCol_TabDimmedSelectedOverline,
+            ImVec4{kCs2SelectedNavColor.x, kCs2SelectedNavColor.y, kCs2SelectedNavColor.z, 0.80f});
         ImGui::SetNextWindowPos({center_x, body_top}, ImGuiCond_Always);
         ImGui::SetNextWindowSize({center_width, body_height}, ImGuiCond_Always);
         ImGui::Begin("##inline_settings", nullptr,
@@ -715,6 +724,8 @@ void draw_settings_screen(SettingsContext& ctx) {
             set_default("r_hdr", "1");
             set_default("r_fsr", "0");
             set_default("r_perf_overlay", "0");
+            set_default("r_hero_textures", "1");
+            set_default("r_hero_budget_mb", "64");
             set_default("r_shadows", "1");
         } else if (settings_category == 2) {
             set_default("volume", "1.0");

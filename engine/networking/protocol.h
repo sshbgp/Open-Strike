@@ -17,8 +17,76 @@
 namespace ose::net {
 
 inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
-inline constexpr uint8_t kProtocolVersion = 21;
+inline constexpr uint8_t kProtocolVersion = 22;
 inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
+inline constexpr std::size_t kMaxPlayerNameBytes = 10;
+inline constexpr uint32_t kSerialHalfRange = 0x80000000u;
+
+// 32-bit serial-number ordering assumes packets remain within 2^31 values of the reference.
+// This is the standard serial arithmetic ambiguity boundary: differences at or beyond 2^31
+// are treated as backwards/stale rather than future.
+[[nodiscard]] inline uint32_t serial_delta(uint32_t before, uint32_t after) {
+    return after - before;
+}
+
+[[nodiscard]] inline bool serial_before(uint32_t before, uint32_t after) {
+    const uint32_t delta = serial_delta(before, after);
+    return delta != 0 && delta < kSerialHalfRange;
+}
+
+[[nodiscard]] inline bool serial_after(uint32_t after, uint32_t before) {
+    return serial_before(before, after);
+}
+
+[[nodiscard]] inline bool serial_within(uint32_t reference, uint32_t value, uint32_t maximum) {
+    const uint32_t delta = serial_delta(reference, value);
+    return delta < kSerialHalfRange && delta <= maximum;
+}
+
+inline constexpr uint32_t kActionReplayWindow = 64;
+
+enum class ActionReplayClass : uint8_t { economy = 0, weapon, match, lifecycle, count };
+
+class SerialReplayWindow {
+  public:
+    [[nodiscard]] bool accept(uint32_t sequence) {
+        if (!initialized_) {
+            initialized_ = true;
+            highest_ = sequence;
+            mask_ = 1u;
+            return true;
+        }
+
+        const uint32_t forward = serial_delta(highest_, sequence);
+        if (forward != 0 && forward < kSerialHalfRange) {
+            if (forward >= kActionReplayWindow) {
+                return false;
+            }
+            highest_ = sequence;
+            mask_ = (mask_ << forward) | 1u;
+            return true;
+        }
+
+        const uint32_t backward = serial_delta(sequence, highest_);
+        if (backward == 0) {
+            return false;
+        }
+        if (backward >= kActionReplayWindow || backward >= kSerialHalfRange) {
+            return false;
+        }
+        const uint64_t bit = 1ULL << backward;
+        if ((mask_ & bit) != 0) {
+            return false;
+        }
+        mask_ |= bit;
+        return true;
+    }
+
+  private:
+    uint32_t highest_ = 0;
+    uint64_t mask_ = 0;
+    bool initialized_ = false;
+};
 
 enum class PacketType : uint8_t {
     input_command = 1,
@@ -87,6 +155,7 @@ struct ServerWelcome {
     uint16_t tick_rate = 128;  // server simulation rate (Hz); the client predicts at this rate
     uint32_t catalog_hash = 0; // weapon_catalog_hash(): ids are catalog indices, so they must match
     uint32_t map_hash = 0;     // collision_fingerprint(): prediction walls must match the server
+    uint64_t session_generation = 0;
 };
 
 struct ShotRequest {
@@ -97,6 +166,7 @@ struct ShotRequest {
     Vec3 origin{};
     Vec3 direction{1.0f, 0.0f, 0.0f}; // view direction; must be finite and non-zero
     uint8_t weapon_id = 0xFF; // client's active weapon; a mismatch with the server's is rejected
+    uint64_t session_generation = 0;
 };
 
 // Throw a grenade the player carries. The server throws from its own eye position and velocity
@@ -107,6 +177,7 @@ struct ThrowRequest {
     uint8_t grenade = 0; // GrenadeType
     Vec3 direction{1.0f, 0.0f, 0.0f};
     bool lob = false; // underhand (half strength)
+    uint64_t session_generation = 0;
 };
 
 inline constexpr uint8_t kMaxGrenadesPerSnapshot = 32;
@@ -128,36 +199,43 @@ struct GrenadeSnapshot {
 struct BuyRequest {
     uint32_t sequence = 0;
     uint8_t item = 0;
+    uint64_t session_generation = 0;
 };
 
 struct PlantRequest {
     uint32_t sequence = 0;
     Vec3 position{};
+    uint64_t session_generation = 0;
 };
 
 struct DefuseRequest {
     uint32_t sequence = 0;
+    uint64_t session_generation = 0;
 };
 
 struct ReloadRequest {
     uint32_t sequence = 0;
+    uint64_t session_generation = 0;
 };
 
 // Drop the held (non-melee) weapon; the server decides everything else.
 struct DropRequest {
     uint32_t sequence = 0;
+    uint64_t session_generation = 0;
 };
 
 // Join a team, go to spectator, or cycle the spectator target.
 struct TeamRequest {
     uint32_t sequence = 0;
     uint8_t team = kTeamSpectate;
+    uint64_t session_generation = 0;
 };
 
 // Leave the server now. The player drops the bomb and the held guns and is removed this packet,
 // instead of waiting out the timeout.
 struct DisconnectRequest {
     uint32_t sequence = 0;
+    uint64_t session_generation = 0;
 };
 inline constexpr uint8_t kMaxDroppedPerSnapshot = 32;
 struct DroppedWeaponSnapshot {
@@ -171,6 +249,7 @@ struct DroppedWeaponSnapshot {
 struct SelectWeaponRequest {
     uint32_t sequence = 0;
     uint8_t slot = 1;
+    uint64_t session_generation = 0;
 };
 
 struct BombSnapshot {
@@ -408,10 +487,11 @@ class ByteReader {
     }
     bool boolean(bool& value) {
         uint8_t byte = 0;
-        if (!u8(byte)) {
+        if (!u8(byte) || byte > 1) {
+            ok_ = false;
             return false;
         }
-        value = byte != 0;
+        value = byte == 1;
         return true;
     }
     bool string(std::string& value, std::size_t max_size = 255) {
@@ -500,5 +580,6 @@ void serialize_snapshot(const WorldSnapshot& snapshot, std::vector<uint8_t>& out
                                              SelectWeaponRequest& request);
 
 [[nodiscard]] std::optional<PacketType> peek_packet_type(std::span<const uint8_t> data);
+[[nodiscard]] bool valid_player_name(std::string_view name);
 
 } // namespace ose::net
