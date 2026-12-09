@@ -4,6 +4,17 @@ This index is the entry point for project documentation. Keep one authoritative 
 topic; put implementation detail next to its subsystem guide rather than duplicating it in
 roadmaps or audit snapshots.
 
+## Standards (read first for new work)
+
+| Document | Use it for |
+|---|---|
+| [Standards index](standards-index.md) | Overview of all standards |
+| [Project structure](standards-project-structure.md) | Folders, naming, layout, security |
+| [Code organization](standards-code-organization.md) | Module ownership, file rules, maintainability |
+| [Console](standards-console.md) | Commands, colors, output rules |
+| [Config system](standards-config.md) | Config files and load order |
+| [Viewmodel](standards-viewmodel.md) | Viewmodel space, offsets, rebuild target |
+
 ## Start here
 
 | Document | Use it for |

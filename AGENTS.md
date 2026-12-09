@@ -5,13 +5,14 @@ Not related to the Unreal project "Mzinga". Never copy Valve code/assets; do not
 CS:Source as design references (CS:GO/CS2 feel is the target).
 
 ## Read first
+- `docs/standards-index.md` — project, code, console, config, and viewmodel standards (follow these).
 - `docs/architecture.md` — module layout, dependencies, data flow.
 - `docs/automation.md` — drive the game/Wrench from tools (control ports, MCP). Prefer it to screenshots.
 - `docs/building.md` — toolchain, presets, running. Other guides are indexed in `README.md`.
 - `docs/README.md` — documentation index and canonical references.
 - Update the matching doc in `docs/` whenever behaviour changes.
 
-## Current state (2026-12-07)
+## Current state (2026-12-09)
 - Engine "Briscard"; editor Wrench. Windows-only client; Linux only for the dedicated server.
 - Weapons: every roster gun is traced from a real reference photo (`assets/source/weapons/<id>.json`).
   Finished to the gold standard: AK-47 (AKM) and AWP (AI AWM / G22). The rest still need the same pass.
@@ -21,6 +22,7 @@ CS:Source as design references (CS:GO/CS2 feel is the target).
 - Open work list for first-person arms/hands: `docs/TODO-viewmodel-arms.md` (tick tasks as you finish them).
 - View feel (recoil punch, shot kick, shake, shell casings): `game/client/camera_feel.h`.
 - Never use the leaked CS:GO 2019 material or Valve assets/values.
+- Follow `docs/standards-*.md` for structure, code organization, console, config, and viewmodel work.
 
 ## Layout
 - `engine/` renderer, input, networking, weapons, console, platform
@@ -36,13 +38,14 @@ CS:Source as design references (CS:GO/CS2 feel is the target).
 
 ## Rules
 - Smallest change that solves the task; keep existing structure and conventions.
+- Follow the standards in `docs/standards-*.md`.
 - Add or update a test in `tests/` for new logic.
 - Server is authoritative: never trust client input; validate packet sizes and values.
 - Never `git commit`, `push`, `reset --hard`, or delete files unless the user asks.
 - Report honestly: if a build or test fails, show the error.
 
 ## How to work (local AI)
-1. Read this file, then the doc for the area: `docs/architecture.md`, `docs/coding-conventions.md`,
+1. Read this file, then the doc for the area: `docs/standards-index.md`, `docs/architecture.md`, `docs/coding-conventions.md`,
    `docs/technical-decisions.md`, `docs/core-game-roadmap.md`, `docs/building.md`.
 2. Search (`grep`/`glob`) and read every file you will change, plus its callers, before editing.
    Reuse existing functions; do not add a second implementation of something that exists.
