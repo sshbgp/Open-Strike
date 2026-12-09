@@ -1,43 +1,24 @@
-# Config System Standards
+# Configs
 
-Modular configs with clear load order.
-
-## Recommended Files
+## Files
 
 ```
 cfg/
-├── openstrike.cfg          # auto-loaded (like autoexec)
-├── practice.cfg
-├── binds.cfg
-├── viewmodel.cfg
-├── performance.cfg
-├── modes/
-│   ├── competitive.cfg
-│   └── casual.cfg
-└── server/
-    └── server.cfg
+  openstrike.cfg     auto-loaded
+  practice.cfg
+  binds.cfg
+  viewmodel.cfg
+  performance.cfg
+  modes/
+  server/
 ```
 
-## Load Order
+## Load order
 
 1. Engine defaults
-2. Mode config (if applicable)
-3. User / saved settings
-4. `openstrike.cfg` (auto)
-5. Manual `exec <file>`
+2. Mode config
+3. User settings
+4. `openstrike.cfg`
+5. Manual `exec`
 
-## Rules
-
-- `openstrike.cfg` only for persistent overrides (viewmodel, binds, performance).
-- Practice commands go in `practice.cfg` and are run manually.
-- Cvars that should persist use an archive flag.
-- Cheat-only cvars require `sv_cheats 1`.
-- Provide a way to write current archived settings (equivalent of `host_writeconfig`).
-
-## Example openstrike.cfg
-
-```
-exec binds
-exec viewmodel
-exec performance
-```
+Keep `openstrike.cfg` small. Put practice commands in `practice.cfg`.
