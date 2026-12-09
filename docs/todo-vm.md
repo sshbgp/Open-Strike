@@ -10,10 +10,18 @@ See `std-vm.md` for the frozen contract and target skeleton.
 
 ## Status
 
+- Canonical humanoid hierarchy and viewmodel controller scaffold implemented; the rig defines
+  named spine/limb bones and all five three-joint finger chains. This is structure only, not a
+  replacement for finished character or team-specific viewmodel assets.
+- The client now renders the authored arms + hands + weapon rigs for all 37 viewmodel assets.
+  The viewmodel controller feeds the live renderer with the configured FOV and offsets; its
+  Classic defaults remain 68 FOV and `2.5 0 -1.5`. Rigs without arm/hand chains are rejected
+  from the animated path instead of using the character mannequin.
 - Research and dimensions done.
 - Hand mesh exists (`tools/blender/build_hand.py`).
 - Finger contact improved.
-- Remaining: thumbs, sleeves (CT/T), natural arm angles, per-weapon grip points.
+- Remaining: CT/T-specific sleeves, canonical bone-name mapping for authored rigs, natural arm
+  angles, and wiring grip/aim pose into arm animation.
 
 ## Target bones
 

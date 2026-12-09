@@ -34,6 +34,7 @@ set(OS_TEST_SOURCES
     game/camera_feel_tests.cpp
     game/benchmark_tests.cpp
     game/match_tests.cpp
+    game/viewmodel_tests.cpp
     ui/hud_layout_tests.cpp
     editor/wrench_document_tests.cpp
     editor/brush_geometry_tests.cpp

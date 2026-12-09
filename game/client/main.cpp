@@ -39,6 +39,7 @@
 #include "game/maps/skinned_gltf.h"
 #include "game/maps/viewmodel_animator.h"
 #include "game/maps/wmap_loader.h"
+#include "game/viewmodel/viewmodel_controller.h"
 #include "game/ui/front_end.h"
 #include "server/simulation/listen_server.h"
 
@@ -84,6 +85,18 @@ using namespace ose;
 
 constexpr double kMaxFrameTime = 0.1;   // seconds; clamp long stalls
 constexpr double kTitleInterval = 0.25; // seconds
+
+[[nodiscard]] bool has_viewmodel_arms(const maps::SkinnedModel& model) {
+    const auto has_joint = [&](std::string_view name) {
+        return maps::find_joint(model, name) >= 0;
+    };
+    const auto has_forearm = [&](std::string_view side) {
+        return has_joint(std::string{"forearm_"} + std::string{side}) ||
+               has_joint(std::string{"lowerarm_"} + std::string{side});
+    };
+    return has_joint("upperarm_l") && has_forearm("l") && has_joint("hand_l") &&
+           has_joint("upperarm_r") && has_forearm("r") && has_joint("hand_r");
+}
 
 ose::Platform* g_binding_platform = nullptr;
 ose::Console* g_binding_console = nullptr;
@@ -443,6 +456,8 @@ int main(int argc, char** argv) {
     };
     std::vector<RenderMesh> viewmodel_meshes(weapon_catalog().size());
     std::vector<bool> viewmodel_authored(weapon_catalog().size(), false);
+    ose::viewmodel::ViewmodelController viewmodel_controller;
+    viewmodel_controller.set_classic_preset();
     // Animated viewmodels: a skinned assets/models/viewmodels/<id>.glb (arms + weapon rig).
     std::vector<maps::SkinnedModel> viewmodel_rigs(weapon_catalog().size());
     std::vector<maps::ViewmodelClips> viewmodel_rig_clips(weapon_catalog().size());
@@ -462,18 +477,26 @@ int main(int argc, char** argv) {
             maps::GeometryMesh authored;
             std::string authored_error;
             const std::string authored_path = "assets/models/viewmodels/" + def.model + ".glb";
-            if (maps::SkinnedModel rig;
-                maps::load_skinned_gltf(authored_path, rig, authored_error) &&
-                !rig.joints.empty()) {
+            maps::SkinnedModel rig;
+            const bool loaded_rig = maps::load_skinned_gltf(authored_path, rig, authored_error);
+            if (loaded_rig && !rig.joints.empty() && has_viewmodel_arms(rig)) {
                 viewmodel_rig_clips[id] = maps::find_viewmodel_clips(rig, def.id);
                 viewmodel_rigs[id] = std::move(rig);
                 viewmodel_authored[id] = true;
-            } else if (maps::load_gltf_mesh(authored_path, authored, authored_error)) {
-                viewmodel_meshes[id] = to_authored_viewmodel_render_mesh(authored);
-                viewmodel_authored[id] = true;
             } else {
-                viewmodel_meshes[id] =
-                    to_viewmodel_weapon_render_mesh(source, weapon_length(def, true));
+                if (loaded_rig) {
+                    authored_error = "viewmodel rig is missing a complete arm and hand chain";
+                }
+                if (maps::load_gltf_mesh(authored_path, authored, authored_error)) {
+                    // This is still the authored first-person mesh, not the character mannequin.
+                    viewmodel_meshes[id] = to_authored_viewmodel_render_mesh(authored);
+                    viewmodel_authored[id] = true;
+                } else {
+                    viewmodel_meshes[id] =
+                        to_viewmodel_weapon_render_mesh(source, weapon_length(def, true));
+                    log::warn("Viewmodel {} unavailable ({}), using weapon-only fallback", def.id,
+                              authored_error);
+                }
             }
             renderer.set_world_weapon_model(
                 static_cast<int>(id) + 1,
@@ -517,13 +540,17 @@ int main(int argc, char** argv) {
                 stamp != viewmodel_rig_stamp) {
                 maps::SkinnedModel rig;
                 std::string reload_error;
-                if (maps::load_skinned_gltf(path, rig, reload_error) && !rig.joints.empty()) {
+                if (maps::load_skinned_gltf(path, rig, reload_error) && !rig.joints.empty() &&
+                    has_viewmodel_arms(rig)) {
                     viewmodel_rig_clips[held] =
                         maps::find_viewmodel_clips(rig, weapon_catalog()[held].id);
                     viewmodel_rigs[held] = std::move(rig);
                     shown_viewmodel = kNoWeapon; // re-show below
                     log::info("Reloaded viewmodel {}", path);
                 } else {
+                    if (reload_error.empty()) {
+                        reload_error = "viewmodel rig is missing a complete arm and hand chain";
+                    }
                     log::warn("Viewmodel reload failed for {}: {}", path, reload_error);
                 }
             }
@@ -3120,7 +3147,7 @@ int main(int argc, char** argv) {
                 network ? last_client_tick : static_cast<uint32_t>(sim_tick);
             fire.scoped = scope_settled(scoped, scope_start_tick, input_tick, rules.fixed_dt);
             // Cosmetic local spread (tracer, impact). Online the server rolls its own secret spread
-            // and its damage result wins; see docs/implementation/STAGE_1_SHOT_SECURITY.md.
+            // and its damage result wins; see docs/implementation/stage-1-shot-security.md.
             fire.rng_seed =
                 static_cast<uint64_t>(now * 1000.0) ^ (sim_tick * 0x9E3779B97F4A7C15ULL);
             fire.trigger_pressed = frame.fire.pressed;
@@ -3439,15 +3466,26 @@ int main(int argc, char** argv) {
         renderer.set_low_latency(console.get_int("r_low_latency", 1));
         renderer.set_vsync(console.get_bool("vsync"));
         RenderViewmodel viewmodel_render;
+        viewmodel_controller.set_grip_for_weapon(loadout.weapon().def().id);
+        viewmodel_controller.fov =
+            std::clamp(console.get_float("viewmodel_fov", viewmodel_controller.fov), 54.0f, 68.0f);
+        viewmodel_controller.offsets = {
+            std::clamp(console.get_float("viewmodel_offset_x", viewmodel_controller.offsets.x),
+                       -2.5f, 2.5f),
+            std::clamp(console.get_float("viewmodel_offset_y", viewmodel_controller.offsets.y),
+                       -2.0f, 2.0f),
+            std::clamp(console.get_float("viewmodel_offset_z", viewmodel_controller.offsets.z),
+                       -2.0f, 2.0f)};
+        viewmodel_controller.rot_x = console.get_float("viewmodel_rot_x", 0.0f);
+        viewmodel_controller.rot_y = console.get_float("viewmodel_rot_y", 0.0f);
+        viewmodel_controller.rot_z = console.get_float("viewmodel_rot_z", 0.0f);
+        viewmodel_controller.scale =
+            std::clamp(console.get_float("viewmodel_scale", 1.0f), 0.1f, 4.0f);
         const bool left_handed = console.get_bool("cl_prefer_lefthanded", false);
-        const float offset_x =
-            std::clamp(console.get_float("viewmodel_offset_x", 2.5f), -2.5f, 2.5f);
-        const float offset_y =
-            std::clamp(console.get_float("viewmodel_offset_y", 0.0f), -2.0f, 2.0f);
-        const float offset_z =
-            std::clamp(console.get_float("viewmodel_offset_z", -1.5f), -2.0f, 2.0f);
-        viewmodel_render.fov_degrees = source_vertical_fov(
-            std::clamp(console.get_float("viewmodel_fov", 68.0f), 54.0f, 68.0f));
+        const float offset_x = viewmodel_controller.offsets.x;
+        const float offset_y = viewmodel_controller.offsets.y;
+        const float offset_z = viewmodel_controller.offsets.z;
+        viewmodel_render.fov_degrees = source_vertical_fov(viewmodel_controller.fov);
         viewmodel_render.mirrored = left_handed;
         const bool authored_viewmodel = viewmodel_authored[loadout.active_id()];
         if (authored_viewmodel) {
@@ -3466,10 +3504,9 @@ int main(int argc, char** argv) {
                 left_handed ? Vec3{-7.0f - offset_x, -7.0f + offset_z, -21.0f - offset_y}
                             : Vec3{7.0f + offset_x, -7.0f + offset_z, -21.0f - offset_y};
         }
-        viewmodel_render.rotation_degrees = {console.get_float("viewmodel_rot_x", 0.0f),
-                                             console.get_float("viewmodel_rot_y", 0.0f),
-                                             console.get_float("viewmodel_rot_z", 0.0f)};
-        viewmodel_render.scale = std::clamp(console.get_float("viewmodel_scale", 1.0f), 0.1f, 4.0f);
+        viewmodel_render.rotation_degrees = {viewmodel_controller.rot_x, viewmodel_controller.rot_y,
+                                             viewmodel_controller.rot_z};
+        viewmodel_render.scale = viewmodel_controller.scale;
 
         if (console.get_bool("cl_bob", true) && frame_time > 0.0) {
             const float bob_cycle = std::max(console.get_float("cl_bobcycle", 0.98f), 0.1f);

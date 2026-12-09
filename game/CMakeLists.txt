@@ -25,6 +25,8 @@ add_library(os_mapdoc STATIC
     maps/animation_state_machine.cpp
     maps/viewmodel_animator.cpp
     maps/bsp.cpp
+    viewmodel/skeleton.cpp
+    viewmodel/viewmodel_controller.cpp
 )
 
 target_include_directories(os_mapdoc PUBLIC ${PROJECT_SOURCE_DIR})
