@@ -1,4 +1,4 @@
-# Viewmodel
+# Viewmodel & Character
 
 Target: CS2 Classic feel. Exact space and offsets must be preserved.
 
@@ -11,17 +11,29 @@ Target: CS2 Classic feel. Exact space and offsets must be preserved.
 
 ## Current problems
 
-- Character model, skeleton, and viewmodel are broken.
+- Character model, skeleton, and viewmodel are fully broken.
 - Mannequin fallback.
 - Incomplete arms / hands / fingers / sleeves.
+- Impossible to have a proper first-person hold right now.
 
-## Target
+## Target implementation
 
 - Dedicated `game/viewmodel/` folder.
-- Proper skeleton (UE-style bone names: pelvis, spine_01..03, neck_01, head, clavicle, upperarm, etc.).
-- Upper-body layering, aim twist.
-- Per-weapon hand holds.
-- Working arms + sleeves (CT and T versions).
+- Proper skeleton with UE-style bone names:
+  - `pelvis`
+  - `spine_01`, `spine_02`, `spine_03`
+  - `neck_01`
+  - `head`
+  - `clavicle_l` / `clavicle_r`
+  - `upperarm_l` / `upperarm_r`
+  - `lowerarm_l` / `lowerarm_r`
+  - `hand_l` / `hand_r`
+  - finger bones
+- Upper-body layering and aim twist.
+- Foot planting where relevant.
+- Per-weapon hand holds (rifle C-clamp, pistol two-hand, knife fist).
+- Working arms + sleeves (separate CT and T versions).
+- Hands: 5 fingers, 3 joints each, proper thumbs, no fingers inside the mesh.
 
 ## Commands
 
