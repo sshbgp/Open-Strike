@@ -144,6 +144,76 @@ void hide_enemy_snapshot_state(net::PlayerSnapshot& player, bool audible) {
     return fallback;
 }
 
+[[nodiscard]] SpawnPoint free_spawn_for(const GameServerConfig& config, game::Team team,
+                                        std::size_t index,
+                                        const std::vector<ClientSession>& sessions,
+                                        uint32_t self_id, const Movement& movement,
+                                        const CollisionWorld& world) {
+    const std::vector<SpawnPoint>& team_spawns =
+        team == game::Team::terrorists ? config.terrorist_spawns : config.counter_terrorist_spawns;
+    const SpawnPoint fallback = spawn_for(config, team, index);
+    const std::size_t count = team_spawns.empty() ? 1u : team_spawns.size();
+    const auto spawn_at = [&](std::size_t slot) -> SpawnPoint {
+        return team_spawns.empty() ? fallback : team_spawns[slot % count];
+    };
+    const Vec3 half = movement.hull_half_extents(MovementState{});
+    const auto exact_occupied = [&](const Vec3& pos) -> bool {
+        for (const ClientSession& other : sessions) {
+            if (!other.alive || other.player_id == self_id) {
+                continue;
+            }
+            if (length_squared(other.state.position - pos) <= 1.0f) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto hull_occupied = [&](const Vec3& pos) -> bool {
+        for (const ClientSession& other : sessions) {
+            if (!other.alive || other.player_id == self_id) {
+                continue;
+            }
+            if (std::abs(other.state.position.x - pos.x) < half.x * 2.0f + 2.0f &&
+                std::abs(other.state.position.y - pos.y) < half.y * 2.0f + 2.0f &&
+                std::abs(other.state.position.z - pos.z) < half.z * 2.0f + 2.0f) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!exact_occupied(fallback.position)) {
+        return fallback;
+    }
+    for (std::size_t k = 0; k < count; ++k) {
+        const SpawnPoint candidate = spawn_at(index + k);
+        if (!hull_occupied(candidate.position)) {
+            return candidate;
+        }
+    }
+    // Map has fewer spawn points than teammates (e.g., 5v5 on a 3-spawn map): search lateral
+    // offsets around each team spawn so two players never materialize inside each other's hulls.
+    const std::array<Vec3, 12> offsets{
+        Vec3{44.0f, 0.0f, 0.0f},   Vec3{-44.0f, 0.0f, 0.0f},   Vec3{0.0f, 44.0f, 0.0f},
+        Vec3{0.0f, -44.0f, 0.0f},  Vec3{44.0f, 44.0f, 0.0f},   Vec3{-44.0f, 44.0f, 0.0f},
+        Vec3{44.0f, -44.0f, 0.0f}, Vec3{-44.0f, -44.0f, 0.0f}, Vec3{88.0f, 0.0f, 0.0f},
+        Vec3{-88.0f, 0.0f, 0.0f},  Vec3{0.0f, 88.0f, 0.0f},    Vec3{0.0f, -88.0f, 0.0f},
+    };
+    const Vec3 solid_check_half{half.x, half.y, half.z - 1.0f};
+    for (std::size_t k = 0; k < count; ++k) {
+        const SpawnPoint base = spawn_at(index + k);
+        for (const Vec3& offset : offsets) {
+            SpawnPoint candidate = base;
+            candidate.position += offset;
+            if (!hull_occupied(candidate.position) &&
+                !world.hull_overlaps_solid(candidate.position + Vec3{0.0f, 0.0f, 1.0f},
+                                           solid_check_half)) {
+                return candidate;
+            }
+        }
+    }
+    return fallback;
+}
+
 [[nodiscard]] bool is_on_bombsite(const GameServerConfig& config, const Vec3& position) {
     if (config.bombsites.empty()) {
         return is_inside(config.bombsite, position);
@@ -326,7 +396,8 @@ ClientSession* GameServer::find_or_create_session(const net::Endpoint& endpoint,
     const std::size_t spawn_index = created.team == game::Team::terrorists
                                         ? next_terrorist_spawn_++
                                         : next_counter_terrorist_spawn_++;
-    const SpawnPoint spawn = spawn_for(config_, created.team, spawn_index);
+    const SpawnPoint spawn = free_spawn_for(config_, created.team, spawn_index, sessions_,
+                                            created.player_id, movement_, world_);
     created.state.grounded = true;
     created.state.position = spawn.position;
     created.last_yaw_degrees = spawn.yaw_degrees;
@@ -1236,7 +1307,8 @@ uint32_t GameServer::add_bot(game::Team team, std::string name, bool objective, 
     created.team = team;
     const std::size_t spawn_index =
         team == game::Team::terrorists ? next_terrorist_spawn_++ : next_counter_terrorist_spawn_++;
-    const SpawnPoint spawn = spawn_for(config_, team, spawn_index);
+    const SpawnPoint spawn =
+        free_spawn_for(config_, team, spawn_index, sessions_, created.player_id, movement_, world_);
     created.state.grounded = true;
     created.state.position = spawn.position;
     created.last_yaw_degrees = spawn.yaw_degrees;
@@ -1997,7 +2069,8 @@ void GameServer::respawn_session(ClientSession& session) {
     const std::size_t spawn_index = session.team == game::Team::terrorists
                                         ? next_terrorist_spawn_++
                                         : next_counter_terrorist_spawn_++;
-    const SpawnPoint spawn = spawn_for(config_, session.team, spawn_index);
+    const SpawnPoint spawn = free_spawn_for(config_, session.team, spawn_index, sessions_,
+                                            session.player_id, movement_, world_);
     session.state = MovementState{};
     session.state.position = spawn.position;
     session.state.grounded = true;
@@ -2027,6 +2100,9 @@ void GameServer::respawn_session(ClientSession& session) {
 
 void GameServer::respawn_all() {
     grenades_.clear();
+    for (ClientSession& session : sessions_) {
+        session.alive = false;
+    }
     for (ClientSession& session : sessions_) {
         respawn_session(session);
     }

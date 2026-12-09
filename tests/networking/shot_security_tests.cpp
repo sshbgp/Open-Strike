@@ -284,6 +284,7 @@ TEST(GameServerPerf, TenPlayerTickCost) {
         const auto simulated = std::chrono::steady_clock::now();
         const auto snapshot_views = game.build_snapshot_packet_views();
         const auto finished = std::chrono::steady_clock::now();
+        (void)snapshot_views;
         if (t <= kWarmupTicks) {
             continue;
         }
@@ -349,6 +350,7 @@ TEST(GameServerPerf, TenPlayerOccludedMapTickCost) {
         const auto simulated = std::chrono::steady_clock::now();
         const auto snapshot_views = game.build_snapshot_packet_views();
         const auto finished = std::chrono::steady_clock::now();
+        (void)snapshot_views;
         (void)snapshot_views;
         if (t <= kWarmupTicks) {
             continue;
@@ -1475,6 +1477,7 @@ TEST(GameServerPerf, FiveVsFiveActiveCombatTickCost) {
         const auto simulated = std::chrono::steady_clock::now();
         const auto snapshot_views = game.build_snapshot_packet_views();
         const auto finished = std::chrono::steady_clock::now();
+        (void)snapshot_views;
         if (t <= kWarmupTicks) {
             continue;
         }

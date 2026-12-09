@@ -4660,6 +4660,7 @@ int main(int argc, char** argv) {
         network->close();
     }
     stop_listen();
+    game_audio.shutdown();
     renderer.shutdown();
     platform.destroy();
     log::info("Client exited after {} simulation ticks and {} shots; frames {} "

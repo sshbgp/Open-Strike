@@ -154,13 +154,14 @@ int main(int argc, char** argv) {
             const MovementState& state = client.predicted_state();
             log::info("tick {} | player {} {} ${} r{} phase {} score {}:{} "
                       "| hp {:.0f} | pos ({:.1f}, {:.1f}, {:.1f}) | ack {} | "
-                      "snapshots {} | err {:.3f} | {}",
+                      "snapshots {} | err {:.3f} | rtt {:.2f}ms | {}",
                       tick, client.player_id(), client.team() == 1 ? "T" : "CT", client.money(),
                       client.round_number(), static_cast<int>(client.round_phase()),
                       client.score_terrorists(), client.score_counter_terrorists(), client.health(),
                       state.position.x, state.position.y, state.position.z,
                       client.last_acknowledged(), client.snapshots_received(),
                       client.last_prediction_error(),
+                      client.clock_synced() ? client.rtt_seconds() * 1000.0 : -1.0,
                       client.last_error().empty() ? "ok" : client.last_error());
             log_timer = 0.0;
         }
@@ -178,12 +179,13 @@ int main(int argc, char** argv) {
     const MovementState& state = client.predicted_state();
     log::info("Final: player {} {} ${} | hp {:.0f} | phase {} | score {}:{} | "
               "pos ({:.3f}, {:.3f}, {:.3f}) | ack {} | snapshots {} | "
-              "avg correction {:.3f}",
+              "avg correction {:.3f} | rtt {:.2f}ms",
               client.player_id(), client.team() == 1 ? "T" : "CT", client.money(), client.health(),
               static_cast<int>(client.round_phase()), client.score_terrorists(),
               client.score_counter_terrorists(), state.position.x, state.position.y,
               state.position.z, client.last_acknowledged(), client.snapshots_received(),
-              client.average_prediction_error());
+              client.average_prediction_error(),
+              client.clock_synced() ? client.rtt_seconds() * 1000.0 : -1.0);
     client.close();
     return 0;
 }

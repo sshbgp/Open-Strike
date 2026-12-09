@@ -20,6 +20,10 @@ class GameAudio {
     static constexpr std::uint32_t kBotIdBase = 0x80000000u;
 
     void init();
+    void shutdown() {
+        ready_ = false;
+        engine_.shutdown();
+    }
     void set_volume(float master, bool muted);
     void set_listener(const Vec3& position, float yaw_degrees);
 

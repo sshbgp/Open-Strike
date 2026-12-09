@@ -47,12 +47,17 @@ bool AudioEngine::init(std::string& error) {
 }
 
 void AudioEngine::shutdown() {
+    const bool sdl_audio_alive = (SDL_WasInit(SDL_INIT_AUDIO) != 0);
     if (stream_ != nullptr) {
-        SDL_DestroyAudioStream(stream_);
+        if (sdl_audio_alive) {
+            SDL_DestroyAudioStream(stream_);
+        }
         stream_ = nullptr;
     }
     if (sdl_audio_initialized_) {
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        if (sdl_audio_alive) {
+            SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        }
         sdl_audio_initialized_ = false;
     }
     std::lock_guard lock(mutex_);

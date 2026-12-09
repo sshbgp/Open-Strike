@@ -2487,3 +2487,37 @@ TEST(GameServer, FlashedCombatBotPausesEngagementUntilRecovered) {
     EXPECT_EQ(shots_while_blind_end, shots_while_blind_start)
         << "flashed bot must not fire while blinded even with a peeking enemy";
 }
+
+TEST(GameServer, FiveVsFiveSpawnWithoutOverlapOnThreeSpawnMap) {
+    GameServerConfig config = test_config(10);
+    config.match_config.freeze_time = config.tick_seconds * 2.0;
+    config.terrorist_spawns = {
+        {{-200.0f, -620.0f, 0.0f}, 90.0f},
+        {{0.0f, -620.0f, 0.0f}, 90.0f},
+        {{200.0f, -620.0f, 0.0f}, 90.0f},
+    };
+    config.counter_terrorist_spawns = {
+        {{-200.0f, 620.0f, 0.0f}, -90.0f},
+        {{0.0f, 620.0f, 0.0f}, -90.0f},
+        {{200.0f, 620.0f, 0.0f}, -90.0f},
+    };
+    GameServer game{config, test_rules(), CollisionWorld{}};
+
+    std::vector<Endpoint> endpoints;
+    for (uint16_t i = 0; i < 10; ++i) {
+        endpoints.push_back({"127.0.0.1", static_cast<uint16_t>(9970 + i)});
+        (void)connect(game, endpoints.back(), 0.0);
+    }
+    // Move every connected player forward for 30 ticks and ensure zero displacement rejections.
+    for (uint32_t t = 1; t <= 30; ++t) {
+        for (const Endpoint& e : endpoints) {
+            InputCommand cmd = input_command(t, t);
+            cmd.movement.wish_dir = {0.0f, 1.0f, 0.0f};
+            deliver(game, e, serialize_input_command(cmd), 0.0);
+        }
+        game.tick(0.0);
+    }
+    for (const ClientSession& s : game.sessions()) {
+        EXPECT_EQ(s.validation_failures, 0u) << "player " << s.player_id << " overlapped spawn";
+    }
+}

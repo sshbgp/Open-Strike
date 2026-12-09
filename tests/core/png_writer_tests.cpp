@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <string>
@@ -40,7 +41,10 @@ bool read_u32_be(const std::vector<std::uint8_t>& data, std::size_t offset, std:
         file.assign((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
     }
     const std::uint8_t kSignature[8] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
-    EXPECT_TRUE(file.size() > 8);
+    if (file.size() <= 12u) {
+        ADD_FAILURE() << "PNG file is missing or too small: " << path;
+        return image;
+    }
     EXPECT_TRUE(std::memcmp(file.data(), kSignature, 8) == 0);
 
     std::vector<std::uint8_t> idat;
@@ -203,9 +207,10 @@ TEST(PngWriter, WritePngRoundTripPreservesPixels) {
     const std::uint32_t width = 9;
     const std::uint32_t height = 7;
     const std::vector<std::uint8_t> pixels = make_pixels(width, height);
-    const std::string path = "/tmp/png_writer_round_trip.png";
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "png_writer_round_trip.png").string();
     std::string error;
-    EXPECT_TRUE(write_png_rgba(path, width, height, pixels, error)) << error;
+    ASSERT_TRUE(write_png_rgba(path, width, height, pixels, error)) << error;
     const PngImage image = decode_png(path);
     EXPECT_EQ(image.width, width);
     EXPECT_EQ(image.height, height);
@@ -216,17 +221,18 @@ TEST(PngWriter, WritePngRoundTripPreservesPixels) {
 
 TEST(PngWriter, WrittenFileHasValidContainer) {
     const std::vector<std::uint8_t> pixels = make_pixels(4, 4);
-    const std::string path = "/tmp/png_writer_container.png";
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "png_writer_container.png").string();
     std::string error;
-    EXPECT_TRUE(write_png_rgba(path, 4, 4, pixels, error)) << error;
+    ASSERT_TRUE(write_png_rgba(path, 4, 4, pixels, error)) << error;
     std::vector<std::uint8_t> file;
     {
         std::ifstream stream(path, std::ios::binary);
         file.assign((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
     }
     const std::uint8_t kSignature[8] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    ASSERT_GT(file.size(), 12u);
     EXPECT_TRUE(std::memcmp(file.data(), kSignature, 8) == 0);
-    EXPECT_TRUE(file.size() > 12);
     EXPECT_TRUE(std::memcmp(file.data() + file.size() - 8, "IEND", 4) == 0);
     std::remove(path.c_str());
 }
