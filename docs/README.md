@@ -25,16 +25,7 @@
 
 | | |
 |---|---|
-| [pipeline.md](pipeline.md) | Asset pipeline |
 | [weapon-std.md](weapon-std.md) | Weapon quality bar |
 | [todo-vm.md](todo-vm.md) | Viewmodel tasks |
 | [map-format.md](map-format.md) | Map format |
-| [console.md](console.md) | Current console |
-
-## Other
-
-- [server.md](server.md) — Linux dedicated server
-- [performance.md](performance.md) — Performance
-- [online.md](online.md) — Online play plan
-- [steam.md](steam.md) — Steam integration
-- [third-party.md](third-party.md) — Third-party assets
+| [console.md](console.md) | Console |
