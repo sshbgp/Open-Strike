@@ -88,9 +88,9 @@ wrench_recent.txt
 deploy/vps.env
 
 # Blender working files and modelling references stay local (private, large).
-# The JSON traces in assets/source/weapons/ are committed; the exported glb models are too.
+# Weapon traces and hand specs live in assets_src; exported GLBs are runtime assets.
 *.blend
-assets/source/references/
+assets_src/references/
 
 # Generated BC7/BC5 material caches (512 px world and 1024 px hero). Rebuild with
 # tools/compress_materials; the game encodes any missing cache at load time.

@@ -1,6 +1,6 @@
 # Weapon gold standard
 
-Template: AK-47 (`assets/source/weapons/ak47.json`).
+Template: AK-47 (`assets_src/weapons/ak47.json`).
 
 A weapon is done only when every gate below passes.
 
@@ -23,7 +23,7 @@ Target: real dimensions within ~1%, controlled edge rounding, finished external 
 ## Pipeline
 
 1. Reference (studio side photo or technical drawing)
-2. Trace into `assets/source/weapons/<id>.json`
+2. Trace into `assets_src/weapons/<id>.json`
 3. Silhouette gate (outline matches reference, length within 1%)
 4. Export world + viewmodel, set sockets, run `ai-test`
 

@@ -8,6 +8,7 @@ No imported mesh. Barrel -X, bore Z = 0, rifle right +Y, grip at X = 0.
 The bolt object is only the charging handle you can see.
 """
 import math
+import os
 
 import bmesh
 import bpy
@@ -506,7 +507,8 @@ def build():
 
 def add_reference():
     """Public-domain Type 3 photo, same 880 mm scale, sitting under the model."""
-    path = r"\\wsl.localhost\Debian\home\siR\open-strike\assets\source\references\ak47\ak47_type3_pd.jpg"
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    path = os.path.join(root, "assets_src", "references", "ak47", "ak47_type3_pd.jpg")
     image = bpy.data.images.load(path, check_existing=True)
     ob = bpy.data.objects.new("ak_ref", None)
     bpy.context.scene.collection.objects.link(ob)

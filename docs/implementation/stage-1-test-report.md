@@ -21,7 +21,7 @@ Date: 2026-12-06. Code: commit `c298553` on `main`.
 | Verified by GitHub CI | Yes: run 47622806140 on `c298553`: `format`, `windows-msys2` (debug build + `ctest`), `cppcheck` all succeeded |
 | Scripted runtime tests | Yes, localhost only: §1 process-level runs 1 and 2 (scripted clients and the game driven through the control port) |
 | Real human multiplayer | **No** |
-| Not yet verified | At `c298553`: latency, loss and jitter against the real server; five-minute stability; tick lateness; map mismatch; fuzzing; bandwidth. The follow-up above covers map mismatch, fuzzing, and latency/loss prediction on Linux. Still open: ±10 ms reorder, the five-minute run, tick-lateness p99 on a live server, bandwidth, and Windows `ai-test`. See [STAGE_1_SHOT_SECURITY.md §9](STAGE_1_SHOT_SECURITY.md) |
+| Not yet verified | At `c298553`: latency, loss and jitter against the real server; five-minute stability; tick lateness; map mismatch; fuzzing; bandwidth. The follow-up above covers map mismatch, fuzzing, and latency/loss prediction on Linux. Still open: ±10 ms reorder, the five-minute run, tick-lateness p99 on a live server, bandwidth, and Windows `ai-test`. See [stage-1-shot-security.md §9](stage-1-shot-security.md) |
 
 ## 1. Results
 

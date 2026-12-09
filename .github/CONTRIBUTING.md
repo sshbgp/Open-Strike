@@ -6,14 +6,15 @@ Thanks for helping. This guide covers what a good change looks like.
 
 - **Original content only.** Code and assets must be yours or permissively licensed
   (CC0, CC-BY, MIT, OFL…). Never submit Valve or other proprietary assets, and do not
-  recreate existing maps. Record every third-party file in `THIRD_PARTY_ASSETS.md`.
+  recreate existing maps. Record every third-party asset in
+  [third-party-assets.md](../docs/third-party-assets.md).
 - **Keep changes focused.** One feature or fix per pull request; no unrelated refactors.
 - **Never commit** build output, local configs, credentials or personal paths
   (see [SECURITY.md](SECURITY.md)).
 
 ## Workflow
 
-1. Build and run the tests ([docs/building.md](docs/building.md)):
+1. Build and run the tests ([docs/building.md](../docs/building.md)):
    `powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1`
 2. Add or update tests in `tests/<module>/` for any new logic.
 3. Format changed files: `clang-format -i <files>` (style in `.clang-format`).

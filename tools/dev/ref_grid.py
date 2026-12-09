@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measuring grid over a reference photo, for writing a weapon trace (assets/source/weapons/<id>.json).
+"""Measuring grid over a reference photo, for writing a weapon trace (assets_src/weapons/<id>.json).
 
   ref_grid.py <photo> <out_dir> [--crop x0 y0 x1 y1]
 Writes <out_dir>/grid_<n>.png: ~1050 px wide tiles with a 50 px grid labelled in the photo's own

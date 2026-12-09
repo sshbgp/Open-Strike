@@ -4,7 +4,7 @@ for pixel with its reference photo, and draws the model's outline (cyan) over th
 
   overlay_check.py <weapon_id> [out_dir]
 Needs the live Blender bridge (tools/blender/blender_bridge.py, port 9876) with the weapon's
-.blend open or buildable, and 'ref_image' in assets/source/weapons/<id>.json.
+.blend open or buildable, and 'ref_image' in assets_src/weapons/<id>.json.
 Writes overlay_<n>.png tiles; read them and fix the JSON until the outline sits on the photo.
 """
 import json
@@ -22,7 +22,7 @@ BLENDER = "/mnt/c/Users/siR/OpenStrikeBuild/blender/blender-5.3.0-windows-x64/bl
 def main():
     wid = sys.argv[1]
     out_dir = sys.argv[2] if len(sys.argv) > 2 else f"/tmp/overlay_{wid}"
-    spec = json.load(open(os.path.join(ROOT, "assets", "source", "weapons", wid + ".json")))
+    spec = json.load(open(os.path.join(ROOT, "assets_src", "weapons", wid + ".json")))
     photo = Image.open(os.path.join(ROOT, spec["ref_image"])).convert("RGB")
     sc = spec["scale"]
     s = sc["length_m"] / abs(sc["px_to"] - sc["px_from"])
@@ -34,7 +34,7 @@ def main():
     render = MIRROR + rf"\review\overlay_{wid}.png"
     code = f"""
 import bpy, math
-bpy.ops.wm.open_mainfile(filepath=r'{MIRROR}\\src\\assets\\source\\weapons\\{wid}.blend')
+bpy.ops.wm.open_mainfile(filepath=r'{MIRROR}\\src\\assets_src\\weapons\\{wid}.blend')
 sc = bpy.context.scene
 cd = bpy.data.cameras.new('ov'); cd.type = 'ORTHO'; cd.ortho_scale = {photo.width * s}
 cam = bpy.data.objects.new('ov', cd); sc.collection.objects.link(cam)

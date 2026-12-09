@@ -2,8 +2,8 @@
 
 - **Origin:** implemented on 2026-12-06 in commit `c298553`; that historical CI run passed format, Windows build/tests, and cppcheck.
 - **Status:** the original shooting-security work and listed automated follow-ups are implemented; live multiplayer and performance checks remain open in §9.
-- **Protocol:** the work began in v10, with the map fingerprint added in v12. The current protocol is **v21**, which adds recipient-specific visibility flags. Older clients and servers are rejected by version checks.
-- **Related:** current protocol and server-authority choices are recorded in [technical-decisions.md](../technical-decisions.md). Test cases live in `tests/networking/`; historical results are in [STAGE_1_TEST_REPORT.md](STAGE_1_TEST_REPORT.md).
+- **Protocol:** the work began in v10, with the map fingerprint added in v12. This record was last current at v21, which added recipient-specific visibility flags; the protocol is now v22. Older clients and servers are rejected by version checks.
+- **Related:** current protocol and server-authority choices are recorded in [architecture.md](../architecture.md). Test cases live in `tests/networking/`; historical results are in [stage-1-test-report.md](stage-1-test-report.md).
 
 ## 1. Original vulnerabilities and root causes
 
@@ -162,7 +162,7 @@ Remaining disclosure:
 | Convex bullet collision | **Implemented and tested** | Done | `ConvexBullets.*` |
 | Map fingerprint in the welcome | `ServerWelcome::map_hash` is `collision_fingerprint` of the static world. Protocol v12. The client refuses a mismatch | **Done** (Linux tests) | `MapHashFollowsTheCollisionWorld`, `ClientRefusesServerWithADifferentMap` |
 | Protocol fuzz test | 100,000 random datagrams plus a one-byte mutation of every packet type | **Done** (Linux tests) | `FuzzedPacketsDoNotCrashOrChangeState`. A packet that still parses is allowed to change state |
-| Enemy position filtering | v21 filters full opponent state by runtime wall/smoke line of sight; audible hidden opponents retain quantized movement and limited weapon data | **Runtime filtering implemented**; compiled PVS and renderer occlusion remain open | See §4 and [technical-decisions.md](../technical-decisions.md) |
+| Enemy position filtering | v21 filters full opponent state by runtime wall/smoke line of sight; audible hidden opponents retain quantized movement and limited weapon data | **Runtime filtering implemented**; compiled PVS and renderer occlusion remain open | See §4 and [architecture.md](../architecture.md) |
 | `GameServer` + client under latency/loss | `SimulatedNetwork` at 0/50/100 ms and 2% loss, walking into another player, error under 0.1. A hole within 4 ticks is filled. 100 legitimate shots accepted; forged origin, direction and weapon id rejected | **Done** (Linux tests) | The five-minute two-client run is not done |
 
 ## 9. Stage 1 completion checklist

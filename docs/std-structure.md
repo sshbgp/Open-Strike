@@ -12,11 +12,15 @@ Open-Strike/
     materials/
     models/
     weapons/
-  assets_src/              source art (optional LFS)
+  assets_src/              source art, traces and authoring files (optional LFS)
+    arms/
+    references/             local reference material; not runtime content
+    weapons/
   cfg/                     configs
   docs/
   engine/                  core engine (Briscard)
   game/                    gameplay
+    viewmodel/              first-person skeleton and presentation
   editor/                  Wrench
   server/
   tools/
@@ -37,6 +41,9 @@ Open-Strike/
 | Docs | short clean | `std-console.md`, `todo-vm.md` |
 | Assets | lowercase, no spaces | `ak47.glb`, `ak47_base.png` |
 
+Keep original filenames for third-party source/reference files when needed for provenance;
+authored and runtime asset names remain lowercase.
+
 ## File extensions to standardize
 
 | Current | Target | Notes |
@@ -54,5 +61,6 @@ Avoid duplicates like `ak47_dropped_*` when the same texture can be shared.
 - `engine/` must not depend on `game/`
 - `game/` may depend on `engine/`
 - Only ship final runtime assets in `assets/`
+- Keep traces, source art, and authoring files in `assets_src/`
 - Keep the root clean
 - Use short, clear file names everywhere

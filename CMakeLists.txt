@@ -65,7 +65,7 @@ if(OS_ENABLE_FUZZERS)
 endif()
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
-include(OpenStrikeTargets)
+include(open_strike_targets)
 
 add_subdirectory(engine)
 add_subdirectory(game)

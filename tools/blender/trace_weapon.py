@@ -1,9 +1,9 @@
-"""Build a weapon .blend from a traced reference spec (assets/source/weapons/<id>.json).
+"""Build a weapon .blend from a traced reference spec (assets_src/weapons/<id>.json).
 
 The spec is authored by hand from a public reference photo or drawing at real scale:
   {
     "id": "m4a1s",
-    "reference": "references/m4a1_side_PD-USArmy.jpg",   # under assets/source
+    "reference": "assets_src/references/m4a1_side_PD-USArmy.jpg",
     "scale": {"length_m": 0.838, "px_from": 30, "px_to": 1008},  # known length between two x pixels
     "origin_px": [375, 160],          # grip/trigger x and bore line y: becomes (0, 0)
     "muzzle": "right",                # side of the photo the muzzle points to

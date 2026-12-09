@@ -20,8 +20,8 @@ The Open-Strike model, materials and animations are original.
 
 ## Visual reference supplied by the project owner
 - Sketchfab, "AK47": https://sketchfab.com/3d-models/ak47-831519a097d84e079fd8bc4b15e5b57d.
-  CC-BY-4.0 by wburton. Its mesh and textures are now the Open-Strike AK-47 (credited in NOTICE
-  and docs/third-party-assets.md).
+  CC-BY-4.0 by wburton. Its mesh and textures are now the Open-Strike AK-47 (credited in
+  `NOTICE`).
 
 ## Not used
 CS2's own AK-47 model, skins and animation choreography are not reproduced. The game's

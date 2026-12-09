@@ -1,7 +1,7 @@
 {
  "id": "awp",
- "reference": "commons:File:Hanse Sail 2009 - Scharfsch\u00fctzengewehr G22.jpg (CC BY-SA 2.0): Accuracy International AWM (Bundeswehr G22), right side; cropped/scaled to assets/source/references/awp/g22_side.jpg",
- "ref_image": "assets/source/references/awp/g22_side.jpg",
+ "reference": "commons:File:Hanse Sail 2009 - Scharfsch\u00fctzengewehr G22.jpg (CC BY-SA 2.0): Accuracy International AWM (Bundeswehr G22), right side; cropped/scaled to assets_src/references/awp/g22_side.jpg",
+ "ref_image": "assets_src/references/awp/g22_side.jpg",
  "notes": "CS2's AWP is modelled on the AI Arctic Warfare Magnum. AWM .300 WM: 1230 mm overall (26 in barrel). Widths from AI chassis dimensions, estimated. Pixel coords are g22_side.jpg native (2050x480).",
  "scale": {
   "length_m": 1.23,

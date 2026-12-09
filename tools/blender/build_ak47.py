@@ -32,7 +32,7 @@ ASSETS = os.path.join(ROOT, "assets")
 SOURCE = os.path.join(ROOT, "assets_src", "weapons", "rifles", "ak47", "source", "ak47.blend")
 
 # Where the hands hold it (weapon space) and the moving parts' pivots.
-GRIP_R = (0.012, 0.0, -0.048)   # pistol grip centre, from assets/source/weapons/ak47.json
+GRIP_R = (0.012, 0.0, -0.048)   # pistol grip centre, from assets_src/weapons/ak47.json
 GRIP_L = (-0.300, 0.0, 0.005)   # lower handguard
 BONES = {
     "magazine": (-0.168, 0.0, 0.006),     # front top of the magazine: it rocks about this lug

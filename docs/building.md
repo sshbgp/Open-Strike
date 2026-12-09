@@ -65,7 +65,7 @@ runs the Windows build there.
 |---|---|
 | `windows-gcc-debug` | Default development build |
 | `windows-gcc-release` | Optimised build for playtesting and performance work |
-| `linux-server-release` | Linux only: the dedicated server, `net_client` and the server-side tests (see `docs/linux-server.md`) |
+| `linux-server-release` | Linux only: the dedicated server, `net_client` and the server-side tests |
 | `linux-server-sanitize` | Linux only: ASan + UBSan server/test build |
 | `linux-server-fuzz` | Linux only: Clang/libFuzzer protocol deserializer target |
 
@@ -175,5 +175,5 @@ build/linux-server-fuzz/tools/fuzz/protocol_fuzzer \
 | `openstrike_bsp_compiler` | exe | `.wmap` → OSBSP1 `.bsp` |
 | `openstrike_map_compiler` | exe | TrenchBroom `.map` → `.wmap` |
 | `openstrike_asset_validator` | exe | Validates maps, models, materials and audio |
-| `movement_lab`, `shooting_lab`, `network_simulator`, `net_client` | exe | Developer tools — see [tools.md](tools.md) |
+| `movement_lab`, `shooting_lab`, `network_simulator`, `net_client` | exe | Developer tools |
 | `os_tests` | exe | Test suite |

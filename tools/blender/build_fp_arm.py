@@ -1,6 +1,6 @@
 """A first-person arm built on its own skeleton, shoulder to fingertip.
 
-Hand space matches assets/source/arms/hand.json: wrist at the origin, fingers
+Hand space matches assets_src/arms/hand.json: wrist at the origin, fingers
 along +Y, palm facing -Z, thumb toward -X. Finger bones are rolled so a
 positive local-X rotation curls the tip toward the palm, and each finger is
 bent a few millimetres that way in the rest pose. That bend is the hint a
@@ -635,7 +635,7 @@ def for_viewmodel(part_boxes, surfaces=None):
     Returns (bones, mesh) in the form fp_arms.build_arms returns."""
     import bmesh
     here = os.path.dirname(os.path.abspath(__file__))
-    spec = json.load(open(os.path.join(here, "..", "..", "assets", "source", "arms", "hand.json")))
+    spec = json.load(open(os.path.join(here, "..", "..", "assets_src", "arms", "hand.json")))
     at = _points(spec)
     sur = surfaces or {}
 
@@ -973,7 +973,7 @@ def for_viewmodel(part_boxes, surfaces=None):
 
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
-    spec = os.path.join(here, "..", "..", "assets", "source", "arms", "hand.json")
+    spec = os.path.join(here, "..", "..", "assets_src", "arms", "hand.json")
     rig, mesh, moved = build(spec)
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     out = args[0] if args else None

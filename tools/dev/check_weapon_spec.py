@@ -18,7 +18,7 @@ def check(spec, root=ROOT):
     errs = []
     for key in ("id", "reference", "ref_image", "scale", "origin_px", "parts"):
         if key not in spec:
-            errs.append(f"missing top-level '{key}' (copy the shape of assets/source/weapons/ak47.json)")
+            errs.append(f"missing top-level '{key}' (copy the shape of assets_src/weapons/ak47.json)")
     if errs:
         return errs
     img = os.path.join(root, spec["ref_image"])
@@ -66,7 +66,7 @@ def check(spec, root=ROOT):
 
 def main():
     wid = sys.argv[1]
-    path = os.path.join(ROOT, "assets", "source", "weapons", wid + ".json")
+    path = os.path.join(ROOT, "assets_src", "weapons", wid + ".json")
     try:
         spec = json.load(open(path))
     except (OSError, json.JSONDecodeError) as e:
@@ -81,7 +81,7 @@ def main():
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--self-test":
-        good = json.load(open(os.path.join(ROOT, "assets/source/weapons/ak47.json")))
+        good = json.load(open(os.path.join(ROOT, "assets_src/weapons/ak47.json")))
         assert check(good) == [], check(good)
         bad = dict(good, hold=None, parts={"x": {"profile": [[0, 0], [1, 1]], "width": 30, "mat": "gold"}})
         assert len(check(bad)) == 3, check(bad)

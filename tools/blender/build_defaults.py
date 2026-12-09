@@ -1169,11 +1169,11 @@ LEFT_GRIP_PARTS = ("foregrip", "lower_handguard", "handguard", "forend", "pump",
 
 
 def hold_points(weapon_id):
-    """Hand points (weapon space) read from the gun's own trace (assets/source/weapons/<id>.json):
+    """Hand points (weapon space) read from the gun's own trace (assets_src/weapons/<id>.json):
     right = palm centre high on the pistol grip, left = middle of the support part (foregrip,
     handguard, forend, or the front of a long chassis). None for a side the trace has no part for."""
     import json
-    path = os.path.join(ROOT, "assets", "source", "weapons", f"{weapon_id}.json")
+    path = os.path.join(ROOT, "assets_src", "weapons", f"{weapon_id}.json")
     if not weapon_id or not os.path.exists(path):
         return None, None
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1737,8 +1737,8 @@ def family_parts(m, p):
 
 
 def traced_blend(weapon_id):
-    """assets/source/weapons/<id>.blend when it was built by trace_weapon.py from a reference."""
-    path = os.path.join(ROOT, "assets", "source", "weapons", weapon_id + ".blend")
+    """assets_src/weapons/<id>.blend when it was built by trace_weapon.py from a reference."""
+    path = os.path.join(ROOT, "assets_src", "weapons", weapon_id + ".blend")
     return path if os.path.exists(path) and os.path.exists(path[:-6] + ".json") else None
 
 
@@ -1773,7 +1773,7 @@ def blend_parts(m, weapon_id):
 
 
 def traced_or(parts_fn, weapon_id):
-    """parts_fn, replaced by the traced reference model when assets/source/weapons/<id>.blend exists."""
+    """parts_fn, replaced by the traced reference model when assets_src/weapons/<id>.blend exists."""
     return (lambda m: blend_parts(finish_materials(), weapon_id)) if traced_blend(weapon_id) else parts_fn
 
 

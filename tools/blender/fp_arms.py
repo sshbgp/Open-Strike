@@ -214,13 +214,15 @@ def _fist_fingers(rig, side, palm):
 
 
 def _own_hands(rig, mesh):
-    """Swap MPFB's hand skin for our hand built from the traced spec (assets/source/arms/hand.json),
+    """Swap MPFB's hand skin for our hand built from the traced spec (assets_src/arms/hand.json),
     grown on the same bones, so posing, finger grip and clips work unchanged."""
     import bmesh
     import json
     import os
     import build_hand
-    spec_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "source", "arms", "hand.json")
+    spec_path = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets_src", "arms", "hand.json"
+    )
     spec = json.load(open(spec_path))
     bone_names = {b.name for b in rig.data.bones}
     gname = {g.index: g.name for g in mesh.vertex_groups}
@@ -274,7 +276,7 @@ def _own_hands(rig, mesh):
 
 WRIST_CUT = 0.05  # sleeve skin ends inside the glove cuff, so the cut is not a visible ring
 PALM_GAP = 0.004  # metres between the support-hand grip point and the gun surface
-PALM_HALF = 0.015  # half the hand thickness (assets/source/arms/hand.json): palm surface to bone line
+PALM_HALF = 0.015  # half the hand thickness (assets_src/arms/hand.json): palm surface to bone line
 WRIST_BEND = 20.0  # degrees between forearm and hand in a relaxed firm grip (real range ~10-30)
 
 

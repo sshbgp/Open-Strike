@@ -1,7 +1,7 @@
 {
  "id": "hand_r",
  "reference": "commons:File:Gloves, 3 pairs (AM 1979.118-4).jpg (CC BY 4.0, Arbeidermuseum); left glove of the photo read as a right hand, palm down, seen from above",
- "ref_image": "assets/source/references/hands/glove_flat_proportions_ccby4.jpg",
+ "ref_image": "assets_src/references/hands/glove_flat_proportions_ccby4.jpg",
  "notes": "Hand length (wrist crease to middle tip) 19.3 cm, palm width 8.5 cm: ANSUR II male median. Glove pixels give proportions; widths are real finger widths, not the flat glove. finger_scale 0.85: a glove finger is longer than the finger inside it.",
  "hand_length_m": 0.193,
  "palm_width_m": 0.085,

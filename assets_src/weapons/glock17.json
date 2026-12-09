@@ -1,7 +1,7 @@
 {
  "id": "glock17",
  "reference": "commons:File:Glock 17 Gen 5 Gun white bg crop.png (CC BY 2.0). Modelling reference only, not shipped.",
- "ref_image": "assets/source/references/glock17/gen5_side.png",
+ "ref_image": "assets_src/references/glock17/gen5_side.png",
  "notes": "Glock 17 Gen5 traced from the Commons side photo. Overall 202 mm muzzle to slide rear, barrel 114 mm, height follows the photo, grip angle from the traced backstrap. No trademark lettering. Stations (serrations, port, levers) are read off that photo.",
  "scale": {
   "length_m": 0.202,

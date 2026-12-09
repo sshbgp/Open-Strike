@@ -30,3 +30,14 @@
 | [todo-vm.md](todo-vm.md) | Viewmodel tasks |
 | [map-format.md](map-format.md) | Map format |
 | [console.md](console.md) | Console |
+| [ak47-references.md](ak47-references.md) | AK-47 research and asset credits |
+| [handoff-ak47.md](handoff-ak47.md) | Historical AK-47 handoff |
+| [content-pipeline.md](content-pipeline.md) | Runtime and source asset workflow |
+| [third-party-assets.md](third-party-assets.md) | Third-party asset credits and licenses |
+
+## Implementation records
+
+| | |
+|---|---|
+| [stage-1-test-report.md](implementation/stage-1-test-report.md) | Historical test evidence |
+| [stage-1-shot-security.md](implementation/stage-1-shot-security.md) | Server-authoritative shooting design |

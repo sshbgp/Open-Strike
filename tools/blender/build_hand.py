@@ -1,4 +1,4 @@
-"""Original first-person hand built from a traced flat-hand photo (assets/source/arms/hand.json).
+"""Original first-person hand built from a traced flat-hand photo (assets_src/arms/hand.json).
 
 Hand space: wrist at the origin, fingers along +Y, palm facing -Z (palm down), right hand
 (thumb toward -X). Metaball capsules fuse palm, knuckles and finger segments into one smooth
