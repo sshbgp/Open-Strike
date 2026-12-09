@@ -1,23 +1,26 @@
 # Open-Strike — agent instructions
 
 Original competitive tactical FPS on its own C++26 engine (Windows only, Direct3D 11).
-Not related to the Unreal project "Mzinga". Never copy Valve code/assets; do not use CS 1.6 or
-CS:Source as design references (CS:GO/CS2 feel is the target).
+Never copy Valve code/assets. Do not use CS 1.6 or CS:Source as design references.
 
 ## Read first
-- `docs/std.md` — standards (structure, code, console, config, viewmodel)
+
+- `docs/std.md` — standards
 - `docs/architecture.md` — architecture
 - `docs/building.md` — how to build
+- `docs/engine.md` — engine gaps and priorities
 - `docs/README.md` — docs index
 
-## Current state
-- Engine: Briscard. Editor: Wrench.
-- Weapons: AK-47 and AWP are at the gold standard. Others still need work.
-  Follow `docs/weapon-std.md` and `tools/dev/weapon_pipeline.sh <id>`.
-- Viewmodel is broken. Open tasks: `docs/todo-vm.md`.
-- Follow `docs/std-*.md` for all new work.
+## Current priorities
+
+1. Fix viewmodel / character / skeleton (`docs/std-vm.md`, `docs/todo-vm.md`)
+2. Finish weapon geometry and detail (`docs/weapon-std.md`)
+3. Improve lighting (`docs/engine.md`)
+4. Clean console + config system (`docs/std-console.md`, `docs/std-config.md`)
+5. Move away from classic BSP (`docs/engine.md`, `docs/map-format.md`)
 
 ## Layout
+
 - `engine/` — core systems
 - `game/` — gameplay, UI, client
 - `server/` — dedicated server
@@ -25,14 +28,15 @@ CS:Source as design references (CS:GO/CS2 feel is the target).
 - `tools/` and `tests/`
 
 ## Rules
-- Smallest change that solves the task.
+
 - Follow the standards in `docs/std-*.md`.
 - Server is authoritative.
 - Run `ai-test` after code changes.
 - Never commit, push, or delete files unless the user asks.
+- Record architecture or protocol changes in `docs/decisions.md` if it exists, or add a short note.
 
 ## How to work
+
 1. Read this file and the relevant doc in `docs/`.
 2. Read every file you will change.
-3. Follow naming in `docs/code.md`.
-4. Record architecture or protocol changes in `docs/decisions.md`.
+3. Follow naming in `docs/code.md` and `docs/std-structure.md`.
