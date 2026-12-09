@@ -19,6 +19,7 @@
 | [architecture.md](architecture.md) | Architecture |
 | [code.md](code.md) | Coding style |
 | [engine.md](engine.md) | Engine gaps and priorities |
+| [non-cs2.md](non-cs2.md) | Non-CS2 features to remove or decide |
 | [wrench.md](wrench.md) | Map / weapon editor |
 
 ## Content
