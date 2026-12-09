@@ -5,56 +5,34 @@ Not related to the Unreal project "Mzinga". Never copy Valve code/assets; do not
 CS:Source as design references (CS:GO/CS2 feel is the target).
 
 ## Read first
-- `docs/std.md` — project, code, console, config, and viewmodel standards (follow these).
-- `docs/architecture.md` — module layout, dependencies, data flow.
-- `docs/automation.md` — drive the game/Wrench from tools (control ports, MCP). Prefer it to screenshots.
-- `docs/building.md` — toolchain, presets, running. Other guides are indexed in `README.md`.
-- `docs/README.md` — documentation index and canonical references.
-- Update the matching doc in `docs/` whenever behaviour changes.
+- `docs/std.md` — standards (structure, code, console, config, viewmodel)
+- `docs/architecture.md` — architecture
+- `docs/building.md` — how to build
+- `docs/README.md` — docs index
 
-## Current state (2026-12-09)
-- Engine "Briscard"; editor Wrench. Windows-only client; Linux only for the dedicated server.
-- Weapons: every roster gun is traced from a real reference photo (`assets/source/weapons/<id>.json`).
-  Finished to the gold standard: AK-47 (AKM) and AWP (AI AWM / G22). The rest still need the same pass.
-  Read `docs/weapon-std.md` (agents: follow `docs/weapon-playbook.md` step by step) before any weapon work; rebuild one gun with
-  `tools/dev/weapon_pipeline.sh <id>` (headless Blender, outline check, export, tests, ~25 s).
-- Reference photos and .blend files are git-ignored (`assets/source/references/`, `*.blend`).
-- Open work list for first-person arms/hands: `docs/todo-vm.md` (tick tasks as you finish them).
-- View feel (recoil punch, shot kick, shake, shell casings): `game/client/camera_feel.h`.
-- Never use the leaked CS:GO 2019 material or Valve assets/values.
-- Follow `docs/std-*.md` for structure, code organization, console, config, and viewmodel work.
+## Current state
+- Engine: Briscard. Editor: Wrench.
+- Weapons: AK-47 and AWP are at the gold standard. Others still need work.
+  Follow `docs/weapon-std.md` and `tools/dev/weapon_pipeline.sh <id>`.
+- Viewmodel is broken. Open tasks: `docs/todo-vm.md`.
+- Follow `docs/std-*.md` for all new work.
 
 ## Layout
-- `engine/` renderer, input, networking, weapons, console, platform
-- `game/` client, maps (wmap/bsp/glTF loaders), rules (match), ui (HUD)
-- `server/` authoritative 128 Hz simulation + dedicated server
-- `editor/wrench/` map/weapon editor and compiler
-- `tools/` labs and compilers; `tests/` GoogleTest suite (`os_tests`)
-
-## Build and test (always run after changing code)
-- `ai-build` — syncs this repo to the Windows mirror and builds `windows-gcc-release`.
-- `ai-test` — builds, then runs `os_tests.exe`. All tests must pass before you say you are done.
-- Windows-only: there are no Linux presets; WSL is only used to edit and sync.
+- `engine/` — core systems
+- `game/` — gameplay, UI, client
+- `server/` — dedicated server
+- `editor/wrench/` — map and weapon editor
+- `tools/` and `tests/`
 
 ## Rules
-- Smallest change that solves the task; keep existing structure and conventions.
+- Smallest change that solves the task.
 - Follow the standards in `docs/std-*.md`.
-- Add or update a test in `tests/` for new logic.
-- Server is authoritative: never trust client input; validate packet sizes and values.
-- Never `git commit`, `push`, `reset --hard`, or delete files unless the user asks.
-- Report honestly: if a build or test fails, show the error.
+- Server is authoritative.
+- Run `ai-test` after code changes.
+- Never commit, push, or delete files unless the user asks.
 
-## How to work (local AI)
-1. Read this file, then the doc for the area: `docs/std.md`, `docs/architecture.md`, `docs/code.md`,
-   `docs/decisions.md`, `docs/roadmap-core.md`, `docs/building.md`.
-2. Search (`grep`/`glob`) and read every file you will change, plus its callers, before editing.
-   Reuse existing functions; do not add a second implementation of something that exists.
-3. Follow the naming in `docs/code.md` (snake_case functions, PascalCase types,
-   `k` constants, trailing `_` members, namespace `ose`).
-4. Never remove an existing feature, test or file to make something compile. If a change needs
-   that, stop and explain why.
-5. Explain any change to architecture, protocol or a decision in `docs/decisions.md`
-   before making it, and record it there.
-6. Run `ai-test` after code changes and quote the result. Only claim facts you read in a file
-   (give file:line); say "not verified" otherwise.
-7. Subagents: `reviewer` (after changes), `netcode`, `gameplay`, `perf`.
+## How to work
+1. Read this file and the relevant doc in `docs/`.
+2. Read every file you will change.
+3. Follow naming in `docs/code.md`.
+4. Record architecture or protocol changes in `docs/decisions.md`.
