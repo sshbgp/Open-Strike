@@ -592,6 +592,24 @@ void draw_ammo(ImDrawList* draw, const HudState& state, const Rect& r, float sca
 
 void draw_feedback(ImDrawList* draw, const HudState& state, float width, float height,
                    float scale) {
+    if (state.round_phase == 3 && state.round_end_reason != 0) {
+        // Round-over panel: who won and why (reasons: 1 T eliminated... see game::RoundEndReason).
+        const bool terrorists_win = state.round_end_reason == 1 || state.round_end_reason == 3;
+        const char* headline =
+            terrorists_win ? "TERRORISTS WIN THE ROUND" : "COUNTER-TERRORISTS WIN THE ROUND";
+        const char* reason = state.round_end_reason == 1   ? "All counter-terrorists eliminated"
+                             : state.round_end_reason == 2 ? "All terrorists eliminated"
+                             : state.round_end_reason == 3 ? "The bomb exploded"
+                             : state.round_end_reason == 4 ? "The bomb was defused"
+                                                           : "Time ran out";
+        const Rect panel_rect{width * 0.5f - 230.0f * scale, 112.0f * scale, 460.0f * scale,
+                              64.0f * scale};
+        panel(draw, panel_rect, scale, IM_COL32(9, 11, 15, 190));
+        text_center(draw, width * 0.5f, panel_rect.y + 8.0f * scale, 24.0f * scale,
+                    terrorists_win ? kTeamT : kTeamCT, headline);
+        text_center(draw, width * 0.5f, panel_rect.y + 38.0f * scale, 14.0f * scale, kMuted,
+                    reason);
+    }
     for (const DamageArrow& arrow : state.damage_arrows) {
         if (arrow.alpha <= 0.0f) {
             continue;

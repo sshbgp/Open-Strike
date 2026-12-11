@@ -793,3 +793,12 @@ subdivision or bevel with weighted normals, no visible flat slabs. Keep every vi
   `assets/materials`, which renumbers material layers and fails `Omap.ShippedMapsMatchTheirSourceAndLoad`.
   Those textures are not in the repo; if the unfinished character work is committed, add them and
   recompile all four maps.
+
+### Viewmodel shift and round-over panel (2026-12-11)
+
+- The viewmodel slides right while accuracy drops (shots) and left as it recovers, eased
+  (`cl_viewmodel_shift_right_amt` 0.75, `cl_viewmodel_shift_left_amt` 1.5; `ViewmodelBob::accuracy_shift`).
+- Online rounds now show a panel when a round ends: winner and reason (eliminated, bomb exploded,
+  bomb defused, time). Practice mode has none. Both compiled and covered only by the 567-test suite; not
+  looked at in game.
+- Already present, so not added: money change popups (`money_delta`) and alive counters.

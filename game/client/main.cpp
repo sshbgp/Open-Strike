@@ -1492,6 +1492,12 @@ int main(int argc, char** argv) {
     console.register_cvar("cl_bobup", "0.5", "Viewmodel bob up fraction", CvarFlags::archive);
     console.register_cvar("cl_bobamt_vert", "0.25", "Vertical bob amount", CvarFlags::archive);
     console.register_cvar("cl_bobamt_lat", "0.4", "Lateral bob amount", CvarFlags::archive);
+    console.register_cvar("cl_viewmodel_shift_left_amt", "1.5",
+                          "How far the viewmodel slides left as accuracy recovers",
+                          CvarFlags::archive);
+    console.register_cvar("cl_viewmodel_shift_right_amt", "0.75",
+                          "How far the viewmodel slides right as accuracy drops",
+                          CvarFlags::archive);
     console.register_cvar("cl_bob_lower_amt", "21", "Viewmodel lowering when moving",
                           CvarFlags::archive);
     // Not archived: the offsets it writes are, so a saved custom setup is never overwritten.
@@ -3429,6 +3435,23 @@ int main(int argc, char** argv) {
                                              viewmodel_controller.rot_z};
         viewmodel_render.scale = viewmodel_controller.scale;
 
+        if (frame_time > 0.0) {
+            // The gun slides right as accuracy drops (shots) and left as it recovers.
+            const WeaponDef& shifted = loadout.weapon().def();
+            const float dt = static_cast<float>(frame_time);
+            const float ratio = std::clamp(
+                loadout.state().current_spread / std::max(shifted.max_spread, 0.01f), 0.0f, 1.0f);
+            const float rate = (ratio - viewmodel_bob.last_spread_ratio) / dt;
+            viewmodel_bob.last_spread_ratio = ratio;
+            const float target = rate > 0.0f
+                                     ? std::min(rate, 1.0f) *
+                                           console.get_float("cl_viewmodel_shift_right_amt", 0.75f)
+                                     : -std::min(-rate, 1.0f) *
+                                           console.get_float("cl_viewmodel_shift_left_amt", 1.5f);
+            viewmodel_bob.accuracy_shift +=
+                (target - viewmodel_bob.accuracy_shift) * std::min(1.0f, dt * 10.0f);
+            viewmodel_render.position.x += viewmodel_bob.accuracy_shift * 0.4f;
+        }
         if (console.get_bool("cl_bob", true) && frame_time > 0.0) {
             const float bob_cycle = std::max(console.get_float("cl_bobcycle", 0.98f), 0.1f);
             const float bob_up = std::clamp(console.get_float("cl_bobup", 0.5f), 0.05f, 0.95f);
@@ -3940,6 +3963,7 @@ int main(int argc, char** argv) {
                 hud.reserve = network->reserve();
                 hud.money = network->money();
                 hud.round_phase = network->round_phase();
+                hud.round_end_reason = network->round_end_reason();
                 hud.round_number = network->round_number();
                 hud.score_t = network->score_terrorists();
                 hud.score_ct = network->score_counter_terrorists();

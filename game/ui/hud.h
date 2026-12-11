@@ -72,6 +72,7 @@ struct HudState {
     float radar_scale = 0.7f; // cl_radar_scale: map zoom, larger shows more (reference 0.25-1.0)
     bool networked = false;
     std::array<DamageArrow, 4> damage_arrows{};
+    uint8_t round_end_reason = 0; // game::RoundEndReason while the round is over (online)
     bool practice = false;
     int health = 100;
     int armor = 0;

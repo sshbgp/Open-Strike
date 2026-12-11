@@ -59,6 +59,8 @@ struct ViewmodelBob {
     float last_speed = 0.0f;
     float vertical = 0.0f;
     float lateral = 0.0f;
+    float last_spread_ratio = 0.0f; // weapon spread / max spread last frame
+    float accuracy_shift = 0.0f;    // eased sideways shift: + right (accuracy falling), - left
 };
 
 } // namespace ose::client
