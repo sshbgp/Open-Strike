@@ -1,201 +1,403 @@
-"""Original first-person hand built from a traced flat-hand photo (assets_src/arms/hand.json).
-
-Hand space: wrist at the origin, fingers along +Y, palm facing -Z (palm down), right hand
-(thumb toward -X). Metaball capsules fuse palm, knuckles and finger segments into one smooth
-surface; it is converted to a mesh and skinned to one bone per segment (automatic weights).
-build(json_path) -> (armature, mesh). Works headless or live (blender_bridge.py).
-"""
+"""Subdivision-ready gloved hands built on the viewmodel finger skeleton."""
 import json
 import math
 
+import bmesh
 import bpy
 from mathutils import Vector
 
 
-def _points(spec):
+FINGERS = ("index", "middle", "ring", "pinky", "thumb")
+FINGER_STATIONS = (0.0, 0.12, 0.88, 1.0)
+NAIL_STATIONS = (0.28, 0.72)
+RING_SEGMENTS = 6
+
+
+def _points(spec, mirror=False):
     wx, wy = spec["wrist_px"]
     tx, ty = spec["middle_tip_px"]
-    s = spec["hand_length_m"] / math.hypot(tx - wx, ty - wy)
-    return lambda px: Vector(((px[0] - wx) * s, (wy - px[1]) * s, 0.0))
+    scale = spec["hand_length_m"] / math.hypot(tx - wx, ty - wy)
+
+    def point(px):
+        x = (px[0] - wx) * scale
+        if mirror:
+            x = -x
+        return Vector((x, (wy - px[1]) * scale, 0.0))
+
+    return point
+
+
+def _weight(vertex, layer, groups, weights):
+    total = sum(weights.values())
+    if total <= 1e-8:
+        raise ValueError("Hand surface vertex has no bone weights")
+    for name, value in weights.items():
+        if value > 1e-4:
+            vertex[layer][groups[name]] = value / total
+
+
+def _ring(
+    bm,
+    center,
+    width_axis,
+    depth_axis,
+    width,
+    depth,
+    layer,
+    groups,
+    weights,
+    raised_axis=None,
+    raise_amount=0.0,
+):
+    ring = []
+    for i in range(RING_SEGMENTS):
+        angle = math.tau * i / RING_SEGMENTS
+        c, s = math.cos(angle), math.sin(angle)
+        c = math.copysign(abs(c) ** 0.88, c)
+        s = math.copysign(abs(s) ** 0.88, s)
+        radial = width_axis * (c * width) + depth_axis * (s * depth)
+        if raised_axis is not None and raise_amount > 0.0:
+            facing = max(0.0, radial.normalized().dot(Vector(raised_axis)))
+            radial += Vector(raised_axis) * (raise_amount * facing**4)
+        vert = bm.verts.new(Vector(center) + radial)
+        _weight(vert, layer, groups, weights)
+        ring.append(vert)
+    return ring
+
+
+def _bridge(bm, first, second):
+    for i in range(len(first)):
+        j = (i + 1) % len(first)
+        bm.faces.new((first[i], first[j], second[j], second[i]))
+
+
+def _cap(bm, ring, center, layer, groups, weights):
+    point = bm.verts.new(Vector(center))
+    _weight(point, layer, groups, weights)
+    for i in range(len(ring)):
+        bm.faces.new((point, ring[i], ring[(i + 1) % len(ring)]))
+
+
+def _palm_normal(side, lateral, longitudinal):
+    normal = lateral.cross(longitudinal) if side == "r" else longitudinal.cross(lateral)
+    if normal.length < 1e-6:
+        raise ValueError(f"Unable to orient {side} hand palm")
+    return normal.normalized()
+
+
+def _joint_weights(side, finger, segment, fraction):
+    current = f"{finger}_{segment + 1:02d}_{side}"
+    if segment == 0 and fraction < 0.12:
+        t = fraction / 0.12
+        return {f"hand_{side}": 1.0 - t, current: t}
+    if segment > 0 and fraction < 0.12:
+        t = fraction / 0.12
+        return {
+            f"{finger}_{segment:02d}_{side}": 1.0 - t,
+            current: t,
+        }
+    if segment < 2 and fraction > 0.88:
+        t = (fraction - 0.88) / 0.12
+        return {current: 1.0 - t, f"{finger}_{segment + 2:02d}_{side}": t}
+    return {current: 1.0}
+
+
+def _finger_radius(base_radius, segment, fraction):
+    segment_scale = (1.0, 0.96, 0.88)[segment]
+    fraction = min(max(fraction, 0.0), 1.0)
+    if fraction < 0.12:
+        profile = 0.96 + 0.04 * fraction / 0.12
+    elif fraction > 0.88:
+        profile = 1.0 - 0.10 * (fraction - 0.88) / 0.12
+    else:
+        profile = 0.98 + 0.04 * math.sin(math.pi * (fraction - 0.12) / 0.76)
+    return base_radius * segment_scale * profile
+
+
+def _nail_ridge(fraction):
+    start, end = FINGER_STATIONS[1], FINGER_STATIONS[-2]
+    if not start < fraction < end:
+        return 0.0
+    along = (fraction - start) / (end - start)
+    return 0.0007 * math.sin(math.pi * along) ** 0.6
+
+
+def append_hand_surface(
+    bm, layer, groups, side, spec, wrist, forearm, finger_paths, palm_normal=None
+):
+    """Append a weighted quad-ring palm, articulated fingers and fingertip panels."""
+    wrist = Vector(wrist)
+    forearm = Vector(forearm)
+    knuckles = [Vector(finger_paths[name][0]) for name in FINGERS[:4]]
+    knuckle = sum(knuckles, Vector()) / len(knuckles)
+    longitudinal = knuckle - wrist
+    if longitudinal.length < 0.02:
+        raise ValueError(f"{side} hand skeleton has a degenerate palm")
+    longitudinal.normalize()
+
+    lateral = Vector(finger_paths["index"][0]) - Vector(finger_paths["pinky"][0])
+    lateral -= longitudinal * lateral.dot(longitudinal)
+    if lateral.length < 1e-6:
+        raise ValueError(f"{side} hand skeleton has a degenerate knuckle row")
+    lateral.normalize()
+    normal = _palm_normal(side, lateral, longitudinal) if palm_normal is None else Vector(palm_normal)
+    normal -= longitudinal * normal.dot(longitudinal)
+    if normal.length < 1e-6:
+        normal = _palm_normal(side, lateral, longitudinal)
+    normal.normalize()
+    lateral = longitudinal.cross(normal).normalized()
+    dorsal = -normal
+
+    lowerarm = f"lowerarm_{side}"
+    hand = f"hand_{side}"
+    fore = wrist - forearm
+    if fore.length < 1e-6:
+        fore = -longitudinal
+    fore.normalize()
+
+    palm_rings = []
+    cuff = (
+        (wrist - fore * 0.058, 0.031, 0.013, {lowerarm: 1.0}),
+        (wrist - fore * 0.044, 0.032, 0.014, {lowerarm: 1.0}),
+        (wrist - fore * 0.024, 0.034, 0.015, {lowerarm: 0.35, hand: 0.65}),
+        (wrist - fore * 0.008, 0.035, 0.0155, {lowerarm: 0.1, hand: 0.9}),
+        (wrist, 0.036, 0.016, {hand: 1.0}),
+    )
+    for center, width, depth, weights in cuff:
+        palm_rings.append(
+            _ring(bm, center, lateral, normal, width, depth, layer, groups, weights)
+        )
+
+    palm_profile = (
+        (0.08, 0.037, 0.0155),
+        (0.16, 0.040, 0.0165),
+        (0.30, 0.043, 0.0180),
+        (0.48, 0.045, 0.0185),
+        (0.66, 0.045, 0.0175),
+        (0.82, 0.044, 0.0160),
+        (0.94, 0.042, 0.0145),
+        (1.0, 0.040, 0.0135),
+        (1.08, 0.037, 0.0125),
+        (1.14, 0.033, 0.0115),
+    )
+    for along, width, depth in palm_profile:
+        center = wrist.lerp(knuckle, along) + lateral * (0.0035 * math.sin(math.pi * along))
+        palm_rings.append(
+            _ring(bm, center, lateral, normal, width, depth, layer, groups, {hand: 1.0})
+        )
+    for a, b in zip(palm_rings, palm_rings[1:]):
+        _bridge(bm, a, b)
+    _cap(bm, palm_rings[0], wrist - fore * 0.058, layer, groups, {lowerarm: 1.0})
+    _cap(bm, palm_rings[-1], knuckle + longitudinal * 0.014, layer, groups, {hand: 1.0})
+
+    for finger in FINGERS:
+        points = [Vector(p) for p in finger_paths[finger]]
+        finger_spec = spec["fingers"][finger]
+        base_radius = finger_spec["width_m"] * 0.5 + 0.0015
+        previous = None
+        previous_tangent = None
+        for segment in range(3):
+            head, tail = points[segment], points[segment + 1]
+            tangent = tail - head
+            if tangent.length < 0.004:
+                raise ValueError(f"{side}.{finger} segment {segment + 1} is too short")
+            tangent.normalize()
+            width_axis = tangent.cross(normal)
+            if width_axis.length < 1e-6:
+                width_axis = lateral.copy()
+            width_axis.normalize()
+            depth_axis = width_axis.cross(tangent).normalized()
+            fractions = FINGER_STATIONS if segment == 0 else FINGER_STATIONS[1:]
+            if segment == 2:
+                fractions = tuple(sorted(set(fractions + NAIL_STATIONS)))
+            for fraction in fractions:
+                center = head.lerp(tail, fraction)
+                radius = _finger_radius(base_radius, segment, fraction)
+                weights = _joint_weights(side, finger, segment, fraction)
+                nail_height = _nail_ridge(fraction) if segment == 2 else 0.0
+                ring = _ring(
+                    bm,
+                    center,
+                    width_axis,
+                    depth_axis,
+                    radius,
+                    radius * 0.82,
+                    layer,
+                    groups,
+                    weights,
+                    dorsal,
+                    nail_height,
+                )
+                if previous is None:
+                    _cap(
+                        bm,
+                        ring,
+                        head - tangent * min(radius * 0.35, 0.004),
+                        layer,
+                        groups,
+                        {hand: 1.0},
+                    )
+                else:
+                    _bridge(bm, previous, ring)
+                previous = ring
+                previous_tangent = tangent
+
+        tip_radius = _finger_radius(base_radius, 2, 1.0)
+        end_ring = _ring(
+            bm,
+            points[3] + previous_tangent * (tip_radius * 0.18),
+            width_axis,
+            depth_axis,
+            tip_radius * 0.82,
+            tip_radius * 0.68,
+            layer,
+            groups,
+            {f"{finger}_03_{side}": 1.0},
+        )
+        _bridge(bm, previous, end_ring)
+        _cap(
+            bm,
+            end_ring,
+            points[3] + previous_tangent * (tip_radius * 0.26),
+            layer,
+            groups,
+            {f"{finger}_03_{side}": 1.0},
+        )
+
+
+def _finger_paths(rig, side):
+    bones = rig.data.bones
+    matrix = rig.matrix_world
+    paths = {}
+    for finger in FINGERS:
+        chain = [bones[f"{finger}_{i:02d}_{side}"] for i in range(1, 4)]
+        paths[finger] = [
+            matrix @ chain[0].head_local,
+            matrix @ chain[0].tail_local,
+            matrix @ chain[1].tail_local,
+            matrix @ chain[2].tail_local,
+        ]
+    return paths
+
+
+def _subdivide(mesh):
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh.select_set(True)
+    bpy.context.view_layer.objects.active = mesh
+    modifier = mesh.modifiers.new("Hand Catmull-Clark", "SUBSURF")
+    modifier.subdivision_type = "CATMULL_CLARK"
+    modifier.levels = 1
+    modifier.render_levels = 1
+    bpy.ops.object.modifier_apply(modifier=modifier.name)
+    for polygon in mesh.data.polygons:
+        polygon.use_smooth = True
+
+
+def mesh_from_paths(side, spec, wrist, forearm, finger_paths, groups, name, palm_normal=None):
+    """Create one hand mesh, preserving the caller's bone-group indices."""
+    indices = sorted(groups.values())
+    if indices != list(range(len(indices))):
+        raise ValueError("Hand vertex-group indices must be contiguous from zero")
+    bm = bmesh.new()
+    layer = bm.verts.layers.deform.new()
+    append_hand_surface(
+        bm, layer, groups, side, spec, wrist, forearm, finger_paths, palm_normal
+    )
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    non_manifold_edges = sum(not edge.is_manifold for edge in bm.edges)
+    if non_manifold_edges:
+        bm.free()
+        raise ValueError(
+            f"{side} hand surface has {non_manifold_edges} open or non-manifold edges"
+        )
+    mesh_data = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh_data)
+    bm.free()
+    mesh = bpy.data.objects.new(name, mesh_data)
+    bpy.context.scene.collection.objects.link(mesh)
+    for group_name, _ in sorted(groups.items(), key=lambda item: item[1]):
+        mesh.vertex_groups.new(name=group_name)
+    _subdivide(mesh)
+    return mesh
+
+
+def hand_on_bones(rig, side, spec, name=None):
+    """Build a subdivision-refined glove on hand_<side> and its three-segment finger chains."""
+    name = name or f"os_hand_{side}"
+    bones = rig.data.bones
+    wrist = rig.matrix_world @ bones[f"hand_{side}"].head_local
+    forearm = rig.matrix_world @ bones[f"lowerarm_{side}"].head_local
+    paths = _finger_paths(rig, side)
+    group_names = [f"lowerarm_{side}", f"hand_{side}"]
+    group_names.extend(f"{finger}_{i:02d}_{side}" for finger in FINGERS for i in range(1, 4))
+    groups = {group: index for index, group in enumerate(group_names)}
+    return mesh_from_paths(side, spec, wrist, forearm, paths, groups, name)
 
 
 def build(json_path, name="hand_r"):
-    spec = json.load(open(json_path))
-    P = _points(spec)
-    for o in [o for o in bpy.data.objects if o.name.startswith(name)]:
-        bpy.data.objects.remove(o, do_unlink=True)
-    mb = bpy.data.metaballs.new(name + "_mb")
-    mb.resolution = 0.0025
-    mb.threshold = 0.6
-    ball = bpy.data.objects.new(name + "_mb", mb)
-    bpy.context.scene.collection.objects.link(ball)
+    """Build the standalone right-hand topology preview and its matching skeleton."""
+    with open(json_path, encoding="utf-8") as source:
+        spec = json.load(source)
+    side = name.rsplit("_", 1)[-1] if name.rsplit("_", 1)[-1] in ("r", "l") else "r"
+    point = _points(spec, mirror=side == "l")
+    for obj in [obj for obj in bpy.data.objects if obj.name.startswith(name)]:
+        bpy.data.objects.remove(obj, do_unlink=True)
 
-    def capsule(a, b, radius):
-        e = mb.elements.new(type='CAPSULE')
-        d = b - a
-        e.co = (a + b) / 2
-        e.radius = radius
-        e.size_x = max(d.length / 2, 0.0005)
-        e.rotation = d.to_track_quat('X', 'Z')
-        e.stiffness = 2.0
-
-    half_w = spec["palm_width_m"] / 2
-    th = spec["palm_thickness_m"]
-    knuckle_y = sum(P(f["base_px"]).y for k, f in spec["fingers"].items() if k != "thumb") / 4
-    # Palm: a 3 x 3 grid of flat ellipsoids fills a squarer palm (heel narrower than the knuckles),
-    # plus the thenar pad under the thumb and a soft knuckle row joining the finger roots.
-    cx = sum(P(f["base_px"]).x for k, f in spec["fingers"].items() if k != "thumb") / 4
-    for row, y in enumerate((0.022, knuckle_y * 0.5, knuckle_y - 0.018)):
-        wide = half_w * (0.72 + 0.12 * row)
-        for x in (cx - wide * 0.6, cx, cx + wide * 0.6):
-            e = mb.elements.new(type='ELLIPSOID')
-            e.co = Vector((x, y, 0.0))
-            e.radius = 1.0
-            e.size_x, e.size_y, e.size_z = wide * 0.6, knuckle_y * 0.36, th * 0.55
-            e.stiffness = 2.0
-    capsule(Vector((cx - half_w * 0.6, 0.02, -0.006)), Vector((cx - half_w * 0.8, 0.06, -0.006)), th * 0.7)
-    ends = [P(spec["fingers"][k]["base_px"]) for k in ("index", "pinky") if k in spec["fingers"]]
-    if len(ends) == 2:
-        capsule(Vector((ends[0].x, knuckle_y - 0.006, 0.003)), Vector((ends[1].x, knuckle_y - 0.012, 0.003)), th * 0.42)
-    bones = []
-    for fname, f in spec["fingers"].items():
-        a, b = P(f["base_px"]), P(f["tip_px"])
-        if fname == "thumb":
-            a = Vector((a.x, a.y, -0.008))  # thumb sits a little under the palm plane
-        length = (b - a).length * (1.0 if fname == "thumb" else spec.get("finger_scale", 1.0))
-        d = (b - a).normalized()
-        r0 = f["width_m"] / 2 * 1.35  # a metaball surface sits well inside its radius
-        start = a.copy()
-        for i, frac in enumerate(f["segments"]):
-            end = start + d * length * frac
-            r = r0 * (1.0 - 0.08 * i)
-            capsule(start, end, r)
-            bones.append((f"{fname}_{i + 1:02d}", start.copy(), end.copy()))
-            start = end
-        if fname != "thumb":  # knuckle bulge
-            capsule(a + Vector((0, -0.008, 0.003)), a + Vector((0, 0.002, 0.003)), r0 * 0.95)
-    bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    me = bpy.data.meshes.new_from_object(ball.evaluated_get(dg))
-    bpy.data.objects.remove(ball, do_unlink=True)
-    mesh = bpy.data.objects.new(name, me)
-    bpy.context.scene.collection.objects.link(mesh)
-    for poly in me.polygons:
-        poly.use_smooth = True
-
+    wrist = point(spec["wrist_px"])
+    knuckle = sum(
+        (point(spec["fingers"][finger]["base_px"]) for finger in FINGERS[:4]),
+        Vector(),
+    ) / 4
+    lowerarm_head = wrist - Vector((0.0, 0.058, 0.0))
     arm_data = bpy.data.armatures.new(name + "_rig")
     rig = bpy.data.objects.new(name + "_rig", arm_data)
     bpy.context.scene.collection.objects.link(rig)
     bpy.context.view_layer.objects.active = rig
-    bpy.ops.object.mode_set(mode='EDIT')
-    hand = arm_data.edit_bones.new("hand")
-    hand.head, hand.tail = Vector((0, 0, 0)), Vector((0, knuckle_y, 0))
-    prev = {}
-    for bname, h, t in bones:
-        eb = arm_data.edit_bones.new(bname)
-        eb.head, eb.tail = h, t
-        finger = bname.split("_")[0]
-        eb.parent = prev.get(finger, hand)
-        eb.use_connect = finger in prev
-        prev[finger] = eb
-    bpy.ops.object.mode_set(mode='OBJECT')
-    for o in bpy.context.selected_objects:
-        o.select_set(False)
-    mesh.select_set(True)
-    rig.select_set(True)
-    bpy.context.view_layer.objects.active = rig
-    bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+    bpy.ops.object.mode_set(mode="EDIT")
+    lowerarm = arm_data.edit_bones.new(f"lowerarm_{side}")
+    lowerarm.head, lowerarm.tail = lowerarm_head, wrist
+    hand = arm_data.edit_bones.new(f"hand_{side}")
+    hand.head, hand.tail = wrist, knuckle
+    hand.parent = lowerarm
+    hand.use_connect = True
+    for finger in FINGERS:
+        finger_spec = spec["fingers"][finger]
+        start = point(finger_spec["base_px"])
+        end = point(finger_spec["tip_px"])
+        scale = 1.0 if finger == "thumb" else spec.get("finger_scale", 1.0)
+        end = start + (end - start) * scale
+        ratios = finger_spec["segments"]
+        total = sum(ratios)
+        previous_point = start
+        parent = hand
+        for segment, ratio in enumerate(ratios, 1):
+            next_point = (
+                start
+                + (end - start) * (sum(ratios[:segment]) / total)
+            )
+            bone = arm_data.edit_bones.new(f"{finger}_{segment:02d}_{side}")
+            bone.head, bone.tail = previous_point, next_point
+            bone.parent = parent
+            bone.use_connect = parent is not hand
+            previous_point, parent = next_point, bone
+    bpy.ops.object.mode_set(mode="OBJECT")
+    mesh = hand_on_bones(rig, side, spec, name)
+    mesh.name = name
     return rig, mesh
 
 
 def report(rig, mesh):
-    xs = [v.co for v in mesh.data.vertices]
-    size = [max(c[i] for c in xs) - min(c[i] for c in xs) for i in range(3)]
-    return {"verts": len(xs), "tris": sum(len(p.vertices) - 2 for p in mesh.data.polygons),
-            "size_cm": [round(v * 100, 1) for v in size], "bones": len(rig.data.bones),
-            "unweighted": sum(1 for v in mesh.data.vertices if not v.groups)}
-
-
-# --- Hand grown on an existing skeleton (the MPFB arm rig used by fp_arms.py) -----------------
-
-FINGERS4 = ("index", "middle", "ring", "pinky")
-
-
-def _seg_dist(p, a, b):
-    ab = b - a
-    t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-12)))
-    return (p - (a + ab * t)).length
-
-
-def hand_on_bones(rig, side, spec, name=None):
-    """Original hand surface built on rig's rest bones (hand_<s>, <finger>_0N_<s>, lowerarm_<s>),
-    widths from the traced spec. Returns a mesh object with vertex groups named after the bones."""
-    name = name or f"os_hand_{side}"
-    B = {b.name: b for b in rig.data.bones}
-    M = rig.matrix_world
-
-    def head(n):
-        return M @ B[f"{n}_{side}"].head_local
-
-    def tail(n):
-        return M @ B[f"{n}_{side}"].tail_local
-
-    mb = bpy.data.metaballs.new(name + "_mb")
-    mb.resolution = 0.002
-    mb.threshold = 0.6
-    ball = bpy.data.objects.new(name + "_mb", mb)
-    bpy.context.scene.collection.objects.link(ball)
-    segs = []  # (bone, a, b) used for skin weights
-
-    def capsule(a, b, radius, bone, stiff=2.0):
-        e = mb.elements.new(type='CAPSULE')
-        d = b - a
-        e.co = (a + b) / 2
-        e.radius = radius
-        e.size_x = max(d.length / 2, 0.0005)
-        e.rotation = d.to_track_quat('X', 'Z')
-        e.stiffness = stiff
-        segs.append((bone, a.copy(), b.copy()))
-
-    wrist = head("hand")
-    th = spec["palm_thickness_m"]
-    # Palm: one segment from just past the wrist to each knuckle fans out into a squarish palm.
-    for f in FINGERS4:
-        k = head(f + "_01")
-        capsule(wrist + (k - wrist) * 0.18, k, th * 0.62, f"hand_{side}")
-    capsule(head("index_01"), head("pinky_01"), th * 0.5, f"hand_{side}")  # knuckle row
-    # Thenar pad (muscle at the thumb base) and the wrist cuff into the forearm.
-    capsule(wrist + (tail("thumb_01") - wrist) * 0.2, tail("thumb_01"), th * 0.6, f"thumb_01_{side}")
-    fore = (head("hand") - head("lowerarm")).normalized()
-    capsule(wrist - fore * 0.06, wrist + fore * 0.015, th * 1.05, f"lowerarm_{side}")  # glove cuff covers the sleeve cut
-    for f, fs in spec["fingers"].items():
-        r0 = fs["width_m"] / 2 * 1.35  # a metaball surface sits well inside its radius
-        for i in (1, 2, 3) if f != "thumb" else (2, 3):
-            n = f"{f}_{i:02d}"
-            capsule(head(n), tail(n), r0 * (1.0 - 0.08 * (i - 1)), f"{n}_{side}")
-    bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    me = bpy.data.meshes.new_from_object(ball.evaluated_get(dg))
-    bpy.data.objects.remove(ball, do_unlink=True)
-    ob = bpy.data.objects.new(name, me)
-    bpy.context.scene.collection.objects.link(ob)
-    for poly in me.polygons:
-        poly.use_smooth = True
-    # Weights: the two nearest segments, blended by inverse distance (smooth joints).
-    groups = {}
-    for bone, _, _ in segs:
-        if bone not in groups:
-            groups[bone] = ob.vertex_groups.new(name=bone)
-    for v in me.vertices:
-        d = sorted((_seg_dist(v.co, a, b), bone) for bone, a, b in segs)
-        best = {}
-        for dist, bone in d:
-            if bone not in best:
-                best[bone] = dist
-            if len(best) == 2:
-                break
-        ws = {bone: 1.0 / max(dist, 1e-4) ** 4 for bone, dist in best.items()}
-        total = sum(ws.values())
-        for bone, w in ws.items():
-            groups[bone].add([v.index], w / total, 'REPLACE')
-    return ob
+    vertices = [vertex.co for vertex in mesh.data.vertices]
+    size = [max(vertex[i] for vertex in vertices) - min(vertex[i] for vertex in vertices) for i in range(3)]
+    bm = bmesh.new()
+    bm.from_mesh(mesh.data)
+    boundary_edges = sum(not edge.is_manifold for edge in bm.edges)
+    bm.free()
+    return {
+        "verts": len(vertices),
+        "tris": sum(len(poly.vertices) - 2 for poly in mesh.data.polygons),
+        "size_cm": [round(value * 100, 1) for value in size],
+        "bones": len(rig.data.bones),
+        "unweighted": sum(1 for vertex in mesh.data.vertices if not vertex.groups),
+        "boundary_edges": boundary_edges,
+    }

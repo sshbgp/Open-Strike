@@ -12,7 +12,7 @@ Headless (CI / batch), validates a scene or an existing file and exits non-zero 
 """
 import bpy, os, re, sys
 
-bl_info = {"name": "Open-Strike", "author": "Open-Strike", "version": (1, 0, 0), "blender": (4, 2, 0),
+bl_info = {"name": "Open-Strike", "author": "Open-Strike", "version": (1, 0, 0), "blender": (5, 3, 0),
            "location": "View3D > Sidebar > Open-Strike", "category": "Import-Export",
            "description": "Validate and export assets for the Open-Strike engine"}
 
@@ -25,6 +25,8 @@ VIEWMODEL_CLIPS = ("idle", "draw", "fire", "reload", "reload_empty", "inspect")
 OPTIONAL_CLIPS = ("walk", "crouch_idle", "crouch_walk", "jump", "fall", "land", "death", "fire", "reload")
 MAX_JOINTS = 64
 ID_PATTERN = re.compile(r"^[a-z0-9_]+$")
+MIN_BLENDER_VERSION = (5, 3, 0)
+FINGERS = ("thumb", "index", "middle", "ring", "pinky")
 
 
 def find_assets_root(start=None):
@@ -52,11 +54,77 @@ def triangles(obj):
     return sum(len(p.vertices) - 2 for p in obj.data.polygons)
 
 
+def weighted_bones(meshes):
+    weighted = set()
+    for obj in meshes:
+        group_names = {group.index: group.name for group in obj.vertex_groups}
+        for vertex in obj.data.vertices:
+            weighted.update(
+                group_names[assignment.group]
+                for assignment in vertex.groups
+                if assignment.weight > 1e-4 and assignment.group in group_names
+            )
+    return weighted
+
+
+def validate_skin_weights(meshes, err):
+    for obj in meshes:
+        if not any(mod.type == 'ARMATURE' and mod.object for mod in obj.modifiers):
+            continue
+        group_names = {group.index: group.name for group in obj.vertex_groups}
+        invalid = False
+        for vertex in obj.data.vertices:
+            weights = [
+                assignment.weight
+                for assignment in vertex.groups
+                if assignment.group in group_names and assignment.weight > 1e-4
+            ]
+            if not weights or len(weights) > 4 or abs(sum(weights) - 1.0) > 0.01:
+                invalid = True
+                break
+        if invalid:
+            err(f"'{obj.name}' has unweighted, non-normalized, or >4-influence vertices")
+
+
+def validate_bone_chains(armature, chains, label, err, weighted=None):
+    bones = armature.data.bones
+    missing = set()
+    invalid_parents = set()
+    unweighted = set()
+    for chain in chains:
+        for name in chain:
+            if name not in bones:
+                missing.add(name)
+            elif weighted is not None and name not in weighted:
+                unweighted.add(name)
+        for parent_name, child_name in zip(chain, chain[1:]):
+            if child_name in bones and parent_name in bones:
+                parent = bones[child_name].parent
+                if parent is None or parent.name != parent_name:
+                    invalid_parents.add(f"{child_name} -> {parent_name}")
+    if missing:
+        err(f"{label} rig is missing required bones: {', '.join(sorted(missing))}")
+    if invalid_parents:
+        err(f"{label} rig has incorrect bone parents: {', '.join(sorted(invalid_parents))}")
+    if unweighted:
+        err(f"{label} has required bones with no weighted vertices: {', '.join(sorted(unweighted))}")
+
+
+def finger_chains(side):
+    return [
+        tuple([f"hand_{side}"] + [f"{finger}_{segment:02d}_{side}" for segment in range(1, 4)])
+        for finger in FINGERS
+    ]
+
+
 def validate(objects, kind, asset_id):
     """Returns a list of (severity, message). severity is 'ERROR' or 'WARNING'."""
     issues = []
     err = lambda m: issues.append(("ERROR", m))
     warn = lambda m: issues.append(("WARNING", m))
+    if bpy.app.version < MIN_BLENDER_VERSION:
+        running = bpy.app.version_string
+        err(f"Blender 5.3.0 or newer is required; found {running}")
     if kind not in TYPES:
         err(f"unknown asset type '{kind}'")
         return issues
@@ -69,6 +137,7 @@ def validate(objects, kind, asset_id):
     if not meshes:
         err("nothing to export: no mesh objects")
         return issues
+    validate_skin_weights(meshes, err)
 
     tris = sum(triangles(o) for o in meshes)
     budget = TYPES[kind][1]
@@ -101,14 +170,23 @@ def validate(objects, kind, asset_id):
     if kind == "weapon":
         if max(size) > 2.5 or max(size) < 0.05:
             err(f"weapon is {max(size):.2f} m long; model it in metres (rifle ~0.9 m, pistol ~0.2 m)")
-        if size[0] < max(size) - 1e-4:
-            err("weapon must lie along the X axis with the barrel pointing to -X")
+        if size[0] < max(size) * 0.9:
+            err("weapon's long axis must align with X, with the barrel pointing to -X")
         if not all(lo[i] - 0.05 <= 0.0 <= hi[i] + 0.05 for i in range(3)):
             warn("origin should be at the grip (inside the weapon); it is used as the hand pivot")
     elif kind == "viewmodel":
         rigs = [o for o in objects if o.type == 'ARMATURE']
-        if rigs:  # animated viewmodel: clips are NLA tracks named after the actions
-            tracks = {t.name for t in rigs[0].animation_data.nla_tracks} if rigs[0].animation_data else set()
+        if len(rigs) != 1:
+            err("viewmodel needs exactly one armature")
+        if rigs:
+            armature = rigs[0]
+            weighted = weighted_bones(meshes)
+            chains = []
+            for side in ("l", "r"):
+                chains.append((f"upperarm_{side}", f"lowerarm_{side}", f"hand_{side}"))
+                chains.extend(finger_chains(side))
+            validate_bone_chains(armature, chains, "viewmodel", err, weighted)
+            tracks = {t.name for t in armature.animation_data.nla_tracks} if armature.animation_data else set()
             tracks = {t[len(asset_id) + 1:] if t.startswith(asset_id + "_") else t for t in tracks}  # "ak47_idle" -> "idle"
             if "idle" not in tracks:
                 err("animated viewmodel needs an 'idle' animation (NLA track)")
@@ -135,8 +213,23 @@ def validate(objects, kind, asset_id):
             bones = arm.data.bones
             if len(bones) > MAX_JOINTS:
                 err(f"{len(bones)} bones exceeds the engine limit of {MAX_JOINTS} (delete leaf/twist bones)")
+            chains = [
+                ("pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head"),
+            ]
+            for side in ("l", "r"):
+                chains.extend(
+                    (
+                        ("spine_03", f"clavicle_{side}", f"upperarm_{side}",
+                         f"lowerarm_{side}", f"hand_{side}"),
+                        (f"thigh_{side}", f"calf_{side}", f"foot_{side}"),
+                    )
+                )
+                chains.extend(finger_chains(side))
+            validate_bone_chains(arm, chains, "character", err)
             if "weapon_socket" not in bones:
                 err("missing bone 'weapon_socket' (child of the right hand, where the gun attaches)")
+            elif bones["weapon_socket"].parent is None or bones["weapon_socket"].parent.name != "hand_r":
+                err("bone 'weapon_socket' must be parented to 'hand_r'")
             clips = set()
             if arm.animation_data:
                 clips |= {t.name for t in arm.animation_data.nla_tracks}
@@ -394,6 +487,8 @@ def main(argv):
     if a.source:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.ops.import_scene.gltf(filepath=a.source)
+        bpy.context.scene.unit_settings.system = 'METRIC'
+        bpy.context.scene.unit_settings.scale_length = 1.0
     asset_id = a.id or (os.path.splitext(os.path.basename(a.source))[0] if a.source else "")
     objs = [o for o in bpy.context.scene.objects if o.type in {'MESH', 'ARMATURE'} and o not in bone_shapes()]
     issues = validate(objs, a.type, asset_id)

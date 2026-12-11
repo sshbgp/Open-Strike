@@ -208,6 +208,12 @@ TEST(ViewmodelAssets, AuthoredRigsHaveCanonicalWeightedArmsAndTeamSleeves) {
         const std::string glb_bytes{std::istreambuf_iterator<char>{glb_file}, {}};
         bool has_ct_sleeve = false;
         bool has_t_sleeve = false;
+        for (const std::string_view team : {"ct", "t"}) {
+            const std::string panel_material =
+                "patch_viewmodel_sleeve_" + std::string{team};
+            EXPECT_NE(glb_bytes.find(panel_material), std::string::npos)
+                << entry.path() << " has no " << team << " sleeve reinforcement";
+        }
         for (const ose::maps::SkinVertex& vertex : model.vertices) {
             has_ct_sleeve |= vertex.team_variant == ose::maps::SkinVertex::TeamVariant::ct;
             has_t_sleeve |= vertex.team_variant == ose::maps::SkinVertex::TeamVariant::t;
@@ -243,6 +249,37 @@ TEST(ViewmodelAssets, AuthoredRigsHaveCanonicalWeightedArmsAndTeamSleeves) {
         }
     }
     EXPECT_GT(rig_count, 0u);
+#endif
+}
+
+TEST(CharacterAssets, ExportsCanonicalThreeJointFingerChains) {
+#ifdef OS_SOURCE_DIR
+    const std::filesystem::path path =
+        std::filesystem::path{OS_SOURCE_DIR} / "assets/models/characters/default.glb";
+    ASSERT_TRUE(std::filesystem::exists(path));
+
+    ose::maps::SkinnedModel model;
+    std::string error;
+    ASSERT_TRUE(ose::maps::load_skinned_gltf(path.string(), model, error)) << error;
+    for (const std::string_view side : {"l", "r"}) {
+        const std::string hand = "hand_" + std::string{side};
+        for (const std::string_view finger : {"thumb", "index", "middle", "ring", "pinky"}) {
+            int parent = ose::maps::find_joint(model, hand);
+            ASSERT_GE(parent, 0) << hand;
+            for (int segment = 1; segment <= 3; ++segment) {
+                const std::string name = std::string{finger} + "_0" +
+                                         std::to_string(segment) + "_" +
+                                         std::string{side};
+                const int joint = ose::maps::find_joint(model, name);
+                ASSERT_GE(joint, 0) << "missing " << name;
+                EXPECT_EQ(model.joints[static_cast<std::size_t>(joint)].parent, parent)
+                    << name << " has the wrong parent";
+                EXPECT_TRUE(has_weighted_vertices(model, joint))
+                    << name << " has no weighted character geometry";
+                parent = joint;
+            }
+        }
+    }
 #endif
 }
 

@@ -1,9 +1,9 @@
 {
  "id": "p90",
- "reference": "commons:File:FN-P90_2.jpg (CC0)",
- "notes": "FN P90, 500 mm (Wikipedia).",
+ "reference": "FN P90 technical data, p. 1: 505 mm overall, 264 mm barrel (https://fnherstal.com/app/uploads/Technical-Data_fnp90.pdf); silhouette: commons:File:FN-P90_2.jpg (CC0).",
+ "notes": "FN P90 Standard/Tactical length verified against FN's technical sheet; confirm sight configuration before final visual sign-off.",
  "scale": {
-  "length_m": 0.5,
+  "length_m": 0.505,
   "px_from": 85,
   "px_to": 1215
  },

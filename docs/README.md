@@ -33,6 +33,8 @@
 | [ak47-references.md](ak47-references.md) | AK-47 research and asset credits |
 | [handoff-ak47.md](handoff-ak47.md) | Historical AK-47 handoff |
 | [content-pipeline.md](content-pipeline.md) | Runtime and source asset workflow |
+| [blender-5.3.md](blender-5.3.md) | Blender 5.3 asset authoring and export rules |
+| [weapon-pdf-research.md](weapon-pdf-research.md) | PDF evidence and open weapon-reference gaps |
 | [third-party-assets.md](third-party-assets.md) | Third-party asset credits and licenses |
 
 ## Implementation records

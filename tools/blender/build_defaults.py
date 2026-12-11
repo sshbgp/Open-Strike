@@ -13,11 +13,19 @@
 #   world weapon : metres, barrel along -X, up +Z, origin at the grip
 #   viewmodel    : metres, eye at the origin, looking +Y, up +Z, screen-right = +X
 #   character    : metres, faces +X after export, feet at the origin
-import bpy, bmesh, math, os, sys
+import bpy, bmesh, json, math, os, sys
 from mathutils import Vector
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "assets", "models")
+PROCEDURAL_WEAPON_LENGTHS_M = {
+    "shotgun": 1.003,
+    "smg": 0.470,
+    "lmg": 1.035,
+    "m9_bayonet": 0.305,
+    "butterfly": 0.239,
+    "zeus": 0.152,
+}
 
 # Mannequin palette (linear RGB): light grey shell, dark joints, like engine mannequins.
 MANNEQUIN = {"body": (0.42, 0.43, 0.45), "joints": (0.05, 0.05, 0.055), "head": (0.30, 0.31, 0.33),
@@ -56,6 +64,28 @@ def export(path, objs, animations=False):
         kwargs.update(export_animations=False)
     bpy.ops.export_scene.gltf(**kwargs)
     print("wrote", os.path.relpath(path, ROOT))
+
+
+def validate_weapon_length(obj, weapon_id):
+    spec_path = os.path.join(ROOT, "assets_src", "weapons", weapon_id + ".json")
+    expected_m = PROCEDURAL_WEAPON_LENGTHS_M.get(weapon_id)
+    if os.path.isfile(spec_path):
+        with open(spec_path, encoding="utf-8") as f:
+            spec = json.load(f)
+        expected_m = spec.get("overall_length_m", spec["scale"]["length_m"])
+    if expected_m is None:
+        return
+    xs = [vertex.co.x for vertex in obj.data.vertices]
+    if not xs:
+        raise ValueError(f"{weapon_id}: world weapon mesh has no vertices")
+    actual_m = max(xs) - min(xs)
+    error = abs(actual_m - expected_m) / expected_m
+    if error > 0.01:
+        raise ValueError(
+            f"{weapon_id}: world mesh length {actual_m:.4f} m differs from "
+            f"the documented {expected_m:.4f} m by {error:.1%} (limit 1%)"
+        )
+    print(f"verified {weapon_id} overall length: {actual_m:.3f} m")
 
 
 # --- Mannequin -------------------------------------------------------------------------------
@@ -98,7 +128,7 @@ def mannequin_skeleton(eb):
         eb["lowerarm_" + side].use_connect = True
         eb["calf_" + side].use_connect = True
     # Fingers, built curled into a grip (the hand hangs down from the wrist in the rest pose; the
-    # grip axis is vertical just in front of the palm). Four fingers + thumb, two segments each.
+    # grip axis is vertical just in front of the palm). Five fingers, three segments each.
     for side, s in (("l", 1.0), ("r", -1.0)):
         wrist = Vector(eb["hand_" + side].head)
         outer = Vector((0, 0.028 * s, 0))
@@ -107,12 +137,17 @@ def mannequin_skeleton(eb):
             base = wrist + Vector((0.022, 0, z)) + outer
             knuckle = wrist + Vector((0.058, 0.010 * s, z - 0.004))
             tip = wrist + Vector((0.052, -0.022 * s, z - 0.008))
+            middle = knuckle.lerp(tip, 0.55)
             bone(finger + "_01_" + side, "hand_" + side, base, knuckle)
-            b2 = bone(finger + "_02_" + side, finger + "_01_" + side, knuckle, tip)
-        bone("thumb_01_" + side, "hand_" + side, wrist + Vector((0.012, -0.026 * s, -0.030)),
-             wrist + Vector((0.040, -0.034 * s, -0.045)))
-        bone("thumb_02_" + side, "thumb_01_" + side, wrist + Vector((0.040, -0.034 * s, -0.045)),
-             wrist + Vector((0.062, -0.022 * s, -0.050)))
+            bone(finger + "_02_" + side, finger + "_01_" + side, knuckle, middle)
+            bone(finger + "_03_" + side, finger + "_02_" + side, middle, tip)
+        thumb_base = wrist + Vector((0.012, -0.026 * s, -0.030))
+        thumb_joint = wrist + Vector((0.040, -0.034 * s, -0.045))
+        thumb_middle = thumb_joint.lerp(wrist + Vector((0.062, -0.022 * s, -0.050)), 0.55)
+        thumb_tip = wrist + Vector((0.062, -0.022 * s, -0.050))
+        bone("thumb_01_" + side, "hand_" + side, thumb_base, thumb_joint)
+        bone("thumb_02_" + side, "thumb_01_" + side, thumb_joint, thumb_middle)
+        bone("thumb_03_" + side, "thumb_02_" + side, thumb_middle, thumb_tip)
     sock = bone("weapon_socket", "hand_r", eb["hand_r"].head, eb["hand_r"].head + Vector((-0.05, 0, 0)),
                 roll_up=(0, 0, 1))
     # Controls (not skinned): hand and foot IK targets, elbow and knee poles.
@@ -181,7 +216,7 @@ def mannequin_body(arm, mats):
                                   (0.04, 0.058, 0.07), mats["gear"])),
         ]
         for finger in ("index", "middle", "ring", "pinky", "thumb"):
-            for seg in ("01", "02"):
+            for seg in ("01", "02", "03"):
                 b = f"{finger}_{seg}_{side}"
                 parts.append((b, arm_segment(b, head_of(b), tail_of(b), 0.0095 if finger != "thumb" else 0.011,
                                              mats["gear"])))
@@ -585,7 +620,64 @@ def viewmodel_sleeve_material(team):
         name, color, seed = "os_viewmodel_sleeve_t", (0.28, 0.30, 0.17), 97
     else:
         raise ValueError(f"unknown viewmodel sleeve team: {team}")
-    return bpy.data.materials.get(name) or textured_material(name, color, 0.0, 0.82, seed)
+    existing = bpy.data.materials.get(name)
+    if existing is not None:
+        return existing
+
+    import numpy as np
+
+    size = 512
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size
+    broad = noise(size, 24, seed)
+    fine = noise(size, 192, seed + 1)
+    weave = 0.5 * (
+        np.sin(2.0 * math.pi * 64.0 * x) + np.sin(2.0 * math.pi * 64.0 * y)
+    )
+    height = 0.25 * noise(size, 128, seed + 2) + 0.25 * fine
+    height += 0.50 * (weave + 1.0) * 0.5
+    shade = 0.96 + 0.05 * (broad - 0.5) + 0.02 * weave + 0.015 * (fine - 0.5)
+    base = np.clip(np.asarray(color, dtype=np.float32)[None, None, :] * shade[:, :, None], 0, 1)
+    rough = np.clip(0.88 + 0.05 * (broad - 0.5) + 0.02 * weave, 0.05, 1.0)
+    gy, gx = np.gradient(height)
+    normal = np.stack([-gx * 0.8, gy * 0.8, np.ones_like(gx)], axis=2)
+    normal /= np.linalg.norm(normal, axis=2, keepdims=True)
+
+    sleeve = bpy.data.materials.new(name)
+    sleeve.use_nodes = True
+    nodes, links = sleeve.node_tree.nodes, sleeve.node_tree.links
+    bsdf = nodes.get("Principled BSDF")
+    base_texture = nodes.new("ShaderNodeTexImage")
+    base_texture.image = image_from(name + "_base", base)
+    links.new(base_texture.outputs["Color"], bsdf.inputs["Base Color"])
+    rough_texture = nodes.new("ShaderNodeTexImage")
+    rough_texture.image = image_from(
+        name + "_rough", np.repeat(rough[:, :, None], 3, axis=2), True
+    )
+    links.new(rough_texture.outputs["Color"], bsdf.inputs["Roughness"])
+    normal_texture = nodes.new("ShaderNodeTexImage")
+    normal_texture.image = image_from(name + "_normal", normal * 0.5 + 0.5, True)
+    normal_map = nodes.new("ShaderNodeNormalMap")
+    links.new(normal_texture.outputs["Color"], normal_map.inputs["Color"])
+    links.new(normal_map.outputs["Normal"], bsdf.inputs["Normal"])
+    bsdf.inputs["Metallic"].default_value = 0.0
+    sleeve.diffuse_color = (*color, 1.0)
+    return sleeve
+
+
+def viewmodel_sleeve_detail_material(team):
+    if team == "ct":
+        name, color = "patch_viewmodel_sleeve_ct", (0.12, 0.17, 0.26)
+    elif team == "t":
+        name, color = "patch_viewmodel_sleeve_t", (0.21, 0.23, 0.13)
+    else:
+        raise ValueError(f"unknown viewmodel sleeve team: {team}")
+    detail = bpy.data.materials.get(name)
+    if detail is None:
+        detail = material(name, color, 0.98)
+    bsdf = detail.node_tree.nodes.get("Principled BSDF")
+    if bsdf is not None:
+        bsdf.inputs["Specular IOR Level"].default_value = 0.1
+    return detail
 
 
 def finish_material(name, kind, base_rgb, metallic, rough_base, seed):
@@ -698,10 +790,8 @@ def build_rifle(m):
 
 
 def shotgun_parts(m):
-    """Original 12-gauge pump shotgun: round-topped steel receiver with an ejection port, long barrel
-    over a tube magazine, ribbed wood fore-end (named 'pump*' so it slides on its own bone),
-    polymer pistol-grip stock. World space: barrel -X, up +Z, origin at the grip."""
-    w = m.get("wood", m["polymer"])
+    """Mossberg 590A1-style pump shotgun with an 18.5-inch barrel and synthetic furniture."""
+    w = m["polymer"]
     parts = [
         box("receiver", (0.24, 0.05, 0.075), (-0.10, 0, 0.05), m["metal"]),
         cylinder("receiver_top", 0.025, 0.24, (-0.10, 0, 0.088), m["metal"]),
@@ -709,19 +799,22 @@ def shotgun_parts(m):
         box("loading_port", (0.08, 0.03, 0.004), (-0.12, 0, 0.011), m["polymer"]),
         box("trigger_guard", (0.08, 0.012, 0.01), (-0.04, 0, -0.005), m["metal"]),
         box("trigger", (0.008, 0.006, 0.025), (-0.03, 0, 0.005), m["metal"]),
-        cylinder("barrel", 0.014, 0.50, (-0.47, 0, 0.075), m["metal"]),
-        box("vent_rib", (0.48, 0.008, 0.006), (-0.46, 0, 0.094), m["metal"]),
-        box("bead_sight", (0.008, 0.008, 0.008), (-0.71, 0, 0.1), m["accent"]),
-        cylinder("tube_magazine", 0.012, 0.44, (-0.43, 0, 0.042), m["metal"]),
-        cylinder("tube_cap", 0.015, 0.03, (-0.665, 0, 0.042), m["metal"]),
-        box("barrel_clamp", (0.02, 0.03, 0.05), (-0.62, 0, 0.06), m["metal"]),
-        box("pump", (0.17, 0.055, 0.045), (-0.36, 0, 0.04), w),
+        cylinder("barrel", 0.014, 0.47, (-0.455, 0, 0.075), m["metal"]),
+        box("barrel_rib", (0.44, 0.008, 0.006), (-0.45, 0, 0.094), m["metal"]),
+        box("front_bead", (0.008, 0.008, 0.008), (-0.695, 0, 0.1), m["accent"]),
+        cylinder("tube_magazine", 0.012, 0.40, (-0.42, 0, 0.042), m["metal"]),
+        cylinder("tube_cap", 0.015, 0.03, (-0.635, 0, 0.042), m["metal"]),
+        box("barrel_clamp", (0.02, 0.03, 0.05), (-0.60, 0, 0.06), m["metal"]),
+        box("pump", (0.16, 0.055, 0.045), (-0.31, 0, 0.04), w),
         box("grip", (0.045, 0.04, 0.12), (0.02, 0, -0.035), m["polymer"], (0, math.radians(18), 0)),
-        box("stock", (0.28, 0.042, 0.08), (0.19, 0, 0.03), m["polymer"], (0, math.radians(5), 0)),
-        box("stock_pad", (0.02, 0.046, 0.13), (0.335, 0, 0.015), m["polymer"]),
+        box("stock", (0.24, 0.042, 0.08), (0.17, 0, 0.03), m["polymer"], (0, math.radians(5), 0)),
+        box("stock_pad", (0.02, 0.046, 0.13), (0.29, 0, 0.015), m["polymer"]),
+        box("rear_sight_base", (0.04, 0.02, 0.016), (-0.02, 0, 0.115), m["metal"]),
+        box("rear_sight_aperture", (0.012, 0.012, 0.02), (-0.02, 0, 0.13), m["metal"]),
+        box("safety", (0.025, 0.018, 0.008), (0.055, 0, 0.095), m["metal"]),
     ]
     for i in range(6):  # grip grooves on the fore-end
-        parts.append(box(f"pump_rib_{i}", (0.008, 0.058, 0.04), (-0.30 - i * 0.024, 0, 0.04), w))
+        parts.append(box(f"pump_rib_{i}", (0.008, 0.058, 0.04), (-0.25 - i * 0.022, 0, 0.04), w))
     return parts
 
 
@@ -730,62 +823,61 @@ def build_shotgun(m):
 
 
 def smg_parts(m):
-    """Original compact submachine gun: short barrel in a vented shroud, one straight stick
-    magazine, a top charging handle, and a wire stock folded to the side. No wood. Barrel -X,
-    origin at the grip. 'magazine*' and 'bolt*' parts skin to their own viewmodel bones."""
+    """Full-size IMI Uzi-style submachine gun with a folded stock and 10-inch barrel."""
     p = m["polymer"]
     parts = [
-        box("receiver", (0.18, 0.040, 0.050), (-0.05, 0, 0.038), m["metal"]),
-        box("top_cover", (0.14, 0.034, 0.010), (-0.04, 0, 0.066), m["metal"]),
-        box("shroud", (0.14, 0.036, 0.036), (-0.21, 0, 0.040), p),
-        cylinder("barrel", 0.0075, 0.08, (-0.30, 0, 0.040), m["metal"]),
-        box("front_sight", (0.010, 0.008, 0.024), (-0.27, 0, 0.066), m["metal"]),
+        box("receiver", (0.22, 0.040, 0.058), (-0.055, 0, 0.038), m["metal"]),
+        box("top_cover", (0.19, 0.034, 0.010), (-0.05, 0, 0.074), m["metal"]),
+        box("barrel_sleeve", (0.10, 0.036, 0.038), (-0.16, 0, 0.040), m["metal"]),
+        cylinder("barrel", 0.0075, 0.26, (-0.22, 0, 0.040), m["metal"]),
+        box("front_sight", (0.010, 0.008, 0.024), (-0.34, 0, 0.073), m["metal"]),
         box("rear_sight", (0.016, 0.014, 0.010), (0.02, 0, 0.078), m["metal"]),
         box("grip", (0.038, 0.030, 0.095), (0.02, 0, -0.028), p, (0, math.radians(12), 0)),
         box("trigger_guard", (0.055, 0.010, 0.008), (-0.025, 0, -0.002), m["metal"]),
         box("trigger", (0.006, 0.005, 0.018), (-0.018, 0, 0.006), m["metal"]),
         box("magazine", (0.028, 0.020, 0.15), (-0.015, 0, -0.065), m["metal"]),
         box("magazine_base", (0.032, 0.024, 0.010), (-0.015, 0, -0.145), p),
-        box("bolt_handle", (0.045, 0.010, 0.010), (-0.01, 0, 0.078), m["metal"]),
-        box("stock_hinge", (0.018, 0.018, 0.018), (0.07, 0.018, 0.028), m["metal"]),
-        box("stock_arm", (0.09, 0.010, 0.010), (0.11, 0.04, 0.028), m["metal"]),
-        box("stock_wire", (0.010, 0.14, 0.010), (0.14, 0.09, 0.018), m["metal"]),
+        box("charging_knob", (0.045, 0.010, 0.012), (-0.04, 0, 0.084), m["metal"]),
+        box("stock_hinge", (0.018, 0.018, 0.018), (0.06, 0.018, 0.028), m["metal"]),
+        box("stock_arm", (0.08, 0.010, 0.010), (0.08, 0.04, 0.028), m["metal"]),
+        box("stock_wire", (0.010, 0.14, 0.010), (0.11, 0.09, 0.018), m["metal"]),
     ]
     for i in range(4):
-        parts.append(box(f"vent_{i}", (0.016, 0.004, 0.028), (-0.16 - i * 0.028, 0.018, 0.040), m["metal"]))
+        parts.append(box(f"receiver_rib_{i}", (0.018, 0.004, 0.026), (-0.12 - i * 0.024, 0.022, 0.040), m["metal"]))
     return parts
 
 
 def lmg_parts(m):
-    """Original squad machine gun: long barrel, slotted shroud, bipod, side box magazine,
-    skeleton stock and a carry handle. Longer than the rifle. Barrel -X, origin at the grip."""
+    """FN M249 SAW-style light machine gun with an 18.5-inch barrel, feed box, and bipod."""
     p = m["green"]
     parts = [
-        box("receiver", (0.26, 0.058, 0.072), (-0.06, 0, 0.046), m["metal"]),
-        box("feed", (0.10, 0.07, 0.04), (-0.08, 0.01, 0.09), m["metal"]),
-        cylinder("barrel", 0.012, 0.62, (-0.62, 0, 0.055), m["metal"]),
-        cylinder("shroud", 0.022, 0.40, (-0.50, 0, 0.055), p),
-        box("muzzle", (0.055, 0.032, 0.032), (-0.96, 0, 0.055), m["metal"]),
-        box("front_sight", (0.016, 0.012, 0.045), (-0.78, 0, 0.095), m["metal"]),
-        box("carry", (0.20, 0.012, 0.035), (-0.08, 0, 0.125), m["metal"]),
-        box("carry_post_f", (0.012, 0.012, 0.04), (-0.17, 0, 0.10), m["metal"]),
-        box("carry_post_r", (0.012, 0.012, 0.04), (0.0, 0, 0.10), m["metal"]),
+        box("receiver", (0.24, 0.058, 0.072), (-0.05, 0, 0.046), m["metal"]),
+        box("feed_cover", (0.10, 0.07, 0.04), (-0.07, 0.01, 0.09), m["metal"]),
+        box("feed_tray", (0.12, 0.045, 0.01), (-0.10, 0.0, 0.105), m["metal"]),
+        cylinder("barrel", 0.012, 0.465, (-0.455, 0, 0.055), m["metal"]),
+        cylinder("heat_shield", 0.022, 0.34, (-0.44, 0, 0.055), p),
+        box("muzzle", (0.05, 0.032, 0.032), (-0.6975, 0, 0.055), m["metal"]),
+        box("front_sight", (0.016, 0.012, 0.045), (-0.62, 0, 0.095), m["metal"]),
+        box("carry_handle", (0.18, 0.012, 0.035), (-0.05, 0, 0.125), m["metal"]),
+        box("carry_post_f", (0.012, 0.012, 0.04), (-0.14, 0, 0.10), m["metal"]),
+        box("carry_post_r", (0.012, 0.012, 0.04), (0.04, 0, 0.10), m["metal"]),
         box("grip", (0.046, 0.038, 0.11), (0.02, 0, -0.032), p, (0, math.radians(16), 0)),
         box("trigger_guard", (0.07, 0.012, 0.010), (-0.03, 0, 0.0), m["metal"]),
-        box("stock_strut", (0.26, 0.012, 0.012), (0.20, 0, 0.045), m["metal"]),
-        box("stock_strut_low", (0.26, 0.012, 0.012), (0.20, 0, 0.0), m["metal"]),
-        box("butt", (0.022, 0.042, 0.11), (0.34, 0, 0.02), p),
-        box("magazine", (0.10, 0.075, 0.12), (-0.10, 0.065, 0.03), m["metal"]),
-        box("magazine_latch", (0.02, 0.02, 0.04), (-0.05, 0.04, 0.05), m["metal"]),
+        box("stock_strut", (0.22, 0.012, 0.012), (0.18, 0, 0.045), m["metal"]),
+        box("stock_strut_low", (0.22, 0.012, 0.012), (0.18, 0, 0.0), m["metal"]),
+        box("buttstock", (0.022, 0.042, 0.11), (0.299, 0, 0.02), p),
+        box("magazine_box", (0.10, 0.075, 0.12), (-0.10, 0.065, -0.035), m["metal"]),
+        box("magazine_lid", (0.11, 0.078, 0.012), (-0.10, 0.065, 0.031), m["metal"]),
+        box("feed_latch", (0.02, 0.02, 0.04), (-0.05, 0.04, 0.05), m["metal"]),
         box("bolt_handle", (0.04, 0.032, 0.012), (0.04, 0.045, 0.07), m["metal"]),
-        box("bipod_head", (0.03, 0.03, 0.02), (-0.62, 0, 0.02), m["metal"]),
-        box("bipod_leg_l", (0.012, 0.012, 0.18), (-0.64, -0.045, -0.05), m["metal"],
+        box("bipod_head", (0.03, 0.03, 0.02), (-0.57, 0, 0.02), m["metal"]),
+        box("bipod_leg_l", (0.012, 0.012, 0.16), (-0.59, -0.045, -0.05), m["metal"],
             (0, math.radians(10), math.radians(-14))),
-        box("bipod_leg_r", (0.012, 0.012, 0.18), (-0.64, 0.045, -0.05), m["metal"],
+        box("bipod_leg_r", (0.012, 0.012, 0.16), (-0.59, 0.045, -0.05), m["metal"],
             (0, math.radians(10), math.radians(14))),
     ]
     for i in range(7):
-        parts.append(box(f"slot_{i}", (0.028, 0.004, 0.03), (-0.36 - i * 0.05, 0.022, 0.055), m["metal"]))
+        parts.append(box(f"slot_{i}", (0.024, 0.004, 0.03), (-0.30 - i * 0.035, 0.022, 0.055), m["metal"]))
     return parts
 
 
@@ -864,20 +956,19 @@ def build_knife(m):
 
 
 def zeus_parts(m):
-    """Original one-charge close-range device: a short polymer body and two metal prongs.
-    No slide and no magazine. The prongs are named 'bolt*' so the viewmodel can kick them.
-    Barrel -X, origin at the grip."""
+    """TASER X26-style electronic control device with its cartridge head, controls, and grip."""
     p = m["polymer"]
     parts = [
-        box("body", (0.10, 0.040, 0.046), (-0.01, 0, 0.038), p),
-        box("head", (0.035, 0.048, 0.052), (-0.07, 0, 0.040), m["metal"]),
-        box("grip", (0.040, 0.032, 0.10), (0.025, 0, -0.028), p, (0, math.radians(14), 0)),
-        box("guard", (0.048, 0.010, 0.008), (-0.015, 0, 0.0), p),
+        box("body", (0.075, 0.040, 0.042), (-0.005, 0, 0.032), p),
+        box("cartridge_head", (0.035, 0.048, 0.050), (-0.075, 0, 0.035), m["metal"]),
+        box("grip", (0.032, 0.030, 0.085), (0.018, 0, -0.027), p, (0, math.radians(14), 0)),
+        box("trigger_guard", (0.040, 0.010, 0.008), (-0.012, 0, -0.002), p),
         box("trigger", (0.006, 0.005, 0.018), (-0.01, 0, 0.008), m["metal"]),
-        box("charge_lamp", (0.018, 0.012, 0.008), (0.02, 0, 0.064), m["accent"]),
-        cylinder("bolt_prong_l", 0.0035, 0.055, (-0.11, -0.012, 0.040), m["metal"]),
-        cylinder("bolt_prong_r", 0.0035, 0.055, (-0.11, 0.012, 0.040), m["metal"]),
-        box("bolt_yoke", (0.016, 0.036, 0.010), (-0.085, 0, 0.052), m["metal"]),
+        box("charge_indicator", (0.014, 0.012, 0.008), (0.02, 0, 0.058), m["accent"]),
+        box("safety_switch", (0.018, 0.008, 0.008), (0.015, 0.023, 0.035), m["metal"]),
+        cylinder("bolt_prong_l", 0.0035, 0.037, (-0.090, -0.012, 0.035), m["metal"]),
+        cylinder("bolt_prong_r", 0.0035, 0.037, (-0.090, 0.012, 0.035), m["metal"]),
+        box("bolt_yoke", (0.014, 0.036, 0.010), (-0.075, 0, 0.047), m["metal"]),
     ]
     return parts
 
@@ -963,39 +1054,39 @@ def awp_parts(m):
 
 
 def m9_bayonet_parts(m):
-    """M9 bayonet style knife (defenders): long clip-point blade with saw-back spine, steel guard
-    with a muzzle ring, ribbed black handle and pommel. Blade -X, edge down, origin at the handle."""
+    """M9 Phrobis III bayonet: 12-inch clip-point blade, saw-back, muzzle ring, and grooved handle."""
     parts = [
-        box("handle", (0.125, 0.026, 0.032), (0.045, 0, 0), m["polymer"]),
-        box("guard", (0.014, 0.034, 0.075), (-0.022, 0, 0.012), m["metal"]),
-        cylinder("guard_ring", 0.011, 0.012, (-0.022, 0, 0.05), m["metal"], axis='X', vertices=16),
-        box("blade", (0.19, 0.0045, 0.034), (-0.12, 0, 0.0), m["blade"]),
-        box("tip", (0.05, 0.0045, 0.022), (-0.23, 0, 0.008), m["blade"], (0, math.radians(-18), 0)),
-        box("fuller", (0.11, 0.0055, 0.006), (-0.10, 0, 0.004), m["metal"]),
-        box("pommel", (0.02, 0.03, 0.034), (0.115, 0, 0), m["metal"]),
+        box("handle", (0.11, 0.026, 0.032), (0.045, 0, 0), m["polymer"]),
+        box("guard", (0.014, 0.034, 0.075), (-0.016, 0, 0.012), m["metal"]),
+        cylinder("guard_ring", 0.011, 0.012, (-0.016, 0, 0.05), m["metal"], axis='X', vertices=16),
+        box("blade", (0.154, 0.0045, 0.034), (-0.097, 0, 0.0), m["blade"]),
+        box("clip_point", (0.022, 0.0045, 0.018), (-0.19, 0, 0.008), m["blade"], (0, math.radians(-18), 0)),
+        box("fuller", (0.09, 0.0055, 0.006), (-0.083, 0, 0.004), m["metal"]),
+        box("pommel", (0.015, 0.03, 0.034), (0.095, 0, 0), m["metal"]),
     ]
     for i in range(8):  # saw teeth on the spine
-        parts.append(box(f"saw_{i}", (0.006, 0.005, 0.006), (-0.06 - i * 0.012, 0, 0.019), m["blade"], (0, math.radians(45), 0)))
+        parts.append(box(f"saw_{i}", (0.006, 0.005, 0.006), (-0.045 - i * 0.010, 0, 0.019), m["blade"], (0, math.radians(45), 0)))
     for i in range(5):  # handle ribs
-        parts.append(box(f"rib_{i}", (0.004, 0.028, 0.034), (0.0 + i * 0.022, 0, 0), m["metal"]))
+        parts.append(box(f"rib_{i}", (0.004, 0.028, 0.034), (0.006 + i * 0.018, 0, 0), m["metal"]))
     return parts
 
 
 def butterfly_parts(m):
-    """Butterfly (balisong) style knife (attackers): slim blade between two skeletonised handle
-    halves (named 'handle_safe'/'handle_bite') with a latch at the end. Blade -X, origin at handle."""
+    """Benchmade Model 42-style balisong with a 3.74-inch blade and skeletonized titanium handles."""
     parts = [
-        box("blade", (0.10, 0.004, 0.026), (-0.075, 0, 0.004), m["blade"]),
-        box("tip", (0.035, 0.004, 0.018), (-0.14, 0, 0.009), m["blade"], (0, math.radians(20), 0)),
-        box("tang", (0.02, 0.012, 0.02), (-0.018, 0, 0.0), m["metal"]),
-        box("latch", (0.03, 0.022, 0.004), (0.115, 0, -0.012), m["metal"]),
+        box("blade", (0.075, 0.004, 0.026), (-0.0415, 0, 0.004), m["blade"]),
+        box("tip", (0.018, 0.004, 0.014), (-0.087, 0, 0.009), m["blade"], (0, math.radians(20), 0)),
+        box("tang", (0.02, 0.012, 0.02), (-0.004, 0, 0.0), m["metal"]),
+        box("latch", (0.02, 0.022, 0.004), (0.128, 0, -0.012), m["metal"]),
+        cylinder("pivot_pin_safe", 0.005, 0.018, (-0.004, 0.0, 0.0), m["metal"], axis="Y"),
+        cylinder("pivot_pin_bite", 0.005, 0.018, (-0.004, 0.0, 0.0), m["metal"], axis="Y"),
     ]
     for side, y in (("safe", 0.0075), ("bite", -0.0075)):
-        parts.append(box(f"handle_{side}_top", (0.13, 0.006, 0.008), (0.06, y, 0.009), m["metal"]))
-        parts.append(box(f"handle_{side}_bottom", (0.13, 0.006, 0.008), (0.06, y, -0.009), m["metal"]))
-        parts.append(box(f"handle_{side}_end", (0.012, 0.006, 0.026), (0.12, y, 0.0), m["metal"]))
+        parts.append(box(f"handle_{side}_top", (0.144, 0.006, 0.008), (0.068, y, 0.009), m["metal"]))
+        parts.append(box(f"handle_{side}_bottom", (0.144, 0.006, 0.008), (0.068, y, -0.009), m["metal"]))
+        parts.append(box(f"handle_{side}_end", (0.012, 0.006, 0.026), (0.134, y, 0.0), m["metal"]))
         for i in range(3):  # skeleton cross-braces
-            parts.append(box(f"handle_{side}_brace_{i}", (0.006, 0.006, 0.018), (0.02 + i * 0.035, y, 0.0), m["metal"]))
+            parts.append(box(f"handle_{side}_brace_{i}", (0.006, 0.006, 0.018), (0.018 + i * 0.038, y, 0.0), m["metal"]))
     return parts
 
 
@@ -1333,7 +1424,11 @@ def build_viewmodel_rig(weapon_id, parts_fn, roles, grip_r, grip_l, bones, clips
     if fp:
         viewmodel_sleeves.remove_shared_sleeve(fp[1])
         arm_meshes.append(fp[1])
-    arm_meshes.extend(viewmodel_sleeves.build_team_sleeves(rest, viewmodel_sleeve_material))
+    arm_meshes.extend(
+        viewmodel_sleeves.build_team_sleeves(
+            rest, viewmodel_sleeve_material, viewmodel_sleeve_detail_material
+        )
+    )
 
     for side in (() if fp else ("r", "l")):
         head, _ = rest["hand_" + side]
@@ -1762,6 +1857,15 @@ def blend_parts(m, weapon_id):
     bpy.context.scene.collection.children.link(cutters)
     for o in sources:
         (cutters if o.get("os_material") is None else bpy.context.scene.collection).objects.link(o)
+    if weapon_id == "dual_berettas":
+        for o in sources:
+            if o.name.split(".")[0] in {"slide", "frame"}:
+                # Blender 5.3's second bevel explodes the Boolean-cut geometry.
+                # Retain the design bevel while skipping the broken micro bevel.
+                for modifier in o.modifiers:
+                    if modifier.name == "Bevel_micro":
+                        modifier.show_viewport = False
+                        modifier.show_render = False
     bpy.context.view_layer.update()
     depsgraph = bpy.context.evaluated_depsgraph_get()
     parts = []
@@ -1817,11 +1921,13 @@ def build_weapons():
                            ("zeus", zeus_parts)):
         reset()
         w = join(traced_or(parts_fn, name)(textured_weapon_materials()), name)
+        validate_weapon_length(w, name)
         unwrap(w)
         print("wrote", os.path.relpath(addon.export_glb([w], "weapon", name, assets), ROOT))
     for name, profile in GUNS.items():
         reset()
         w = join(bind_parts(profile, name)(textured_weapon_materials()), name)
+        validate_weapon_length(w, name)
         unwrap(w)
         print("wrote", os.path.relpath(addon.export_glb([w], "weapon", name, assets), ROOT))
     build_viewmodels()
@@ -1916,19 +2022,29 @@ if __name__ == "__main__":
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         build_viewmodels({only[1]})
         sys.exit(0)
-    if only and only[0] == "weapon":  # -- weapon smg lmg: world mesh and viewmodel, nothing else
+    if only and only[0] == "weapon":  # -- weapon <id>: world mesh and viewmodel
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import openstrike_addon as addon
         assets = os.path.join(ROOT, "assets")
-        fns = {"smg": smg_parts, "lmg": lmg_parts, "zeus": zeus_parts}
+        fns = {
+            "shotgun": shotgun_parts,
+            "smg": smg_parts,
+            "lmg": lmg_parts,
+            "m9_bayonet": m9_bayonet_parts,
+            "butterfly": butterfly_parts,
+            "zeus": zeus_parts,
+        }
         for name, fn in (("rifle", rifle_parts), ("glock17", glock17_parts), ("usp_s", usp_s_parts), ("awp", awp_parts)):
             fns[name] = traced_or(fn, name)
         for name, profile in GUNS.items():
             fns[name] = bind_parts(profile, name)
-        names = list(GUNS) + ["rifle", "glock17", "usp_s", "awp"] if only[1:] == ["roster"] else only[1:]
+        names = list(dict.fromkeys(list(GUNS) + [
+            "rifle", "shotgun", "glock17", "usp_s", "awp", "m9_bayonet", "butterfly", "smg", "lmg", "zeus"
+        ])) if only[1:] == ["roster"] else only[1:]
         for name in names:
             reset()
             mesh = join(fns[name](textured_weapon_materials()), name)
+            validate_weapon_length(mesh, name)
             unwrap(mesh)
             print("wrote", os.path.relpath(addon.export_glb([mesh], "weapon", name, assets), ROOT))
         build_viewmodels(set(names))

@@ -47,8 +47,17 @@ def remove_shared_sleeve(mesh_object):
 def _profile(team, bone):
     if bone.startswith("upperarm"):
         if team == "ct":
-            return [(0.0, 0.050), (0.12, 0.052), (0.88, 0.047), (1.0, 0.044)]
+            return [
+                (-0.08, 0.010),
+                (-0.05, 0.030),
+                (0.0, 0.050),
+                (0.12, 0.052),
+                (0.88, 0.047),
+                (1.0, 0.044),
+            ]
         return [
+            (-0.08, 0.010),
+            (-0.05, 0.030),
             (0.0, 0.050),
             (0.32, 0.052),
             (0.36, 0.056),
@@ -61,16 +70,24 @@ def _profile(team, bone):
     if team == "ct":
         return [
             (0.0, 0.044),
-            (0.72, 0.038),
-            (0.84, 0.034),
-            (0.88, 0.038),
-            (0.95, 0.038),
-            (0.98, 0.034),
+            (0.10, 0.042),
+            (0.68, 0.038),
+            (0.74, 0.035),
+            (0.78, 0.038),
+            (0.82, 0.038),
+            (0.86, 0.035),
+            (0.95, 0.035),
+            (0.98, 0.032),
             (1.0, 0.032),
         ]
     return [
         (0.0, 0.044),
-        (0.68, 0.038),
+        (0.10, 0.042),
+        (0.42, 0.039),
+        (0.46, 0.043),
+        (0.51, 0.043),
+        (0.55, 0.039),
+        (0.72, 0.038),
         (0.80, 0.034),
         (0.83, 0.040),
         (0.91, 0.040),
@@ -90,7 +107,7 @@ def _append_tube(vertices, faces, face_uvs, groups, bone, head, tail, profile):
         reference = Vector((0.0, 1.0, 0.0))
     tangent = axis.cross(reference).normalized()
     bitangent = axis.cross(tangent).normalized()
-    radial_segments = 16
+    radial_segments = 24
     rings = []
 
     for t, radius in profile:
@@ -149,7 +166,73 @@ def _append_tube(vertices, faces, face_uvs, groups, bone, head, tail, profile):
     )
 
 
-def _make_variant(team, rest, material):
+def _append_panel(
+    vertices,
+    faces,
+    face_uvs,
+    face_materials,
+    groups,
+    bone,
+    head,
+    tail,
+    *,
+    t,
+    half_length,
+    half_width,
+    radius,
+):
+    axis = (tail - head).normalized()
+    normal = Vector((0.0, -1.0, 0.0))
+    normal -= axis * normal.dot(axis)
+    if normal.length < 1e-5:
+        normal = Vector((0.0, 0.0, 1.0))
+        normal -= axis * normal.dot(axis)
+    normal.normalize()
+    across = axis.cross(normal).normalized()
+    center = head.lerp(tail, t)
+    chamfer = min(0.004, half_length * 0.25, half_width * 0.25)
+    outline = (
+        (-half_length + chamfer, -half_width),
+        (half_length - chamfer, -half_width),
+        (half_length, -half_width + chamfer),
+        (half_length, half_width - chamfer),
+        (half_length - chamfer, half_width),
+        (-half_length + chamfer, half_width),
+        (-half_length, half_width - chamfer),
+        (-half_length, -half_width + chamfer),
+    )
+    panel_vertices = []
+    for depth in (-0.001, 0.002):
+        for along, sideways in outline:
+            radial = radius * math.sqrt(max(0.2, 1.0 - (sideways / radius) ** 2))
+            point = center + axis * along + across * sideways + normal * (radial + depth)
+            panel_vertices.append(len(vertices))
+            vertices.append(tuple(point))
+            groups.setdefault(bone, []).append(panel_vertices[-1])
+
+    uv = tuple((0.5 + along / (2 * half_length), 0.5 + sideways / (2 * half_width))
+               for along, sideways in outline)
+    faces.append(tuple(reversed(panel_vertices[:8])))
+    face_uvs.append(tuple(reversed(uv)))
+    faces.append(tuple(panel_vertices[8:]))
+    face_uvs.append(uv)
+    for index in range(8):
+        next_index = (index + 1) % 8
+        faces.append(
+            (
+                panel_vertices[index],
+                panel_vertices[next_index],
+                panel_vertices[next_index + 8],
+                panel_vertices[index + 8],
+            )
+        )
+        face_uvs.append(
+            (uv[index], uv[next_index], uv[next_index], uv[index])
+        )
+    face_materials.extend([1] * 10)
+
+
+def _make_variant(team, rest, material, detail_material):
     vertices = []
     faces = []
     face_uvs = []
@@ -160,11 +243,54 @@ def _make_variant(team, rest, material):
             profile = _profile(team, bone)
             _append_tube(vertices, faces, face_uvs, groups, bone, head, tail, profile)
 
+    face_materials = [0] * len(faces)
+    if team == "ct":
+        for side in ("l", "r"):
+            bone = f"upperarm_{side}"
+            head, tail = rest[bone]
+            _append_panel(
+                vertices,
+                faces,
+                face_uvs,
+                face_materials,
+                groups,
+                bone,
+                head,
+                tail,
+                t=0.42,
+                half_length=0.034,
+                half_width=0.018,
+                radius=0.048,
+            )
+    else:
+        for side in ("l", "r"):
+            bone = f"lowerarm_{side}"
+            head, tail = rest[bone]
+            _append_panel(
+                vertices,
+                faces,
+                face_uvs,
+                face_materials,
+                groups,
+                bone,
+                head,
+                tail,
+                t=0.34,
+                half_length=0.025,
+                half_width=0.013,
+                radius=0.041,
+            )
+
     mesh_data = bpy.data.meshes.new(f"viewmodel_sleeves_{team}")
     mesh_data.from_pydata(vertices, [], faces)
     mesh_data.update()
+    mesh_data.materials.append(material)
+    mesh_data.materials.append(detail_material)
     uv_layer = mesh_data.uv_layers.new(name="UVMap")
-    for polygon, face_uv in zip(mesh_data.polygons, face_uvs):
+    for polygon, face_uv, material_index in zip(
+        mesh_data.polygons, face_uvs, face_materials
+    ):
+        polygon.material_index = material_index
         for loop_index, uv in zip(polygon.loop_indices, face_uv):
             uv_layer.data[loop_index].uv = uv
 
@@ -174,7 +300,6 @@ def _make_variant(team, rest, material):
     bm.to_mesh(mesh_data)
     bm.free()
 
-    mesh_data.materials.append(material)
     mesh_object = bpy.data.objects.new(f"viewmodel_sleeves_{team}", mesh_data)
     bpy.context.scene.collection.objects.link(mesh_object)
     for bone, vertex_indices in groups.items():
@@ -185,8 +310,10 @@ def _make_variant(team, rest, material):
     return mesh_object
 
 
-def build_team_sleeves(rest, material_factory):
+def build_team_sleeves(rest, material_factory, detail_material_factory):
     return [
-        _make_variant("ct", rest, material_factory("ct")),
-        _make_variant("t", rest, material_factory("t")),
+        _make_variant(
+            "ct", rest, material_factory("ct"), detail_material_factory("ct")
+        ),
+        _make_variant("t", rest, material_factory("t"), detail_material_factory("t")),
     ]

@@ -74,26 +74,11 @@ def _fan(bm, ring, center, layer, weights):
         bm.faces.new((cap, ring[i], ring[(i + 1) % n]))
 
 
-def _round_end(bm, center, y_axis, x_axis, z_axis, radius, segs, layer, weights, base):
-    """Hemisphere on `base`, closing the fingertip."""
-    prev = base
-    origin = Vector(center)
-    for step in (1, 2):
-        ang = step / 3 * (math.pi / 2)
-        nxt = _ring(bm, origin + y_axis * (radius * math.sin(ang)), x_axis, z_axis,
-                    radius * math.cos(ang), radius * math.cos(ang), segs, layer, weights)
-        _bridge(bm, prev, nxt)
-        prev = nxt
-    _fan(bm, prev, origin + y_axis * radius, layer, weights)
-
-
 def _organic_arm(bm, layer, groups, arm):
-    """Sleeve, palm and five fingers as one smooth surface. Radii are a gloved
-    male arm: bicep, elbow, wrist, then the traced finger widths plus 2 mm."""
+    """Build the sleeve surface and return a separately subdivided hand mesh."""
     side = arm["side"]
     g = lambda name: groups[name]
     segs = 16
-    finger_segs = 12
 
     def blend(a, b, t):
         return ((a, 1.0 - t), (b, t))
@@ -149,67 +134,22 @@ def _organic_arm(bm, layer, groups, arm):
         prev = ring
         prev_y = y
 
-    # Palm: round at the wrist, wide and flat across the knuckles.
-    knuckle = arm["knuckle"]
-    hand_y = knuckle - wrist
-    if hand_y.length < 0.02:
-        hand_y = prev_y * 0.06
-    hand_y_n = hand_y.normalized()
-    thin = Vector(arm["palm_facing"]).normalized()
-    wide = hand_y_n.cross(thin)
-    if wide.length < 1e-6:
-        wide = prev_x
-    wide.normalize()
-    if wide.dot(prev_x) < 0.0:
-        wide = -wide
-    thin = wide.cross(hand_y_n).normalized()
-    palm_prev = prev
-    for i in range(1, 5):
-        t = i / 4
-        center = wrist.lerp(knuckle, t)
-        wide_r = 0.030 + (0.046 - 0.030) * t
-        thin_r = 0.027 + (0.016 - 0.027) * t
-        ring = _ring(bm, center, wide, thin, wide_r, thin_r, segs, layer, ((hand_id, 1.0),))
-        _bridge(bm, palm_prev, ring)
-        palm_prev = ring
+    import build_hand
 
-    for fname, pts, width in arm["fingers"]:
-        radius0 = width / 2 + 0.0018
-        roots = [Vector(p) for p in pts]
-        direction = roots[1] - roots[0]
-        if direction.length > 1e-6:
-            roots[0] = roots[0] - direction.normalized() * min(0.014, direction.length * 0.45)
-        taper = (1.12 if fname == "thumb" else 1.05, 0.92, 0.78, 0.62)
-        y = (roots[-1] - roots[0]).normalized()
-        x = y.cross(thin)
-        if x.length < 1e-6:
-            x = wide
-        x.normalize()
-        z = x.cross(y)
-        prev_ring = None
-        tip_radius = radius0 * taper[-1]
-        for i in range(len(roots)):
-            if i + 1 < len(roots) and (roots[i + 1] - roots[i]).length > 1e-6:
-                y = (roots[i + 1] - roots[i]).normalized()
-                x = (x - y * x.dot(y))
-                if x.length < 1e-6:
-                    x = y.cross(thin)
-                x.normalize()
-                z = x.cross(y)
-            bone_i = min(i, 2) + 1
-            bone = f"{fname}_{bone_i:02d}_{side}"
-            if i == 0 or i >= len(roots) - 1:
-                weights = ((g(bone), 1.0),)
-            else:
-                weights = blend(g(f"{fname}_{i:02d}_{side}"), g(bone), 0.5)
-            ring = _ring(bm, roots[i], x, z, radius0 * taper[i], radius0 * taper[i],
-                         finger_segs, layer, weights)
-            if prev_ring is not None:
-                _bridge(bm, prev_ring, ring)
-            prev_ring = ring
-            tip_radius = radius0 * taper[i]
-        _round_end(bm, roots[-1], y, x, z, tip_radius, finger_segs, layer,
-                   ((g(f"{fname}_03_{side}"), 1.0),), prev_ring)
+    finger_paths = {name: [Vector(point) for point in points] for name, points, _ in arm["fingers"]}
+    hand_spec = {"fingers": {
+        name: {"width_m": width} for name, _, width in arm["fingers"]
+    }}
+    return build_hand.mesh_from_paths(
+        side,
+        hand_spec,
+        wrist,
+        elbow,
+        finger_paths,
+        groups,
+        f"fp_hand_{side}",
+        Vector(arm["palm_facing"]),
+    )
 
 
 def _tube(bm, head, tail, radius, group, layer, segs=8, tail_cap=True):
@@ -923,24 +863,36 @@ def for_viewmodel(part_boxes, surfaces=None):
     groups = {bone.name: mesh.vertex_groups.new(name=bone.name).index for bone in rig.data.bones}
     bm = bmesh.new()
     layer = bm.verts.layers.deform.new()
+    hand_meshes = []
     for arm in built:
-        _organic_arm(bm, layer, groups, arm)
+        hand_meshes.append(_organic_arm(bm, layer, groups, arm))
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
     print(f"fp mesh {len(bm.verts)} verts {len(bm.faces)} faces")
     bm.to_mesh(mesh_data)
     bm.free()
-    mesh.parent = rig
-    modifier = mesh.modifiers.new("Armature", 'ARMATURE')
-    modifier.object = rig
+    skinned_meshes = [mesh, *hand_meshes]
+    for skinned_mesh in skinned_meshes:
+        skinned_mesh.parent = rig
+        bpy.ops.object.select_all(action='DESELECT')
+        skinned_mesh.select_set(True)
+        bpy.context.view_layer.objects.active = skinned_mesh
+        modifier = skinned_mesh.modifiers.new("Armature", 'ARMATURE')
+        modifier.object = rig
+        bpy.ops.object.modifier_apply(modifier=modifier.name)
 
     bpy.ops.object.mode_set(mode='OBJECT')
-    bpy.context.view_layer.objects.active = mesh
-    mesh.select_set(True)
-    bpy.ops.object.modifier_apply(modifier="Armature")
+    bpy.ops.object.select_all(action='DESELECT')
+    rig.select_set(True)
     bpy.context.view_layer.objects.active = rig
     bpy.ops.object.mode_set(mode='POSE')
     bpy.ops.pose.armature_apply(selected=False)
     bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.ops.object.select_all(action='DESELECT')
+    for skinned_mesh in skinned_meshes:
+        skinned_mesh.select_set(True)
+    bpy.context.view_layer.objects.active = mesh
+    bpy.ops.object.join()
+    mesh_data = mesh.data
 
     sleeve = bpy.data.materials.get("os_arms_sleeve") or bpy.data.materials.new("os_arms_sleeve")
     glove = bpy.data.materials.get("os_arms_glove") or bpy.data.materials.new("os_arms_glove")

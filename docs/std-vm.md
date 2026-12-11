@@ -11,10 +11,11 @@ Target: CS2 Classic feel. Exact space and offsets must be preserved.
 
 ## Current problems
 
-- Character model, skeleton, and viewmodel are fully broken.
-- Mannequin fallback.
-- Incomplete arms / hands / fingers / sleeves.
-- Impossible to have a proper first-person hold right now.
+- `assets/models/characters/default.glb` is still development mannequin art, not a finished
+  player character.
+- First-person grip, clipping, and animation quality still need visual sign-off across the
+  weapon roster; see [todo-vm.md](todo-vm.md).
+- Upper-body aim/twist is not yet wired into the animation path.
 
 ## Target implementation
 
@@ -45,3 +46,4 @@ vm                 # print current settings
 ```
 
 See `todo-vm.md` for open tasks.
+See [blender-5.3.md](blender-5.3.md) for the authoring and export contract.

@@ -16,17 +16,28 @@ HOLD_SUPPORTS = {"handguard", "foregrip", "magwell", "pump", "two_hand_pistol", 
 
 def check(spec, root=ROOT):
     errs = []
-    for key in ("id", "reference", "ref_image", "scale", "origin_px", "parts"):
+    for key in ("id", "reference", "scale", "origin_px", "parts"):
         if key not in spec:
             errs.append(f"missing top-level '{key}' (copy the shape of assets_src/weapons/ak47.json)")
     if errs:
         return errs
-    img = os.path.join(root, spec["ref_image"])
-    if not os.path.isfile(img):
-        errs.append(f"ref_image not found: {spec['ref_image']} (save the photo there first)")
+    if not isinstance(spec["reference"], str) or not spec["reference"].strip():
+        errs.append("reference must identify the public source or dimensioned drawing")
+    ref_image = spec.get("ref_image")
+    if ref_image:
+        img = os.path.join(root, ref_image)
+        if not os.path.isfile(img):
+            errs.append(f"ref_image not found: {ref_image} (save the photo there first)")
     sc = spec["scale"]
     if not (0.1 < sc.get("length_m", 0) < 2.0):
-        errs.append("scale.length_m must be the real overall length in METRES (e.g. 0.88)")
+        errs.append("scale.length_m must be the measured reference span in METRES (e.g. 0.88)")
+    overall_length = spec.get("overall_length_m")
+    if overall_length is not None and (
+        not isinstance(overall_length, (int, float))
+        or isinstance(overall_length, bool)
+        or not (0.1 < overall_length < 2.0)
+    ):
+        errs.append("overall_length_m must be the assembled model length in METRES (0.1-2.0)")
     if abs(sc.get("px_to", 0) - sc.get("px_from", 0)) < 200:
         errs.append("scale.px_from/px_to must be the gun's two ends in the photo, far apart")
     if spec.get("muzzle", "right") not in ("left", "right"):
@@ -83,6 +94,15 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--self-test":
         good = json.load(open(os.path.join(ROOT, "assets_src/weapons/ak47.json")))
         assert check(good) == [], check(good)
+        reference_only = dict(good)
+        reference_only.pop("ref_image", None)
+        assert check(reference_only) == [], check(reference_only)
+        reference_only["reference"] = ""
+        assert any("reference must identify" in e for e in check(reference_only))
+        assembled = dict(good, overall_length_m=0.9)
+        assert check(assembled) == [], check(assembled)
+        assembled["overall_length_m"] = "0.9"
+        assert any("overall_length_m must" in e for e in check(assembled))
         bad = dict(good, hold=None, parts={"x": {"profile": [[0, 0], [1, 1]], "width": 30, "mat": "gold"}})
         assert len(check(bad)) == 3, check(bad)
         assert len(check(dict(good, hold={"support": "elbow"}))) == 2  # bad support + no source

@@ -7,6 +7,7 @@ The spec is authored by hand from a public reference photo or drawing at real sc
     "scale": {"length_m": 0.838, "px_from": 30, "px_to": 1008},  # known length between two x pixels
     "origin_px": [375, 160],          # grip/trigger x and bore line y: becomes (0, 0)
     "muzzle": "right",                # side of the photo the muzzle points to
+    "bevel_detail": {"micro_segments": 2, "design_segments": 6},  # optional, default hard-surface detail
     "parts": {
       "upper": {"profile": [[262,135], ...], "width": 0.029, "round": 0.0015, "mat": "metal"},
       "barrel": {"tube": [755, 960], "y": 158, "diameter": 0.0165, "mat": "metal"},
@@ -130,6 +131,9 @@ def build(spec_path, out_blend=None):
         spec = json.load(f)
     bpy.ops.wm.read_homefile(use_empty=True)
     col = bpy.context.scene.collection
+    bevel_detail = spec.get("bevel_detail", {})
+    micro_segments = max(1, int(bevel_detail.get("micro_segments", 2)))
+    design_segments = max(1, int(bevel_detail.get("design_segments", 6)))
     s, P = _mapper(spec)
     made = {}
     for name, part in spec["parts"].items():
@@ -193,17 +197,39 @@ def build(spec_path, out_blend=None):
         micro = part.get("micro", 0.0006)
         if rnd > 0 and "profile" in part:
             HS.set_edge_attr(ob, HS.find_edges(ob, min_angle=80), 1.0)
-            HS.hard_surface_stack(ob, micro_width=micro, micro_segments=2, design_width=rnd, design_segments=6)
+            HS.hard_surface_stack(ob, micro_width=micro, micro_segments=micro_segments,
+                                  design_width=rnd, design_segments=design_segments)
         else:
-            HS.hard_surface_stack(ob, micro_width=micro, micro_segments=2)
+            HS.hard_surface_stack(ob, micro_width=micro, micro_segments=micro_segments)
         _guard_bevels(ob)
     bpy.context.view_layer.update()
-    meshes = [o for o in col.objects if o.type == 'MESH']
-    xs = [(o.matrix_world @ Vector(c)).x for o in meshes for c in o.bound_box]
-    zs = [(o.matrix_world @ Vector(c)).z for o in meshes for c in o.bound_box]
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    xs, zs = [], []
+    for ob in col.objects:
+        if ob.type != 'MESH' or ob.get("os_material") is None:
+            continue
+        evaluated = ob.evaluated_get(depsgraph)
+        mesh = evaluated.to_mesh()
+        try:
+            for vertex in mesh.vertices:
+                point = evaluated.matrix_world @ vertex.co
+                xs.append(point.x)
+                zs.append(point.z)
+        finally:
+            evaluated.to_mesh_clear()
+    if not xs:
+        raise ValueError(f"{spec['id']}: trace produced no renderable weapon geometry")
+    length_m = max(xs) - min(xs)
+    expected_m = spec.get("overall_length_m", spec["scale"]["length_m"])
+    error = abs(length_m - expected_m) / expected_m
+    if error > 0.01:
+        raise ValueError(
+            f"{spec['id']}: evaluated length {length_m:.4f} m differs from "
+            f"the documented {expected_m:.4f} m by {error:.1%} (limit 1%)"
+        )
     bpy.context.scene["os_weapon_id"] = spec["id"]
     bpy.context.scene["os_traced"] = True
     if out_blend:
         bpy.ops.wm.save_as_mainfile(filepath=out_blend)
-    return {"id": spec["id"], "parts": len(made), "length_m": round(max(xs) - min(xs), 3),
+    return {"id": spec["id"], "parts": len(made), "length_m": round(length_m, 3),
             "height_m": round(max(zs) - min(zs), 3)}

@@ -3,6 +3,10 @@
   "reference": "FN America, M4A1 product page and side views (https://fnamerica.com/products/rifles/fn-m4a1/); SureFire, SOCOM556-RC2 manufacturer specifications and product image (https://www.surefire.com/socom556-rc2/). The working trace image is a composite reference; the RC2 side silhouette is dimensioned from SureFire's published length and diameter.",
   "ref_image": "assets_src/references/m4a1s/m4a1s_ref.png",
   "notes": "FN M4A1, 14.5 in (368 mm) barrel, adjustable stock at full extension, 33 in (838 mm) overall. SureFire SOCOM556-RC2: 6.4 in (162 mm) overall, 1.5 in (38.1 mm) diameter, adds 3.8 in (97 mm) to the host weapon; assembled length 36.8 in (935 mm). FN sources: https://fnamerica.com/products/rifles/fn-m4a1/ and its two manufacturer side-view images. Suppressor: https://www.surefire.com/socom556-rc2/. Handguard hold follows USMC WTB ART.07 Positions and Slings and the M4 qualification reference listed in docs/viewmodel-arms-research.md.",
+  "bevel_detail": {
+    "micro_segments": 1,
+    "design_segments": 1
+  },
   "scale": {
     "length_m": 0.935,
     "px_from": 20,

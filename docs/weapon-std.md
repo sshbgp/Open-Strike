@@ -22,12 +22,19 @@ Target: real dimensions within ~1%, controlled edge rounding, finished external 
 
 ## Pipeline
 
-1. Reference (studio side photo or technical drawing)
+1. Reference (manufacturer/military dimensional source and a side photo or drawing when available)
 2. Trace into `assets_src/weapons/<id>.json`
-3. Silhouette gate (outline matches reference, length within 1%)
+3. Verify the assembled model length within 1%; use `overall_length_m` when the trace adds a
+   separately dimensioned attachment beyond the reference image span. Use the pixel overlay when
+   a local reference image exists. If it does not, retain the cited source and inspect the
+   silhouette in Blender.
 4. Export world + viewmodel, set sockets, run `ai-test`
 
-Fast path: `tools/dev/weapon_pipeline.sh <id>`
+Fast path: `tools/dev/weapon_pipeline.sh <id>`. It requires Blender 5.3.0 or newer
+and stops on Blender/export errors rather than copying stale outputs.
+
+Blender authoring, axis conventions, GLB export, and validation are standardized in
+[blender-5.3.md](blender-5.3.md).
 
 ## Materials
 

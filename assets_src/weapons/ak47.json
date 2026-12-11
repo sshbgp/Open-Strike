@@ -9,6 +9,10 @@
  "reference": "commons:File:AKM_automatkarbin,_Ryssland_-_7,62x39mm_-_Arm\u00e9museum.jpg (CC BY 4.0, Swedish Army Museum); lower (left-side) view cropped to assets_src/references/ak47/akm_left.jpg. Selector from the upper (right-side) view.",
  "ref_image": "assets_src/references/ak47/akm_left.jpg",
  "notes": "AKM: 880 mm overall, 415 mm barrel, 378 mm sight radius (Wikipedia/Military Wiki). Pixel coords are akm_left.jpg native (2050x650).",
+ "bevel_detail": {
+  "micro_segments": 1,
+  "design_segments": 3
+ },
  "scale": {
   "length_m": 0.88,
   "px_from": 50,

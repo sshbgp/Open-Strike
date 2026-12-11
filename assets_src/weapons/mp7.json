@@ -1,9 +1,9 @@
 {
  "id": "mp7",
- "reference": "commons:File:HK_MP7_Bundeswehr_noBG.png (CC BY-SA 4.0)",
- "notes": "HK MP7A1, 415 mm stock retracted (Wikipedia).",
+ "reference": "HK MP7 performance sheet, dimensions table: MP7A1/A2 420 mm minimum length and 180 mm barrel (https://hk-usa.com/wp-content/uploads/2025/08/904203-Performance-Sheet-MP7-EN.pdf); silhouette: commons:File:HK_MP7_Bundeswehr_noBG.png (CC BY-SA 4.0).",
+ "notes": "HK MP7A1 with stock retracted; length updated to the manufacturer-published 420 mm configuration.",
  "scale": {
-  "length_m": 0.415,
+  "length_m": 0.42,
   "px_from": 100,
   "px_to": 1210
  },

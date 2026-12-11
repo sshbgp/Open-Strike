@@ -1,7 +1,12 @@
 {
  "id": "rifle",
  "reference": "assets_src/references/m4a1_side_PD-USArmy.jpg",
+ "ref_image": "assets_src/references/m4a1_side_PD-USArmy.jpg",
  "notes": "M4A4 = M4 platform, 838 mm, A2-style flash hider (same reference photo).",
+ "bevel_detail": {
+  "micro_segments": 1,
+  "design_segments": 2
+ },
  "scale": {
   "length_m": 0.838,
   "px_from": 30,
