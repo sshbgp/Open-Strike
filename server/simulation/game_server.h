@@ -329,6 +329,10 @@ class GameServer {
 
     void tick(double now);
 
+    // Test hook (cheats only, from the listening client's console): acts on the first human.
+    // tp x y z | hurt n [from_yaw_deg] | killbots | info. Returns a one-line report.
+    [[nodiscard]] std::string debug_command(const std::string& line);
+
     // Full snapshot for tests and trusted diagnostics.
     [[nodiscard]] net::WorldSnapshot build_snapshot() const;
     // Team-level snapshot; the network path uses recipient-specific packet views instead.

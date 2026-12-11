@@ -33,6 +33,11 @@ class ListenServer {
         return running_.load();
     }
 
+    std::string debug(const std::string& line) {
+        std::lock_guard lock(mutex_);
+        return game_.debug_command(line);
+    }
+
     uint32_t add_bot(game::Team team, const std::string& name, bool objective, bool combat = false);
 
   private:

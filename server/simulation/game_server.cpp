@@ -11,6 +11,7 @@
 #include <cmath>
 #include <optional>
 #include <random>
+#include <sstream>
 #include <utility>
 
 static_assert(ose::net::kGrenadeTypes == static_cast<std::uint8_t>(ose::GrenadeType::count));
@@ -2778,6 +2779,61 @@ std::span<const SnapshotPacketView> GameServer::build_snapshot_packet_views() co
             {&session.endpoint, std::span<const uint8_t>{data.data(), data.size()}});
     }
     return snapshot_packet_views_;
+}
+
+} // namespace ose::server
+
+namespace ose::server {
+
+std::string GameServer::debug_command(const std::string& line) {
+    std::istringstream in(line);
+    std::string verb;
+    in >> verb;
+    ClientSession* human = nullptr;
+    for (ClientSession& session : sessions_) {
+        if (!session.bot) {
+            human = &session;
+            break;
+        }
+    }
+    if (human == nullptr) {
+        return "no human player";
+    }
+    if (verb == "tp") {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        in >> x >> y >> z;
+        human->state.position = {x, y, z};
+        human->state.velocity = {};
+        return "teleported";
+    }
+    if (verb == "hurt") {
+        float amount = 10.0f, from_yaw = 0.0f;
+        in >> amount >> from_yaw;
+        const float rad = from_yaw * (kPi / 180.0f);
+        note_damage(*human,
+                    human->state.position + Vec3{std::cos(rad), std::sin(rad), 0.0f} * 100.0f);
+        human->health -= amount;
+        if (human->health <= 0.0f && human->alive) {
+            kill_session(*human, 0, 0);
+        }
+        return "hurt";
+    }
+    if (verb == "killbots") {
+        for (ClientSession& session : sessions_) {
+            if (session.bot && session.alive) {
+                kill_session(session, human->player_id, 0);
+            }
+        }
+        return "bots killed";
+    }
+    if (verb == "info") {
+        std::ostringstream out;
+        out << "pos " << human->state.position.x << ' ' << human->state.position.y << ' '
+            << human->state.position.z << " health " << human->health << " alive " << human->alive
+            << " stamina " << human->state.stamina << " tick " << server_tick_;
+        return out.str();
+    }
+    return "debug verbs: tp hurt killbots info";
 }
 
 } // namespace ose::server

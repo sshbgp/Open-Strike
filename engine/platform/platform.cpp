@@ -573,10 +573,47 @@ void Platform::clear_bindings() {
     }
 }
 
+void Platform::bind_default_if_missing(InputAction action) {
+    if (!impl_ || binding(action) >= 0) {
+        return;
+    }
+    std::array<int, SDL_SCANCODE_COUNT> defaults{};
+    defaults.fill(-1);
+    apply_default_bindings(defaults);
+    const int value = static_cast<int>(action);
+    for (std::size_t key = 0; key < defaults.size(); ++key) {
+        if (defaults[key] == value && impl_->bindings[key] < 0) {
+            impl_->bindings[key] = value;
+        }
+    }
+}
+
 void Platform::reset_bindings() {
     if (impl_) {
         apply_default_bindings(impl_->bindings);
     }
+}
+
+bool Platform::inject_key(const std::string& name, bool down) {
+    const SDL_Scancode scancode = SDL_GetScancodeFromName(name.c_str());
+    if (scancode == SDL_SCANCODE_UNKNOWN) {
+        return false;
+    }
+    SDL_Event event{};
+    event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    event.key.scancode = scancode;
+    event.key.key = SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false);
+    event.key.down = down;
+    event.key.windowID = impl_ ? SDL_GetWindowID(impl_->window) : 0;
+    return SDL_PushEvent(&event);
+}
+
+void Platform::inject_text(const std::string& text) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_TEXT_INPUT;
+    event.text.text = text.c_str();
+    event.text.windowID = impl_ ? SDL_GetWindowID(impl_->window) : 0;
+    SDL_PushEvent(&event); // SDL copies the string for text events
 }
 
 void Platform::set_text_input(bool enabled) {

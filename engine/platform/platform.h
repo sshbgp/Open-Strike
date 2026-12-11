@@ -60,8 +60,13 @@ class Platform {
     [[nodiscard]] int scancode_from_name(std::string_view name, bool layout = false) const;
     void clear_bindings();
     void reset_bindings();
+    // Gives an action its default key when the saved config predates it and the key is free.
+    void bind_default_if_missing(InputAction action);
     void set_relative_mouse(bool enabled);
     void set_text_input(bool enabled);
+    // Automation: synthesize a key press/release by SDL name ("Return", "Tab") or typed text.
+    bool inject_key(const std::string& name, bool down);
+    void inject_text(const std::string& text);
     void set_title(const std::string& title);
 
     // Optional raw SDL_Event forwarding (pointer is `const SDL_Event*`). Used by

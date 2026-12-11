@@ -426,6 +426,8 @@ int main(int argc, char** argv) {
     bool settings_open = false;
     bool console_open = start_console;
     bool chat_open = false;
+    std::string pending_key_up; // key_tap releases a few frames later
+    int pending_key_frames = 0;
     bool chat_team = false;
     bool chat_fresh = false;
     std::string chat_text;
@@ -2437,6 +2439,38 @@ int main(int argc, char** argv) {
                                      c.print("say_team: online only, 1-80 plain characters");
                                  }
                              });
+    // Automation (cheats): sv_debug <tp|hurt|killbots|info ...> acts on the listen server;
+    // key_tap/key_down/key_up <SDL name> and type <text> synthesize input.
+    console.register_command("sv_debug", "Listen-server test hook",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 if (!need_cheats(c) || !listen) {
+                                     return;
+                                 }
+                                 std::string line;
+                                 for (std::size_t i = 1; i < args.size(); ++i) {
+                                     line += (i > 1 ? " " : "") + args[i];
+                                 }
+                                 c.print(listen->debug(line));
+                             });
+    console.register_command(
+        "key_tap", "Synthesize a key press", [&](Console& c, const std::vector<std::string>& args) {
+            if (!need_cheats(c) || args.size() < 2 || !platform.inject_key(args[1], true)) {
+                return;
+            }
+            pending_key_up = args[1];
+            pending_key_frames = 4;
+        });
+    console.register_command("type", "Synthesize typed text",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 if (!need_cheats(c)) {
+                                     return;
+                                 }
+                                 std::string text;
+                                 for (std::size_t i = 1; i < args.size(); ++i) {
+                                     text += (i > 1 ? " " : "") + args[i];
+                                 }
+                                 platform.inject_text(text);
+                             });
     console.register_command("exit", "Exit the game",
                              [&](Console&, const std::vector<std::string>&) { running = false; });
     console.register_command("menu", "Leave the match and return to the main menu",
@@ -2450,6 +2484,7 @@ int main(int argc, char** argv) {
     // Configs saved before sv_cheats stopped being archived carry `sv_cheats 1`; like CS, the
     // saved config never turns cheats on. autoexec.cfg (written by the player) still may.
     (void)console.set_cvar("sv_cheats", "0", true);
+    platform.bind_default_if_missing(InputAction::chat);
     (void)console.set_cvar("cl_bind_layout", "1", true); // from here, binds are layout names
     std::string autoexec_error;
     if (!console.exec_file(autoexec_path.string(), autoexec_error, true) &&
@@ -2544,7 +2579,7 @@ int main(int argc, char** argv) {
                     ? rig->clips[static_cast<std::size_t>(clip)].name
                     : "";
             return std::format(
-                R"({{"ok":true,"map":{},"pos":[{:.2f},{:.2f},{:.2f}],"vel":[{:.2f},{:.2f},{:.2f}],"grounded":{},"yaw":{:.2f},"pitch":{:.2f},"health":{:.0f},"weapon":{},"ammo":{},"reserve":{},"viewmodel_clip":{},"viewmodel_time":{:.3f},"dropped":[{}],"grenades":[{},{},{},{},{},{}],"server_grenades":{},"flash":{:.2f},"armor":{:.0f},"money":{}}})",
+                R"({{"ok":true,"map":{},"pos":[{:.2f},{:.2f},{:.2f}],"vel":[{:.2f},{:.2f},{:.2f}],"grounded":{},"yaw":{:.2f},"pitch":{:.2f},"health":{:.0f},"weapon":{},"ammo":{},"reserve":{},"viewmodel_clip":{},"viewmodel_time":{:.3f},"dropped":[{}],"grenades":[{},{},{},{},{},{}],"server_grenades":{},"flash":{:.2f},"armor":{:.0f},"money":{},"net_health":{:.0f},"net_alive":{},"net_stamina":{:.1f},"net_damage_serial":{},"chat_open":{},"chat_team":{},"arrows":{}}})",
                 net::json_quote(map_path), state.position.x, state.position.y, state.position.z,
                 state.velocity.x, state.velocity.y, state.velocity.z,
                 state.grounded ? "true" : "false", yaw_degrees, pitch_degrees, local_health,
@@ -2554,7 +2589,12 @@ int main(int argc, char** argv) {
                 me != nullptr ? me->grenades[2] : 0, me != nullptr ? me->grenades[3] : 0,
                 me != nullptr ? me->grenades[4] : 0, me != nullptr ? me->grenades[5] : 0,
                 network ? network->latest_grenades().size() : 0, grenades.flash,
-                network ? network->armor() : 0.0f, network ? network->money() : 0);
+                network ? network->armor() : 0.0f, network ? network->money() : 0,
+                me != nullptr ? me->health : -1.0f, me != nullptr && me->alive ? "true" : "false",
+                me != nullptr ? me->stamina : 0.0f, me != nullptr ? me->damage_serial : 0,
+                chat_open ? "true" : "false", chat_team ? "true" : "false",
+                std::ranges::count_if(damage_arrows,
+                                      [](const auto& a) { return a.until > now_seconds(); }));
         }
         std::size_t before = console.output().size();
         const bool ok = console.execute(line);
@@ -2571,6 +2611,10 @@ int main(int argc, char** argv) {
     double next_frame_time = now_seconds();
     while (running) {
         control.poll(control_handler);
+        if (!pending_key_up.empty() && --pending_key_frames <= 0) {
+            (void)platform.inject_key(pending_key_up, false);
+            pending_key_up.clear();
+        }
         const bool ui_frame =
             settings_open || console_open || main_menu_open || pause_open || chat_open;
         float fps_limit = ui_frame ? console.get_float("fps_max_ui", 144.0f)

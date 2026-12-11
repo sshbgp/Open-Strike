@@ -826,3 +826,16 @@ subdivision or bevel with weighted normals, no visible flat slabs. Keep every vi
 - `rebuy` repeats last round's purchases (online).
 - Tests: `Protocol.ChatRoundTripsAndRejectsBadText`; the server-side chat rate limit and team filter
   have no test. `ai-test` -> 569 passed.
+
+### Automated in-game test hooks (2026-12-12)
+
+- With `sv_cheats 1` in a listen game, the control port (`briscard_ctl.py game "<line>"`) accepts:
+  `sv_debug tp x y z | hurt n [from_yaw] | killbots | info` (acts on the first human in the listen
+  server), `key_tap <SDL key name>` (held 4 frames) and `type <text>`. `state` now also returns
+  `net_health`, `net_alive`, `net_stamina`, `net_damage_serial`, `arrows`, `chat_open`, `chat_team`.
+- Verified live (de_small, 8 bots, 1600x900): Enter opens chat, Tab switches [ALL]/[TEAM], Enter sends and
+  the line shows at the left of the HUD with its [Team] tag, Esc closes; `sv_debug hurt` draws the red
+  arrow and edge tint (serial +1, health 90); a 500-unit drop kills (fall damage); `rebuy` repeats
+  purchases; no hit marker. Saved configs that predate the `chat` action now get Enter bound on load
+  (`Platform::bind_default_if_missing`); before this the key was unbound for existing users.
+- Not yet checked live: friendly fire, smoke holes drawn, round-over panel, stamina feel, spectating.
