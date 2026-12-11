@@ -17,7 +17,7 @@
 namespace ose::net {
 
 inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
-inline constexpr uint8_t kProtocolVersion = 23;
+inline constexpr uint8_t kProtocolVersion = 24;
 inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
 inline constexpr std::size_t kMaxPlayerNameBytes = 10;
 inline constexpr uint32_t kSerialHalfRange = 0x80000000u;
@@ -181,6 +181,7 @@ struct ThrowRequest {
 };
 
 inline constexpr uint8_t kMaxGrenadesPerSnapshot = 32;
+inline constexpr uint8_t kMaxSmokeHolesPerSnapshot = 16;
 enum class GrenadeState : uint8_t {
     flying = 0,
     exploded = 1,
@@ -194,6 +195,12 @@ struct GrenadeSnapshot {
     GrenadeState state = GrenadeState::flying;
     Vec3 position{};
     uint32_t thrower_id = 0;
+};
+
+// A temporary gap in a smoke cloud (bullet or HE blast); clients cut the cloud away there.
+struct SmokeHoleSnapshot {
+    Vec3 position{};
+    float radius = 0.0f;
 };
 
 struct BuyRequest {
@@ -343,6 +350,7 @@ struct WorldSnapshot {
     std::vector<PlayerSnapshot> players;
     std::vector<DroppedWeaponSnapshot> dropped;
     std::vector<GrenadeSnapshot> grenades;
+    std::vector<SmokeHoleSnapshot> smoke_holes;
 };
 
 class ByteWriter {

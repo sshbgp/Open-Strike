@@ -55,8 +55,10 @@ bool GrenadeSystem::start_network_throw(double now, GameAudio& audio) {
 }
 
 void GrenadeSystem::sync_network(const std::vector<net::GrenadeSnapshot>& snapshot,
-                                 GameAudio& audio) {
+                                 GameAudio& audio,
+                                 const std::vector<net::SmokeHoleSnapshot>& holes) {
     networked_ = true;
+    holes_ = holes;
     const auto listed = [&snapshot](uint16_t id) {
         return std::ranges::any_of(snapshot,
                                    [id](const net::GrenadeSnapshot& g) { return g.id == id; });
@@ -220,7 +222,12 @@ void GrenadeSystem::append_render(RenderMesh& mesh, const Vec3& right, const Vec
             const float shade =
                 (0.30f + hash01(i, salt + 5) * 0.06f) * (0.85f + 0.15f * (z + 0.7f) / 1.6f);
             const float size = (38.0f + hash01(i, salt + 6) * 26.0f) * (0.4f + 0.6f * bloom) * fade;
-            if (size > 1.0f) {
+            const Vec3 puff = cloud.position + offset;
+            const bool cut =
+                std::ranges::any_of(holes_, [&puff](const net::SmokeHoleSnapshot& hole) {
+                    return length(puff - hole.position) < hole.radius;
+                });
+            if (size > 1.0f && !cut) {
                 append_effect_puff(mesh, cloud.position + offset, right, up,
                                    Vec3{shade, shade, shade * 1.03f}, size);
             }

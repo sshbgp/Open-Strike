@@ -259,6 +259,7 @@ GameServer::GameServer(GameServerConfig config, MovementRules rules, CollisionWo
         snapshot_scratch_[i].players.reserve(config_.max_clients);
         snapshot_scratch_[i].dropped.reserve(DroppedWeapons::kMaxDropped);
         snapshot_scratch_[i].grenades.reserve(net::kMaxGrenadesPerSnapshot);
+        snapshot_scratch_[i].smoke_holes.reserve(net::kMaxSmokeHolesPerSnapshot);
         snapshot_buffers_[i].reserve(16 * 1024);
     }
     map_hash_ = collision_fingerprint(world_);
@@ -2488,6 +2489,14 @@ void GameServer::build_snapshot_into(net::WorldSnapshot& snapshot) const {
         g.position = live.grenade.position;
         g.thrower_id = live.thrower_id;
         snapshot.grenades[i] = g;
+    }
+    // The newest holes win when more than the packet can carry are open.
+    const std::size_t hole_count =
+        std::min<std::size_t>(smoke_holes_.size(), net::kMaxSmokeHolesPerSnapshot);
+    snapshot.smoke_holes.resize(hole_count);
+    for (std::size_t i = 0; i < hole_count; ++i) {
+        const SmokeHole& hole = smoke_holes_[smoke_holes_.size() - hole_count + i];
+        snapshot.smoke_holes[i] = {hole.position, hole.radius};
     }
 }
 

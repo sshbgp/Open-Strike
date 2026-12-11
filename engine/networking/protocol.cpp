@@ -442,6 +442,13 @@ void serialize_snapshot(const WorldSnapshot& snapshot, std::vector<uint8_t>& out
         writer.vec3(g.position);
         writer.u32(g.thrower_id);
     }
+    const auto holes = static_cast<uint8_t>(
+        std::min<std::size_t>(snapshot.smoke_holes.size(), kMaxSmokeHolesPerSnapshot));
+    writer.u8(holes);
+    for (uint8_t i = 0; i < holes; ++i) {
+        writer.vec3(snapshot.smoke_holes[i].position);
+        writer.f32(snapshot.smoke_holes[i].radius);
+    }
 }
 
 bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot) {
@@ -579,6 +586,18 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
             return false;
         }
         g.state = static_cast<GrenadeState>(state);
+    }
+    uint8_t holes = 0;
+    if (!reader.u8(holes) || holes > kMaxSmokeHolesPerSnapshot) {
+        return false;
+    }
+    parsed.smoke_holes.resize(holes);
+    for (SmokeHoleSnapshot& hole : parsed.smoke_holes) {
+        if (!reader.finite_vec3(hole.position) || !reader.f32(hole.radius) ||
+            !bounded_world_position(hole.position) || !finite_float(hole.radius) ||
+            hole.radius < 0.0f || hole.radius > 256.0f) {
+            return false;
+        }
     }
     if (!reader.at_end()) {
         return false;

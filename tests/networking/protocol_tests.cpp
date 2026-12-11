@@ -793,3 +793,20 @@ TEST(Protocol, ReplayWindowBoundaryAndUint32Wrap) {
     EXPECT_FALSE(bounded.accept(164));
     EXPECT_TRUE(bounded.accept(163));
 }
+
+namespace {
+TEST(Protocol, SmokeHolesRoundTripAndRejectBadRadius) {
+    WorldSnapshot snapshot;
+    snapshot.smoke_holes = {{{10.0f, 20.0f, 30.0f}, 14.0f}, {{-5.0f, 0.0f, 8.0f}, 110.0f}};
+    const std::vector<uint8_t> bytes = serialize_snapshot(snapshot);
+    WorldSnapshot decoded;
+    ASSERT_TRUE(deserialize_snapshot(bytes, decoded));
+    ASSERT_EQ(decoded.smoke_holes.size(), 2u);
+    EXPECT_EQ(decoded.smoke_holes[1].radius, 110.0f);
+    EXPECT_EQ(decoded.smoke_holes[0].position.z, 30.0f);
+
+    snapshot.smoke_holes[0].radius = 5000.0f; // larger than any real gap
+    WorldSnapshot rejected;
+    EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), rejected));
+}
+} // namespace

@@ -758,8 +758,8 @@ subdivision or bevel with weighted normals, no visible flat slabs. Keep every vi
 - A bullet through a smoke cloud opens a 14-unit gap for 1 s; an HE blast inside one clears a
   110-unit gap for 3 s. The server keeps up to 64 holes (`smoke_holes_`) and `smoke_blocks_sight`
   takes them into account for bot sight and flash visibility. Tested in `SmokeHoles`.
-- Not done: clients do not see the holes (no snapshot field yet), so the visual cloud still looks
-  whole. A hole entity in the snapshot and a render cut-out are the next step.
+- Clients see them: snapshots carry up to 16 holes (protocol version 24) and the smoke renderer drops
+  puffs inside a hole. Round trip tested; the drawn result was not looked at in game.
 - `ai-test` -> 563 passed.
 
 ### Hit marker removed, fall damage added (2026-12-11)

@@ -34,7 +34,8 @@ class GrenadeSystem {
     std::vector<Detonation> update(float dt, const CollisionWorld& world, GameAudio& audio);
     // Online: the server simulates grenades. Mirrors its latest list (positions, explosions,
     // smoke clouds) and plays the sounds; nothing is simulated locally.
-    void sync_network(const std::vector<net::GrenadeSnapshot>& snapshot, GameAudio& audio);
+    void sync_network(const std::vector<net::GrenadeSnapshot>& snapshot, GameAudio& audio,
+                      const std::vector<net::SmokeHoleSnapshot>& holes = {});
     // Online throw: plays the throw and starts the local cooldowns; the server decides the rest.
     bool start_network_throw(double now, GameAudio& audio);
     // False shortly after a throw (the server rejects gun fire then too).
@@ -59,6 +60,7 @@ class GrenadeSystem {
     };
     std::vector<Grenade> flying_;
     std::vector<Cloud> clouds_;
+    std::vector<net::SmokeHoleSnapshot> holes_; // gaps cut out of the drawn smoke
     std::vector<Blast> blasts_;
     double next_throw_ = 0.0;
     double next_attack_ = 0.0;

@@ -156,6 +156,9 @@ class NetworkClient {
     [[nodiscard]] const std::vector<PlayerSnapshot>& latest_players() const {
         return latest_players_;
     }
+    [[nodiscard]] const std::vector<SmokeHoleSnapshot>& latest_smoke_holes() const {
+        return latest_smoke_holes_;
+    }
     [[nodiscard]] const std::vector<GrenadeSnapshot>& latest_grenades() const {
         return latest_grenades_;
     }
@@ -242,6 +245,7 @@ class NetworkClient {
     std::vector<PlayerSnapshot> latest_players_;
     std::vector<DroppedWeaponSnapshot> latest_dropped_;
     std::vector<GrenadeSnapshot> latest_grenades_;
+    std::vector<SmokeHoleSnapshot> latest_smoke_holes_;
     uint32_t next_throw_sequence_ = 1;
     uint8_t active_weapon_ = 0xFF;
     uint8_t primary_weapon_ = 0xFF;

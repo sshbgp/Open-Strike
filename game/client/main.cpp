@@ -2855,7 +2855,8 @@ int main(int argc, char** argv) {
         if (network) {
             network->receive(now);
             console.set_connected(network->welcome_received());
-            grenades.sync_network(network->latest_grenades(), game_audio);
+            grenades.sync_network(network->latest_grenades(), game_audio,
+                                  network->latest_smoke_holes());
             if (const net::PlayerSnapshot* me = network->local_player()) {
                 if (last_flash_serial >= 0 && me->flash_serial != last_flash_serial) {
                     grenades.blind(static_cast<float>(me->flash_amount) / 255.0f);

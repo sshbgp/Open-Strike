@@ -340,6 +340,7 @@ void NetworkClient::receive(double now) {
         latest_players_ = snapshot.players;
         latest_dropped_ = snapshot.dropped;
         latest_grenades_ = snapshot.grenades;
+        latest_smoke_holes_ = snapshot.smoke_holes;
         ++snapshots_received_;
 
         round_phase_ = snapshot.round_phase;
