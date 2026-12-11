@@ -359,3 +359,30 @@ TEST(FallDamage, SafeSpeedIsHarmlessAndLethalSpeedKills) {
     EXPECT_NEAR(ose::fall_damage((ose::kFallSafeSpeed + ose::kFallFatalSpeed) * 0.5f), 50.0f,
                 1.0e-3f);
 }
+
+TEST(Stamina, HardLandingsAndJumpsAddStaminaThatDrains) {
+    ose::MovementRules rules = ose::make_movement_rules();
+    ose::Movement movement{rules};
+    ose::CollisionWorld world;
+    world.add_box({{-500.0f, -500.0f, -10.0f}, {500.0f, 500.0f, 0.0f}});
+    ose::MovementState state;
+    state.position = {0.0f, 0.0f, 0.0f};
+    ose::MovementInput idle;
+    EXPECT_EQ(movement.step(state, idle, world).state.stamina, 0.0f);
+
+    ose::MovementInput jump;
+    jump.jump = true;
+    const ose::MovementStep jumped = movement.step(state, jump, world);
+    EXPECT_TRUE(jumped.jumped);
+    EXPECT_GT(jumped.state.stamina, 10.0f);
+
+    // Standing still drains it back to zero.
+    ose::MovementState tired = jumped.state;
+    tired.grounded = true;
+    tired.velocity = {};
+    tired.position = {0.0f, 0.0f, 0.0f};
+    for (int i = 0; i < 256; ++i) {
+        tired = movement.step(tired, idle, world).state;
+    }
+    EXPECT_EQ(tired.stamina, 0.0f);
+}

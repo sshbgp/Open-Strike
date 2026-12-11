@@ -371,6 +371,7 @@ void serialize_snapshot(const WorldSnapshot& snapshot, std::vector<uint8_t>& out
         writer.f32(player.health);
         writer.f32(player.armor);
         writer.f32(player.ducking);
+        writer.f32(player.stamina);
         writer.u8(player.team);
         writer.boolean(player.alive);
         writer.u32(static_cast<uint32_t>(player.money));
@@ -503,7 +504,7 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
         if (!reader.u32(player.player_id) || !reader.string(player.name, 10) ||
             !reader.finite_vec3(player.position) || !reader.finite_vec3(player.velocity) ||
             !reader.f32(player.health) || !reader.f32(player.armor) ||
-            !reader.f32(player.ducking) || !reader.u8(player.team) ||
+            !reader.f32(player.ducking) || !reader.f32(player.stamina) || !reader.u8(player.team) ||
             !reader.boolean(player.alive) || !reader.u32(money) ||
             !reader.u8(player.active_weapon) || !reader.u8(player.primary_weapon) ||
             !reader.u8(player.secondary_weapon) || !reader.u8(player.equipment_weapon) ||
@@ -522,6 +523,7 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
             std::abs(player.velocity.y) > 3500.0f || std::abs(player.velocity.z) > 3500.0f ||
             !finite_float(player.armor) || player.armor < 0.0f || player.armor > 100.0f ||
             !finite_float(player.ducking) || player.ducking < 0.0f || player.ducking > 1.0f ||
+            !finite_float(player.stamina) || player.stamina < 0.0f || player.stamina > 80.0f ||
             player.team > 2 ||
             (flags & ~static_cast<uint8_t>((1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) |
                                            (1u << 4) | (1u << 5) | (1u << 6))) != 0 ||

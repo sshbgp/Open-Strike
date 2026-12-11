@@ -12,6 +12,7 @@ namespace {
     snapshot.position = state.position;
     snapshot.velocity = state.velocity;
     snapshot.ducking = state.ducking;
+    snapshot.stamina = state.stamina;
     snapshot.grounded = state.grounded;
     snapshot.jump_held = state.jump_held;
     snapshot.last_processed_command = last_processed;

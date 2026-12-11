@@ -17,7 +17,7 @@
 namespace ose::net {
 
 inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
-inline constexpr uint8_t kProtocolVersion = 22;
+inline constexpr uint8_t kProtocolVersion = 23;
 inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
 inline constexpr std::size_t kMaxPlayerNameBytes = 10;
 inline constexpr uint32_t kSerialHalfRange = 0x80000000u;
@@ -297,6 +297,7 @@ struct PlayerSnapshot {
     float health = 100.0f;
     float armor = 0.0f;
     float ducking = 0.0f;
+    float stamina = 0.0f; // movement stamina, 0..80
     bool grounded = true;
     bool jump_held = false;
     uint8_t team = 0; // 0 none, 1 terrorists, 2 counter-terrorists

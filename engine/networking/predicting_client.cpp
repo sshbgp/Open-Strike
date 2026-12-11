@@ -100,6 +100,7 @@ void PredictingClient::apply_snapshot(const WorldSnapshot& snapshot) {
     state_.position = authoritative->position;
     state_.velocity = authoritative->velocity;
     state_.ducking = authoritative->ducking;
+    state_.stamina = authoritative->stamina;
     state_.grounded = authoritative->grounded;
     state_.jump_held = authoritative->jump_held;
 

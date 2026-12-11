@@ -769,3 +769,13 @@ subdivision or bevel with weighted normals, no visible flat slabs. Keep every vi
   lethal at 922.5 u/s (`fall_damage` in `movement.h`); armor does not reduce it, a fatal fall is a
   suicide (no kill credit). The formula is tested in `FallDamage`; the server hook itself has no
   end-to-end test. `ai-test` -> 564 passed.
+
+### Stamina (2026-12-11)
+
+- `MovementState::stamina` (0..80): a jump adds 0.08 x jump speed, a landing adds 0.05 x downward
+  speed, it drains at 60 per second. While grounded it scales ground speed by (1 - stamina/100)^2;
+  a jump with stamina is lower by (1 - stamina/100). Airborne strafing is not slowed, so the ideal
+  strafe-jump gain measurement still holds. Sent in each player snapshot (protocol version 23) and
+  restored on reconciliation. Test: `Stamina`. `ai-test` -> 565 passed.
+- Still open: ladders are minimal, the client does not draw smoke holes, no client/server spray
+  match test yet.

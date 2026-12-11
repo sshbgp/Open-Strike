@@ -177,6 +177,12 @@ MovementStep Movement::step(const MovementState& state, const MovementInput& inp
     if (out.state.grounded && out.state.ducking > 0.0f) {
         wish_speed *= 1.0f - (1.0f - rules_.duck_speed_factor) * out.state.ducking;
     }
+    out.state.stamina =
+        std::clamp(out.state.stamina - rules_.stamina_recovery * dt, 0.0f, rules_.stamina_max);
+    if (out.state.grounded && out.state.stamina > 0.0f) { // airborne strafing is not slowed
+        const float fresh = 1.0f - out.state.stamina / 100.0f;
+        wish_speed *= fresh * fresh;
+    }
 
     // Source execution order: half gravity -> jump -> friction -> accelerate ->
     // move -> categorize -> remaining half gravity. Jumping must happen before
@@ -199,6 +205,10 @@ MovementStep Movement::step(const MovementState& state, const MovementInput& inp
         } else {
             out.state.velocity.z += rules_.jump_velocity;
         }
+        out.state.velocity.z *= 1.0f - out.state.stamina / 100.0f; // a tired jump is lower
+        out.state.stamina =
+            std::min(rules_.stamina_max,
+                     out.state.stamina + rules_.stamina_jump_cost * out.state.velocity.z);
         out.state.grounded = false;
         out.jumped = true;
     }
@@ -270,6 +280,11 @@ MovementStep Movement::step(const MovementState& state, const MovementInput& inp
     }
 
     out.landed = !was_grounded && out.state.grounded;
+    if (out.landed) {
+        out.state.stamina =
+            std::min(rules_.stamina_max, out.state.stamina + rules_.stamina_land_cost *
+                                                                 std::max(0.0f, -state.velocity.z));
+    }
     if (!out.state.grounded) {
         out.ground_normal = {0.0f, 0.0f, 1.0f};
     }

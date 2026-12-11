@@ -54,6 +54,7 @@ void hide_enemy_snapshot_state(net::PlayerSnapshot& player, bool audible) {
         player.position = {};
         player.velocity = {};
         player.ducking = 0.0f;
+        player.stamina = 0.0f;
         player.grounded = false;
         player.active_weapon = 0xFF;
         player.ammo = 0;
@@ -2433,6 +2434,7 @@ void GameServer::build_snapshot_into(net::WorldSnapshot& snapshot) const {
         player.health = session.health;
         player.armor = session.armor;
         player.ducking = session.state.ducking;
+        player.stamina = session.state.stamina;
         player.grounded = session.state.grounded;
         player.jump_held = session.state.jump_held;
         player.team = static_cast<uint8_t>(session.team);

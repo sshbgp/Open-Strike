@@ -36,6 +36,12 @@ struct MovementRules {
     float standing_eye_height = 64.0f;
     float crouched_eye_height = 46.0f;
     float step_height = 18.0f; // maximum automatic stair step (units)
+    // Stamina: jumping and landing hard add to it, it slows you and weakens the next jump, and it
+    // drains over time. Standing jumps with no stamina are unchanged.
+    float stamina_max = 80.0f;
+    float stamina_jump_cost = 0.08f; // per unit of jump speed
+    float stamina_land_cost = 0.05f; // per unit of downward landing speed
+    float stamina_recovery = 60.0f;  // per second
 
     float fixed_dt = 1.0f / 128.0f;
 };
@@ -48,6 +54,7 @@ struct MovementState {
     bool grounded = true;
     bool jump_held = false;
     float ducking = 0.0f; // 0 = standing, 1 = fully ducked
+    float stamina = 0.0f; // 0 = fresh; see MovementRules::stamina_*
 };
 
 struct MovementStep {
