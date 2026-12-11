@@ -1,0 +1,202 @@
+{
+ "id": "galil",
+ "reference": "IWI Galil AR 5.56x45 mm. Small Arms Survey, Galil (& close derivatives), p. 1: 987 mm stock extended / 742 mm folded. https://www.smallarmssurvey.org/sites/default/files/SAS_weapons-assault-rifles-Galil.pdf. Side silhouette reference: assets_src/references/galil/556-mm-automaat-Galil-AR-1.jpg.",
+ "ref_image": "assets_src/references/galil/556-mm-automaat-Galil-AR-1.jpg",
+ "notes": "Galil AR, not Galil ACE. Trace uses the extended side-folding stock configuration and the PDF's 987 mm overall length.",
+ "scale": {
+  "length_m": 0.987,
+  "px_from": 39,
+  "px_to": 628
+ },
+ "origin_px": [
+  264,
+  195
+ ],
+ "muzzle": "right",
+ "parts": {
+  "stock": {
+   "profile": [
+    [40, 149],
+    [58, 148],
+    [83, 157],
+    [187, 159],
+    [194, 170],
+    [187, 184],
+    [78, 182],
+    [62, 194],
+    [53, 211],
+    [43, 217],
+    [38, 207]
+   ],
+   "width": 0.04,
+   "round": 0.003,
+   "mat": "metal"
+  },
+  "receiver": {
+   "profile": [
+    [191, 142],
+    [355, 141],
+    [362, 151],
+    [360, 173],
+    [347, 183],
+    [321, 193],
+    [268, 190],
+    [246, 187],
+    [231, 179],
+    [193, 179]
+   ],
+   "width": 0.036,
+   "round": 0.002,
+   "mat": "metal"
+  },
+  "carry_handle": {
+   "profile": [
+    [199, 133],
+    [214, 125],
+    [345, 125],
+    [357, 135],
+    [355, 143],
+    [211, 145],
+    [199, 141]
+   ],
+   "width": 0.025,
+   "round": 0.002,
+   "mat": "metal"
+  },
+  "rear_sight": {
+   "profile": [
+    [198, 123],
+    [205, 115],
+    [213, 115],
+    [217, 134],
+    [204, 134]
+   ],
+   "width": 0.014,
+   "mat": "metal"
+  },
+  "charging_handle": {
+   "profile": [
+    [267, 129],
+    [277, 126],
+    [282, 130],
+    [278, 137],
+    [267, 136]
+   ],
+   "width": 0.01,
+   "mat": "metal"
+  },
+  "handguard": {
+   "profile": [
+    [359, 135],
+    [446, 136],
+    [451, 145],
+    [450, 177],
+    [440, 185],
+    [364, 184]
+   ],
+   "width": 0.05,
+   "round": 0.004,
+   "mat": "polymer",
+   "cuts": [
+    [373, 147, 435, 149, 0.002, 1],
+    [373, 155, 435, 157, 0.002, 1],
+    [373, 163, 435, 165, 0.002, 1],
+    [373, 171, 435, 173, 0.002, 1]
+   ]
+  },
+  "barrel": {
+   "tube": [449, 603],
+   "y": 162,
+   "diameter": 0.018,
+   "mat": "metal"
+  },
+  "front_sight_gas_block": {
+   "profile": [
+    [493, 139],
+    [500, 124],
+    [508, 120],
+    [515, 124],
+    [519, 159],
+    [512, 165],
+    [496, 162]
+   ],
+   "width": 0.022,
+   "round": 0.001,
+   "mat": "metal"
+  },
+  "front_sight_post": {
+   "profile": [
+    [501, 115],
+    [506, 108],
+    [510, 115],
+    [509, 130],
+    [502, 130]
+   ],
+   "width": 0.008,
+   "mat": "metal"
+  },
+  "muzzle_device": {
+   "tube": [601, 628],
+   "y": 162,
+   "diameter": 0.025,
+   "mat": "metal"
+  },
+  "grip": {
+   "profile": [
+    [198, 177],
+    [232, 179],
+    [229, 203],
+    [217, 236],
+    [207, 240],
+    [191, 233],
+    [199, 209]
+   ],
+   "width": 0.032,
+   "round": 0.004,
+   "mat": "polymer"
+  },
+  "magazine": {
+   "profile": [
+    [277, 185],
+    [307, 185],
+    [319, 202],
+    [335, 247],
+    [335, 269],
+    [327, 277],
+    [315, 266],
+    [304, 232],
+    [291, 207],
+    [278, 196]
+   ],
+   "width": 0.03,
+   "round": 0.002,
+   "mat": "metal"
+  },
+  "trigger_guard": {
+   "profile": [
+    [233, 185],
+    [241, 185],
+    [246, 199],
+    [270, 202],
+    [277, 191],
+    [283, 193],
+    [278, 207],
+    [243, 207],
+    [237, 202]
+   ],
+   "width": 0.014,
+   "mat": "metal"
+  },
+  "trigger": {
+   "profile": [
+    [250, 188],
+    [256, 189],
+    [260, 199],
+    [256, 201],
+    [252, 197]
+   ],
+   "width": 0.006,
+   "mat": "metal"
+  }
+ }
+}

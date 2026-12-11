@@ -1,0 +1,19 @@
+{
+  "asset": {"version": "2.0", "generator": "Open-Strike original blockout crate"},
+  "scene": 0,
+  "scenes": [{"nodes": [0]}],
+  "nodes": [{"mesh": 0}],
+  "materials": [{"name": "crate", "pbrMetallicRoughness": {"baseColorFactor": [0.55, 0.36, 0.20, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.9}}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2, "material": 0}]}],
+  "buffers": [{"uri": "data:application/octet-stream;base64,AAAAQgAAAAAAAADCAAAAQgAAAAAAAABCAAAAQgAAgEIAAABCAAAAQgAAgEIAAADCAAAAwgAAAAAAAADCAAAAwgAAgEIAAADCAAAAwgAAgEIAAABCAAAAwgAAAAAAAABCAAAAwgAAgEIAAADCAAAAwgAAgEIAAABCAAAAQgAAgEIAAABCAAAAQgAAgEIAAADCAAAAwgAAAAAAAADCAAAAQgAAAAAAAADCAAAAQgAAAAAAAABCAAAAwgAAAAAAAABCAAAAwgAAAAAAAABCAAAAQgAAAAAAAABCAAAAQgAAgEIAAABCAAAAwgAAgEIAAABCAAAAwgAAAAAAAADCAAAAwgAAgEIAAADCAAAAQgAAgEIAAADCAAAAQgAAAAAAAADCAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcA", "byteLength": 648}],
+  "bufferViews": [
+    {"buffer": 0, "byteOffset": 0, "byteLength": 288},
+    {"buffer": 0, "byteOffset": 288, "byteLength": 288},
+    {"buffer": 0, "byteOffset": 576, "byteLength": 72}
+  ],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 24, "type": "VEC3", "min": [-32,0,-32], "max": [32,64,32]},
+    {"bufferView": 1, "componentType": 5126, "count": 24, "type": "VEC3"},
+    {"bufferView": 2, "componentType": 5123, "count": 36, "type": "SCALAR"}
+  ]
+}

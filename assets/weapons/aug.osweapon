@@ -1,0 +1,164 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "aug",
+  "name": "AUG",
+  "category": 5,
+  "slot": 0,
+  "team": 2,
+  "price": 3300,
+  "kill_reward": 300,
+  "move_speed": 220,
+  "zoom_fov": 55,
+  "melee": false,
+  "viewmodel_origin": [2.5, 8.0, 1.3],
+  "damage": 28,
+  "rpm": 600,
+  "magazine": 30,
+  "reserve": 90,
+  "reload_seconds": 3.8,
+  "deploy_seconds": 1.0,
+  "range": 8192,
+  "armor_penetration": 0.9,
+  "first_shot_spread": 0.15,
+  "spread_per_shot": 0.12,
+  "max_spread": 2.4,
+  "spread_recovery_per_second": 6.0,
+  "moving_inaccuracy": 2.0,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 2.5,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/aug.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": 0.0129310,
+      "pitch": 0.3659931
+    },
+    {
+      "yaw": 0.0129310,
+      "pitch": 0.3531507
+    },
+    {
+      "yaw": 0.0129310,
+      "pitch": 0.3403092
+    },
+    {
+      "yaw": 0.0129310,
+      "pitch": 0.3274676
+    },
+    {
+      "yaw": 0.0129310,
+      "pitch": 0.3146256
+    },
+    {
+      "yaw": 0.0129310,
+      "pitch": 0.3017831
+    },
+    {
+      "yaw": 0.0129310,
+      "pitch": 0.2889421
+    },
+    {
+      "yaw": 0.0129310,
+      "pitch": 0.2760999
+    },
+    {
+      "yaw": 0.0546551,
+      "pitch": 0.2632577
+    },
+    {
+      "yaw": 0.0603449,
+      "pitch": 0.2504163
+    },
+    {
+      "yaw": 0.0603448,
+      "pitch": 0.2375746
+    },
+    {
+      "yaw": 0.0603448,
+      "pitch": 0.2247322
+    },
+    {
+      "yaw": 0.0603448,
+      "pitch": 0.2118907
+    },
+    {
+      "yaw": 0.0603448,
+      "pitch": 0.1990485
+    },
+    {
+      "yaw": 0.0603448,
+      "pitch": 0.1862068
+    },
+    {
+      "yaw": 0.0603448,
+      "pitch": 0.1733656
+    },
+    {
+      "yaw": 0.0603449,
+      "pitch": 0.1605229
+    },
+    {
+      "yaw": 0.0571053,
+      "pitch": 0.1476812
+    },
+    {
+      "yaw": -0.1016335,
+      "pitch": 0.1348395
+    },
+    {
+      "yaw": -0.1016334,
+      "pitch": 0.1219978
+    },
+    {
+      "yaw": -0.1016333,
+      "pitch": 0.1091557
+    },
+    {
+      "yaw": -0.1016335,
+      "pitch": 0.0963140
+    },
+    {
+      "yaw": -0.1016335,
+      "pitch": 0.0834723
+    },
+    {
+      "yaw": -0.1016334,
+      "pitch": 0.0706301
+    },
+    {
+      "yaw": -0.1016333,
+      "pitch": 0.0577879
+    },
+    {
+      "yaw": -0.1016334,
+      "pitch": 0.0449467
+    },
+    {
+      "yaw": -0.1016334,
+      "pitch": 0.0321050
+    },
+    {
+      "yaw": -0.1016333,
+      "pitch": 0.0192623
+    },
+    {
+      "yaw": -0.1016334,
+      "pitch": 0.0064211
+    }
+  ]
+}

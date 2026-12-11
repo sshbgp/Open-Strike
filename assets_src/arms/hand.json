@@ -1,0 +1,100 @@
+{
+ "id": "hand_r",
+ "reference": "commons:File:Gloves, 3 pairs (AM 1979.118-4).jpg (CC BY 4.0, Arbeidermuseum); left glove of the photo read as a right hand, palm down, seen from above",
+ "ref_image": "assets_src/references/hands/glove_flat_proportions_ccby4.jpg",
+ "notes": "Hand length (wrist crease to middle tip) 19.3 cm, palm width 8.5 cm: ANSUR II male median. Glove pixels give proportions; widths are real finger widths, not the flat glove. finger_scale 0.85: a glove finger is longer than the finger inside it.",
+ "hand_length_m": 0.193,
+ "palm_width_m": 0.085,
+ "palm_thickness_m": 0.03,
+ "wrist_px": [
+  360,
+  820
+ ],
+ "middle_tip_px": [
+  345,
+  40
+ ],
+ "fingers": {
+  "index": {
+   "base_px": [
+    262,
+    400
+   ],
+   "tip_px": [
+    255,
+    50
+   ],
+   "width_m": 0.018,
+   "segments": [
+    0.45,
+    0.3,
+    0.25
+   ]
+  },
+  "middle": {
+   "base_px": [
+    345,
+    395
+   ],
+   "tip_px": [
+    345,
+    40
+   ],
+   "width_m": 0.0185,
+   "segments": [
+    0.45,
+    0.3,
+    0.25
+   ]
+  },
+  "ring": {
+   "base_px": [
+    455,
+    410
+   ],
+   "tip_px": [
+    460,
+    80
+   ],
+   "width_m": 0.017,
+   "segments": [
+    0.45,
+    0.3,
+    0.25
+   ]
+  },
+  "pinky": {
+   "base_px": [
+    540,
+    440
+   ],
+   "tip_px": [
+    548,
+    205
+   ],
+   "width_m": 0.015,
+   "segments": [
+    0.45,
+    0.3,
+    0.25
+   ]
+  },
+  "thumb": {
+   "base_px": [
+    240,
+    740
+   ],
+   "tip_px": [
+    100,
+    360
+   ],
+   "width_m": 0.022,
+   "segments": [
+    0.38,
+    0.34,
+    0.28
+   ]
+  }
+ },
+ "finger_scale": 0.85
+}

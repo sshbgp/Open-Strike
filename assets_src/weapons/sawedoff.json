@@ -1,0 +1,194 @@
+{
+ "id": "sawedoff",
+ "reference": "drawn in millimetres: sawn-off 12 ga pump, cut barrel and magazine tube, wooden pistol-grip stub (~620 mm)",
+ "notes": "1 px = 1 mm.",
+ "scale": {
+  "length_m": 0.62,
+  "px_from": 0,
+  "px_to": 620
+ },
+ "origin_px": [
+  500,
+  60
+ ],
+ "muzzle": "left",
+ "parts": {
+  "barrel": {
+   "tube": [
+    0,
+    330
+   ],
+   "y": 25,
+   "diameter": 0.024,
+   "mat": "metal"
+  },
+  "magazine": {
+   "tube": [
+    30,
+    300
+   ],
+   "y": 55,
+   "diameter": 0.026,
+   "mat": "metal"
+  },
+  "pump": {
+   "profile": [
+    [
+     60,
+     32
+    ],
+    [
+     250,
+     32
+    ],
+    [
+     250,
+     82
+    ],
+    [
+     60,
+     82
+    ]
+   ],
+   "width": 0.05,
+   "round": 0.008,
+   "mat": "wood"
+  },
+  "receiver": {
+   "profile": [
+    [
+     300,
+     5
+    ],
+    [
+     480,
+     5
+    ],
+    [
+     480,
+     70
+    ],
+    [
+     300,
+     70
+    ]
+   ],
+   "width": 0.04,
+   "round": 0.004,
+   "mat": "metal"
+  },
+  "trigger_guard": {
+   "profile": [
+    [
+     400,
+     70
+    ],
+    [
+     410,
+     70
+    ],
+    [
+     415,
+     95
+    ],
+    [
+     465,
+     95
+    ],
+    [
+     470,
+     70
+    ],
+    [
+     478,
+     70
+    ],
+    [
+     475,
+     105
+    ],
+    [
+     405,
+     105
+    ]
+   ],
+   "width": 0.014,
+   "mat": "metal"
+  },
+  "trigger": {
+   "profile": [
+    [
+     430,
+     70
+    ],
+    [
+     440,
+     70
+    ],
+    [
+     436,
+     92
+    ],
+    [
+     426,
+     92
+    ]
+   ],
+   "width": 0.006,
+   "mat": "metal"
+  },
+  "grip": {
+   "profile": [
+    [
+     470,
+     15
+    ],
+    [
+     560,
+     30
+    ],
+    [
+     620,
+     110
+    ],
+    [
+     580,
+     140
+    ],
+    [
+     520,
+     90
+    ],
+    [
+     478,
+     70
+    ]
+   ],
+   "width": 0.036,
+   "round": 0.01,
+   "mat": "wood"
+  },
+  "front_sight": {
+   "profile": [
+    [
+     5,
+     13
+    ],
+    [
+     8,
+     6
+    ],
+    [
+     16,
+     6
+    ],
+    [
+     18,
+     13
+    ]
+   ],
+   "width": 0.006,
+   "mat": "metal"
+  }
+ }
+}

@@ -1,0 +1,54 @@
+{
+  "format": "openstrike-wmap",
+  "version": 2,
+  "name": "render_bench",
+  "author": "Open-Strike",
+  "layers": [
+    {
+      "id": "default",
+      "name": "Shell"
+    },
+    {
+      "id": "lanes",
+      "name": "Routes and cover"
+    },
+    {
+      "id": "objectives",
+      "name": "Spawns and objectives"
+    },
+    {
+      "id": "lighting",
+      "name": "Lighting markers"
+    }
+  ],
+  "objects": [
+    {"id": "floor", "name": "floor", "kind": "brush", "layer": "default", "x": -768, "y": -512, "z": -16, "w": 1536, "d": 1664, "h": 16, "material": "concrete"},
+    {"id": "west_wall", "name": "west_wall", "kind": "brush", "layer": "default", "x": -792, "y": -536, "z": 0, "w": 24, "d": 1712, "h": 192, "material": "concrete"},
+    {"id": "east_wall", "name": "east_wall", "kind": "brush", "layer": "default", "x": 768, "y": -536, "z": 0, "w": 24, "d": 1712, "h": 192, "material": "concrete"},
+    {"id": "south_wall", "name": "south_wall", "kind": "brush", "layer": "default", "x": -768, "y": -536, "z": 0, "w": 1536, "d": 24, "h": 192, "material": "concrete"},
+    {"id": "north_wall", "name": "north_wall", "kind": "brush", "layer": "default", "x": -768, "y": 1152, "z": 0, "w": 1536, "d": 24, "h": 192, "material": "concrete"},
+    {"id": "left_lane_divider", "name": "left_lane_divider", "kind": "brush", "layer": "lanes", "x": -252, "y": -128, "z": 0, "w": 24, "d": 1024, "h": 84, "material": "metal_plates"},
+    {"id": "right_lane_divider", "name": "right_lane_divider", "kind": "brush", "layer": "lanes", "x": 228, "y": -128, "z": 0, "w": 24, "d": 1024, "h": 84, "material": "metal_plates"},
+    {"id": "backstop_left", "name": "backstop_left", "kind": "brush", "layer": "lanes", "x": -744, "y": 994, "z": 0, "w": 496, "d": 40, "h": 152, "material": "dev_orange"},
+    {"id": "backstop_center", "name": "backstop_center", "kind": "brush", "layer": "lanes", "x": -210, "y": 994, "z": 0, "w": 420, "d": 40, "h": 152, "material": "dev_orange"},
+    {"id": "backstop_right", "name": "backstop_right", "kind": "brush", "layer": "lanes", "x": 248, "y": 994, "z": 0, "w": 496, "d": 40, "h": 152, "material": "dev_orange"},
+    {"id": "left_low_cover", "name": "left_low_cover", "kind": "brush", "layer": "lanes", "x": -590, "y": 288, "z": 0, "w": 112, "d": 88, "h": 48, "material": "metal_plates"},
+    {"id": "right_high_cover", "name": "right_high_cover", "kind": "brush", "layer": "lanes", "x": 392, "y": 468, "z": 0, "w": 104, "d": 92, "h": 72, "material": "metal_plates"},
+    {"id": "distance_mark_1", "name": "distance_mark_1", "kind": "brush", "layer": "lanes", "x": -204, "y": -96, "z": 0, "w": 408, "d": 4, "h": 0.125, "material": "dev_orange"},
+    {"id": "distance_mark_2", "name": "distance_mark_2", "kind": "brush", "layer": "lanes", "x": -204, "y": 160, "z": 0, "w": 408, "d": 4, "h": 0.125, "material": "dev_orange"},
+    {"id": "distance_mark_3", "name": "distance_mark_3", "kind": "brush", "layer": "lanes", "x": -204, "y": 416, "z": 0, "w": 408, "d": 4, "h": 0.125, "material": "dev_orange"},
+    {"id": "distance_mark_4", "name": "distance_mark_4", "kind": "brush", "layer": "lanes", "x": -204, "y": 672, "z": 0, "w": 408, "d": 4, "h": 0.125, "material": "dev_orange"},
+    {"id": "stair_one", "name": "stair_one", "kind": "brush", "layer": "lanes", "x": 550, "y": 192, "z": 0, "w": 96, "d": 24, "h": 12, "material": "concrete"},
+    {"id": "stair_two", "name": "stair_two", "kind": "brush", "layer": "lanes", "x": 550, "y": 216, "z": 0, "w": 96, "d": 24, "h": 24, "material": "concrete"},
+    {"id": "stair_landing", "name": "stair_landing", "kind": "brush", "layer": "lanes", "x": 550, "y": 240, "z": 0, "w": 96, "d": 96, "h": 36, "material": "concrete"},
+    {"id": "terrorist_1", "name": "terrorist_1", "kind": "terrorist_spawn", "layer": "objectives", "x": 0, "y": -280, "z": 1, "angle": 90},
+    {"id": "counter_terrorist_1", "name": "counter_terrorist_1", "kind": "counter_terrorist_spawn", "layer": "objectives", "x": 440, "y": -280, "z": 1, "angle": 90},
+    {"id": "range_loadout", "name": "range_loadout", "kind": "buyzone", "layer": "objectives", "x": -710, "y": -480, "z": 0, "w": 1420, "d": 295, "h": 80, "property": "both"},
+    {"id": "target_1", "name": "target_1", "kind": "bot_spawn", "layer": "objectives", "x": -482, "y": 656, "z": 1, "angle": 270, "property": "static"},
+    {"id": "target_2", "name": "target_2", "kind": "bot_spawn", "layer": "objectives", "x": 0, "y": 336, "z": 1, "angle": 270, "property": "static"},
+    {"id": "target_3", "name": "target_3", "kind": "bot_spawn", "layer": "objectives", "x": 0, "y": 872, "z": 1, "angle": 270, "property": "static"},
+    {"id": "target_4", "name": "target_4", "kind": "bot_spawn", "layer": "objectives", "x": 522, "y": 798, "z": 1, "angle": 270, "property": "strafe"},
+    {"id": "firing_line_light", "name": "firing_line_light", "kind": "light", "layer": "lighting", "x": 0, "y": -195, "z": 140, "color": [1, 0.9, 0.78], "intensity": 1.5, "radius": 448},
+    {"id": "target_light", "name": "target_light", "kind": "light", "layer": "lighting", "x": 0, "y": 826, "z": 140, "color": [0.73, 0.87, 1], "intensity": 1.5, "radius": 448}
+  ]
+}

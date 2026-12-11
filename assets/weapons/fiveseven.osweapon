@@ -1,0 +1,124 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "fiveseven",
+  "name": "Five-SeveN",
+  "category": 1,
+  "slot": 1,
+  "team": 2,
+  "price": 500,
+  "kill_reward": 300,
+  "move_speed": 240,
+  "zoom_fov": 0,
+  "melee": false,
+  "viewmodel_origin": [0.5, 4.0, 2.0],
+  "damage": 32,
+  "rpm": 400,
+  "magazine": 20,
+  "reserve": 100,
+  "reload_seconds": 2.2,
+  "deploy_seconds": 0.8,
+  "range": 4096,
+  "armor_penetration": 0.911,
+  "first_shot_spread": 0.2,
+  "spread_per_shot": 0.3,
+  "max_spread": 2.6,
+  "spread_recovery_per_second": 7.0,
+  "moving_inaccuracy": 2.6,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 12.0,
+  "penetration_power": 1.0,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/fiveseven.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.5112112
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.4365435
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.3727818
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.3183330
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.2718376
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.2321323
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.1982276
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.1692741
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.1445498
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.1234369
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.1054075
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.0900118
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.0768647
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.0656378
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.0560505
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.0478640
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.0408728
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.0349033
+    },
+    {
+      "yaw": 0.0131579,
+      "pitch": 0.0298049
+    }
+  ]
+}

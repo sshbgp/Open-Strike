@@ -1,0 +1,164 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "mp5sd",
+  "name": "MP5-SD",
+  "category": 2,
+  "slot": 0,
+  "team": 0,
+  "price": 1500,
+  "kill_reward": 600,
+  "move_speed": 235,
+  "zoom_fov": 0,
+  "melee": false,
+  "viewmodel_origin": [4.0, 8.0, 0.3],
+  "damage": 27,
+  "rpm": 750,
+  "magazine": 30,
+  "reserve": 120,
+  "reload_seconds": 2.9,
+  "deploy_seconds": 0.75,
+  "range": 4096,
+  "armor_penetration": 0.625,
+  "first_shot_spread": 0.32,
+  "spread_per_shot": 0.18,
+  "max_spread": 3.2,
+  "spread_recovery_per_second": 8.0,
+  "moving_inaccuracy": 2.6,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 1.0,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/mp5sd.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": 1.1316550,
+      "pitch": 0.6870728
+    },
+    {
+      "yaw": 0.1299185,
+      "pitch": 0.2845949
+    },
+    {
+      "yaw": 0.0379498,
+      "pitch": 0.2183772
+    },
+    {
+      "yaw": -0.0567855,
+      "pitch": 0.1841006
+    },
+    {
+      "yaw": -0.1473812,
+      "pitch": 0.1621959
+    },
+    {
+      "yaw": -0.2272327,
+      "pitch": 0.1466362
+    },
+    {
+      "yaw": -0.2905188,
+      "pitch": 0.1348460
+    },
+    {
+      "yaw": -0.3326264,
+      "pitch": 0.1255116
+    },
+    {
+      "yaw": -0.3504848,
+      "pitch": 0.1178830
+    },
+    {
+      "yaw": -0.3427943,
+      "pitch": 0.1114967
+    },
+    {
+      "yaw": -0.3101126,
+      "pitch": 0.1060476
+    },
+    {
+      "yaw": -0.2548249,
+      "pitch": 0.1013272
+    },
+    {
+      "yaw": -0.1809590,
+      "pitch": 0.0971863
+    },
+    {
+      "yaw": -0.0939025,
+      "pitch": 0.0935147
+    },
+    {
+      "yaw": 0.0000001,
+      "pitch": 0.0902305
+    },
+    {
+      "yaw": 0.0939025,
+      "pitch": 0.0872698
+    },
+    {
+      "yaw": 0.1809596,
+      "pitch": 0.0845826
+    },
+    {
+      "yaw": 0.2548239,
+      "pitch": 0.0821292
+    },
+    {
+      "yaw": 0.3101132,
+      "pitch": 0.0798779
+    },
+    {
+      "yaw": 0.3427943,
+      "pitch": 0.0778022
+    },
+    {
+      "yaw": 0.3504845,
+      "pitch": 0.0758801
+    },
+    {
+      "yaw": 0.3326261,
+      "pitch": 0.0740938
+    },
+    {
+      "yaw": 0.2905192,
+      "pitch": 0.0724285
+    },
+    {
+      "yaw": 0.2272332,
+      "pitch": 0.0708702
+    },
+    {
+      "yaw": 0.1473804,
+      "pitch": 0.0694084
+    },
+    {
+      "yaw": 0.0567856,
+      "pitch": 0.0680335
+    },
+    {
+      "yaw": -0.0379498,
+      "pitch": 0.0667374
+    },
+    {
+      "yaw": -0.1299187,
+      "pitch": 0.0655127
+    },
+    {
+      "yaw": -0.2124166,
+      "pitch": 0.0643528
+    }
+  ]
+}

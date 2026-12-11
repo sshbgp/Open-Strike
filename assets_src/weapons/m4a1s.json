@@ -1,0 +1,308 @@
+{
+  "id": "m4a1s",
+  "reference": "FN America, M4A1 product page and side views (https://fnamerica.com/products/rifles/fn-m4a1/); SureFire, SOCOM556-RC2 manufacturer specifications and product image (https://www.surefire.com/socom556-rc2/). The working trace image is a composite reference; the RC2 side silhouette is dimensioned from SureFire's published length and diameter.",
+  "ref_image": "assets_src/references/m4a1s/m4a1s_ref.png",
+  "notes": "FN M4A1, 14.5 in (368 mm) barrel, adjustable stock at full extension, 33 in (838 mm) overall. SureFire SOCOM556-RC2: 6.4 in (162 mm) overall, 1.5 in (38.1 mm) diameter, adds 3.8 in (97 mm) to the host weapon; assembled length 36.8 in (935 mm). FN sources: https://fnamerica.com/products/rifles/fn-m4a1/ and its two manufacturer side-view images. Suppressor: https://www.surefire.com/socom556-rc2/. Handguard hold follows USMC WTB ART.07 Positions and Slings and the M4 qualification reference listed in AGENTS.md.",
+  "bevel_detail": {
+    "micro_segments": 1,
+    "design_segments": 1
+  },
+  "scale": {
+    "length_m": 0.935,
+    "px_from": 20,
+    "px_to": 1978
+  },
+  "origin_px": [
+    500,
+    350
+  ],
+  "muzzle": "right",
+  "hold": {
+    "support": "handguard",
+    "part": "handguard",
+    "source": "USMC Weapons Training Battalion, ART.07 Positions and Slings (https://www.trngcmd.marines.mil/Portals/207/Docs/wtbn/ART.07%20Positions%20and%20Slings%20RCO.doc); M4 Carbine qualification photo (https://commons.wikimedia.org/wiki/File:M4_carbine_qualification_(6269769).jpg)",
+    "notes": "Right hand high on the pistol grip; index finger straight along the receiver outside the trigger guard until firing. Left hand wraps the forward handguard with the thumb forward along its top and fingers underneath."
+  },
+  "parts": {
+    "stock_upper": {
+      "profile": [[20, 210], [408, 210], [432, 226], [432, 306], [365, 311], [330, 316], [46, 316], [20, 300]],
+      "width": 0.044,
+      "round": 0.004,
+      "mat": "polymer"
+    },
+    "stock_lower": {
+      "profile": [[20, 298], [50, 300], [316, 339], [310, 359], [50, 323], [20, 319]],
+      "width": 0.024,
+      "round": 0.002,
+      "mat": "polymer"
+    },
+    "stock_diagonal": {
+      "profile": [[298, 340], [324, 346], [291, 392], [58, 483], [51, 462], [266, 378]],
+      "width": 0.024,
+      "round": 0.002,
+      "mat": "polymer"
+    },
+    "buttpad": {
+      "profile": [[20, 210], [42, 210], [45, 480], [20, 480]],
+      "width": 0.046,
+      "round": 0.003,
+      "mat": "polymer"
+    },
+    "buffer_tube": {
+      "tube": [390, 475],
+      "y": 260,
+      "diameter": 0.029,
+      "mat": "metal"
+    },
+    "stock_adjuster": {
+      "profile": [[285, 347], [326, 350], [322, 370], [292, 372]],
+      "width": 0.012,
+      "round": 0.002,
+      "mat": "metal",
+      "y": 0.022,
+      "studs": [[303, 360, 12]]
+    },
+    "upper_receiver": {
+      "profile": [[432, 205], [874, 205], [888, 224], [884, 291], [854, 318], [702, 317], [678, 302], [461, 315], [432, 291]],
+      "width": 0.034,
+      "round": 0.0018,
+      "mat": "metal",
+      "cuts": [[692, 222, 844, 275, 0.003, 1]],
+      "studs": [[480, 300, 14], [533, 292, 13], [852, 300, 12]]
+    },
+    "ejection_cover": {
+      "profile": [[698, 224], [844, 224], [844, 271], [698, 271]],
+      "width": 0.003,
+      "round": 0.001,
+      "mat": "metal",
+      "y": 0.018
+    },
+    "forward_assist": {
+      "profile": [[482, 278], [520, 278], [520, 313], [482, 313]],
+      "width": 0.009,
+      "round": 0.003,
+      "mat": "metal",
+      "y": 0.019,
+      "studs": [[500, 296, 12]]
+    },
+    "charging_handle": {
+      "profile": [[430, 194], [500, 194], [508, 211], [430, 211]],
+      "width": 0.023,
+      "round": 0.002,
+      "mat": "metal"
+    },
+    "top_rail": {
+      "profile": [[602, 185], [884, 185], [884, 207], [602, 207]],
+      "width": 0.0212,
+      "round": 0.001,
+      "mat": "metal",
+      "picatinny": true,
+      "micro": 0.0004
+    },
+    "rear_sight": {
+      "profile": [[457, 102], [602, 102], [612, 184], [456, 184]],
+      "width": 0.019,
+      "round": 0.002,
+      "mat": "metal",
+      "cuts": [[482, 126, 575, 169, 0.015, 0]],
+      "studs": [[520, 185, 12], [584, 183, 12]]
+    },
+    "lower_receiver": {
+      "profile": [[436, 290], [690, 292], [708, 310], [875, 306], [879, 344], [852, 365], [846, 414], [764, 414], [741, 387], [702, 384], [687, 414], [582, 414], [572, 375], [534, 352], [482, 351], [438, 337]],
+      "width": 0.032,
+      "round": 0.0015,
+      "mat": "metal",
+      "cuts": [[584, 337, 703, 389, 0.04, 0]],
+      "studs": [[478, 324, 13], [530, 310, 12], [864, 328, 12]]
+    },
+    "selector": {
+      "profile": [[502, 302], [547, 302], [552, 318], [516, 326]],
+      "width": 0.006,
+      "round": 0.0015,
+      "mat": "metal",
+      "y": 0.019,
+      "studs": [[520, 313, 15]]
+    },
+    "trigger_guard": {
+      "profile": [[585, 337], [703, 337], [703, 390], [685, 390], [685, 356], [603, 356], [603, 390], [585, 390]],
+      "width": 0.009,
+      "round": 0.002,
+      "mat": "metal",
+      "y": 0.018
+    },
+    "trigger": {
+      "profile": [[625, 339], [648, 339], [645, 367], [635, 377], [626, 368]],
+      "width": 0.006,
+      "round": 0.002,
+      "mat": "metal",
+      "y": 0.018
+    },
+    "magazine_catch": {
+      "profile": [[684, 317], [706, 317], [706, 338], [684, 338]],
+      "width": 0.007,
+      "round": 0.002,
+      "mat": "metal",
+      "y": 0.019,
+      "studs": [[697, 328, 12]]
+    },
+    "grip": {
+      "profile": [[476, 347], [528, 365], [550, 392], [533, 432], [490, 524], [477, 567], [376, 550], [382, 527], [432, 412], [444, 374]],
+      "width": 0.031,
+      "round": 0.007,
+      "mat": "polymer",
+      "cuts": [[408, 445, 474, 530, 0.0015, 1]]
+    },
+    "magazine": {
+      "profile": [[701, 366], [850, 360], [873, 625], [854, 645], [735, 651], [717, 623]],
+      "width": 0.024,
+      "round": 0.0025,
+      "mat": "metal",
+      "cuts": [[747, 408, 758, 596, 0.0015, 1], [790, 406, 801, 602, 0.0015, 1], [831, 402, 842, 603, 0.0015, 1]]
+    },
+    "magazine_floorplate": {
+      "profile": [[735, 632], [855, 625], [873, 641], [854, 655], [735, 661]],
+      "width": 0.026,
+      "round": 0.002,
+      "mat": "steel"
+    },
+    "handguard": {
+      "profile": [[884, 205], [1266, 205], [1278, 226], [1278, 292], [1260, 318], [892, 318], [878, 297], [878, 228]],
+      "width": 0.054,
+      "round": 0.004,
+      "mat": "polymer"
+    },
+    "handguard_rib_00": {
+      "profile": [[918, 211], [924, 211], [924, 311], [918, 311]],
+      "width": 0.002,
+      "round": 0.0005,
+      "mat": "polymer",
+      "y": 0.027
+    },
+    "handguard_rib_01": {
+      "profile": [[954, 211], [960, 211], [960, 311], [954, 311]],
+      "width": 0.002,
+      "round": 0.0005,
+      "mat": "polymer",
+      "y": 0.027
+    },
+    "handguard_rib_02": {
+      "profile": [[990, 211], [996, 211], [996, 311], [990, 311]],
+      "width": 0.002,
+      "round": 0.0005,
+      "mat": "polymer",
+      "y": 0.027
+    },
+    "handguard_rib_03": {
+      "profile": [[1026, 211], [1032, 211], [1032, 311], [1026, 311]],
+      "width": 0.002,
+      "round": 0.0005,
+      "mat": "polymer",
+      "y": 0.027
+    },
+    "handguard_rib_04": {
+      "profile": [[1062, 211], [1068, 211], [1068, 311], [1062, 311]],
+      "width": 0.002,
+      "round": 0.0005,
+      "mat": "polymer",
+      "y": 0.027
+    },
+    "handguard_rib_05": {
+      "profile": [[1098, 211], [1104, 211], [1104, 311], [1098, 311]],
+      "width": 0.002,
+      "round": 0.0005,
+      "mat": "polymer",
+      "y": 0.027
+    },
+    "handguard_rib_06": {
+      "profile": [[1134, 211], [1140, 211], [1140, 311], [1134, 311]],
+      "width": 0.002,
+      "round": 0.0005,
+      "mat": "polymer",
+      "y": 0.027
+    },
+    "handguard_rib_07": {
+      "profile": [[1170, 211], [1176, 211], [1176, 311], [1170, 311]],
+      "width": 0.002,
+      "round": 0.0005,
+      "mat": "polymer",
+      "y": 0.027
+    },
+    "handguard_rib_08": {
+      "profile": [[1206, 211], [1212, 211], [1212, 311], [1206, 311]],
+      "width": 0.002,
+      "round": 0.0005,
+      "mat": "polymer",
+      "y": 0.027
+    },
+    "handguard_rib_09": {
+      "profile": [[1242, 211], [1248, 211], [1248, 311], [1242, 311]],
+      "width": 0.002,
+      "round": 0.0005,
+      "mat": "polymer",
+      "y": 0.027
+    },
+    "handguard_top_rail": {
+      "profile": [[882, 181], [1276, 181], [1276, 205], [882, 205]],
+      "width": 0.0212,
+      "round": 0.001,
+      "mat": "metal",
+      "picatinny": true,
+      "micro": 0.0004
+    },
+    "handguard_bottom_rail": {
+      "profile": [[884, 318], [1265, 318], [1265, 339], [884, 339]],
+      "width": 0.0212,
+      "round": 0.001,
+      "mat": "metal",
+      "picatinny": true,
+      "micro": 0.0004
+    },
+    "gas_tube": {
+      "tube": [858, 1320],
+      "y": 250,
+      "diameter": 0.008,
+      "mat": "metal"
+    },
+    "barrel": {
+      "tube": [850, 1775],
+      "y": 250,
+      "diameter": 0.018,
+      "mat": "metal"
+    },
+    "front_sight": {
+      "profile": [[1260, 218], [1271, 169], [1293, 108], [1311, 104], [1360, 105], [1384, 176], [1396, 293], [1362, 296], [1342, 170], [1310, 170], [1292, 297], [1261, 296]],
+      "width": 0.027,
+      "round": 0.002,
+      "mat": "metal",
+      "cuts": [[1305, 129, 1351, 222, 0.015, 0]],
+      "studs": [[1280, 274, 15], [1375, 271, 15]]
+    },
+    "front_sight_post": {
+      "profile": [[1317, 120], [1328, 120], [1328, 174], [1317, 174]],
+      "width": 0.009,
+      "round": 0.001,
+      "mat": "metal"
+    },
+    "suppressor": {
+      "tube": [1638, 1978],
+      "y": 250,
+      "diameter": 0.0381,
+      "segments": 48,
+      "mat": "metal"
+    },
+    "suppressor_mount": {
+      "tube": [1638, 1680],
+      "y": 250,
+      "diameter": 0.040,
+      "segments": 40,
+      "mat": "metal"
+    },
+    "suppressor_band": {
+      "tube": [1668, 1675],
+      "y": 250,
+      "diameter": 0.039,
+      "segments": 40,
+      "mat": "metal"
+    }
+  }
+}

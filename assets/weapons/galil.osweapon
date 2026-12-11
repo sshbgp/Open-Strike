@@ -1,0 +1,188 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "galil",
+  "name": "Galil AR",
+  "category": 5,
+  "slot": 0,
+  "team": 1,
+  "price": 1800,
+  "kill_reward": 300,
+  "move_speed": 215,
+  "zoom_fov": 0,
+  "melee": false,
+  "viewmodel_origin": [
+    4.2,
+    8.0,
+    0.5
+  ],
+  "damage": 30,
+  "rpm": 650,
+  "magazine": 35,
+  "reserve": 90,
+  "reload_seconds": 3.0,
+  "deploy_seconds": 1.0,
+  "range": 8192,
+  "armor_penetration": 0.775,
+  "first_shot_spread": 0.15,
+  "spread_per_shot": 0.12,
+  "max_spread": 2.4,
+  "spread_recovery_per_second": 6.0,
+  "moving_inaccuracy": 2.0,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 2.5,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/galil.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0,
+      "pitch": 0.0
+    },
+    {
+      "yaw": -0.0409664,
+      "pitch": 0.4636683
+    },
+    {
+      "yaw": -0.0409664,
+      "pitch": 0.4498262
+    },
+    {
+      "yaw": -0.0409664,
+      "pitch": 0.4359865
+    },
+    {
+      "yaw": -0.0409664,
+      "pitch": 0.4221449
+    },
+    {
+      "yaw": -0.0409664,
+      "pitch": 0.4083052
+    },
+    {
+      "yaw": -0.0409664,
+      "pitch": 0.3944631
+    },
+    {
+      "yaw": -0.0409664,
+      "pitch": 0.3806233
+    },
+    {
+      "yaw": -0.0409664,
+      "pitch": 0.3667817
+    },
+    {
+      "yaw": -0.0409664,
+      "pitch": 0.3529415
+    },
+    {
+      "yaw": -0.1130673,
+      "pitch": 0.3391008
+    },
+    {
+      "yaw": -0.1911765,
+      "pitch": 0.3252587
+    },
+    {
+      "yaw": -0.1911764,
+      "pitch": 0.3114185
+    },
+    {
+      "yaw": -0.1911765,
+      "pitch": 0.2975783
+    },
+    {
+      "yaw": -0.1911764,
+      "pitch": 0.2837372
+    },
+    {
+      "yaw": -0.1911765,
+      "pitch": 0.2698956
+    },
+    {
+      "yaw": -0.1911763,
+      "pitch": 0.2560554
+    },
+    {
+      "yaw": -0.1911767,
+      "pitch": 0.2422147
+    },
+    {
+      "yaw": -0.1911765,
+      "pitch": 0.228374
+    },
+    {
+      "yaw": -0.1911764,
+      "pitch": 0.2145324
+    },
+    {
+      "yaw": -0.1911764,
+      "pitch": 0.2006922
+    },
+    {
+      "yaw": -0.1911764,
+      "pitch": 0.1868515
+    },
+    {
+      "yaw": 0.2809291,
+      "pitch": 0.1730103
+    },
+    {
+      "yaw": 0.3219811,
+      "pitch": 0.1591692
+    },
+    {
+      "yaw": 0.3219815,
+      "pitch": 0.145329
+    },
+    {
+      "yaw": 0.3219812,
+      "pitch": 0.1314878
+    },
+    {
+      "yaw": 0.3219817,
+      "pitch": 0.1176472
+    },
+    {
+      "yaw": 0.321981,
+      "pitch": 0.103806
+    },
+    {
+      "yaw": 0.3219819,
+      "pitch": 0.0899653
+    },
+    {
+      "yaw": 0.321981,
+      "pitch": 0.0761247
+    },
+    {
+      "yaw": 0.3219819,
+      "pitch": 0.0622835
+    },
+    {
+      "yaw": 0.3219808,
+      "pitch": 0.0484428
+    },
+    {
+      "yaw": 0.3219818,
+      "pitch": 0.0346022
+    },
+    {
+      "yaw": 0.3219811,
+      "pitch": 0.0207615
+    },
+    {
+      "yaw": 0.3219818,
+      "pitch": 0.0069203
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+# 1024 px "hero" material layers.
+#
+# Each line names a material layer (the same key the material arrays use: lower case, no "os_"
+# prefix, no extension). A listed layer is uploaded at 1024 px in a second texture array when
+# its source image is at least 1024x1024 on both axes; otherwise it stays on the 512 px world
+# path and the renderer logs a warning. The matching "<name>_normal" source is uploaded at
+# 1024 px too when it is also at least 1024x1024. ORM maps always stay at 512 px.
+#
+# Keep this list short: each colour or normal slice costs ~1.33 MiB of VRAM and the total is
+# capped by r_hero_budget_mb (default 64 MiB). Order is priority when the budget is too small.
+# Generate the optional cached encoder output with:
+#   tools/compress_materials assets/materials 1024 _hero
+#
+# Sources below are the 1024x1024 originals that already ship in assets/materials.
+
+wood_floor
+wood
+planks
+tiles_floor
+tiles_white
+metal_plates
+metal_brushed
+metal
+painted_metal
+concrete_smooth
+range_concrete
+corrugated
+diamond_plate
+plaster
+trim
+dirt
+gravel
+ground
+floor
+grass
+sandbag
+rubber
+rust
+plywood

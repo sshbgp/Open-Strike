@@ -1,0 +1,84 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "ssg08",
+  "name": "SSG 08",
+  "category": 6,
+  "slot": 0,
+  "team": 0,
+  "price": 1700,
+  "kill_reward": 300,
+  "move_speed": 230,
+  "zoom_fov": 40,
+  "melee": false,
+  "viewmodel_origin": [5.3, 8.0, 0.4],
+  "damage": 88,
+  "rpm": 48,
+  "magazine": 10,
+  "reserve": 90,
+  "reload_seconds": 3.7,
+  "deploy_seconds": 1.25,
+  "range": 8192,
+  "armor_penetration": 0.85,
+  "first_shot_spread": 0.06,
+  "spread_per_shot": 2.0,
+  "max_spread": 5.0,
+  "spread_recovery_per_second": 4.0,
+  "moving_inaccuracy": 6.0,
+  "jumping_inaccuracy": 12.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 2.5,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/ssg08.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": -0.1250000,
+      "pitch": 0.7777778
+    },
+    {
+      "yaw": 0.2500000,
+      "pitch": 0.7777778
+    },
+    {
+      "yaw": -0.2500000,
+      "pitch": 0.7777779
+    },
+    {
+      "yaw": 0.2500000,
+      "pitch": 0.7777777
+    },
+    {
+      "yaw": -0.2500000,
+      "pitch": 0.7777779
+    },
+    {
+      "yaw": 0.2500000,
+      "pitch": 0.7777779
+    },
+    {
+      "yaw": -0.2500000,
+      "pitch": 0.7777777
+    },
+    {
+      "yaw": 0.2500000,
+      "pitch": 0.7777777
+    },
+    {
+      "yaw": -0.2500000,
+      "pitch": 0.7777777
+    }
+  ]
+}

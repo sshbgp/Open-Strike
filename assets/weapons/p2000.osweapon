@@ -1,0 +1,96 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "p2000",
+  "name": "P2000",
+  "category": 1,
+  "slot": 1,
+  "team": 2,
+  "price": 200,
+  "kill_reward": 300,
+  "move_speed": 240,
+  "zoom_fov": 0,
+  "melee": false,
+  "viewmodel_origin": [0.1, 4.0, 2.3],
+  "damage": 35,
+  "rpm": 352,
+  "magazine": 13,
+  "reserve": 52,
+  "reload_seconds": 2.2,
+  "deploy_seconds": 0.8,
+  "range": 4096,
+  "armor_penetration": 0.505,
+  "first_shot_spread": 0.2,
+  "spread_per_shot": 0.3,
+  "max_spread": 2.6,
+  "spread_recovery_per_second": 7.0,
+  "moving_inaccuracy": 2.6,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 12.0,
+  "penetration_power": 1.0,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/p2000.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": 0.0291667,
+      "pitch": 0.9069167
+    },
+    {
+      "yaw": 0.0291667,
+      "pitch": 0.7063075
+    },
+    {
+      "yaw": 0.0291667,
+      "pitch": 0.5500727
+    },
+    {
+      "yaw": 0.0291667,
+      "pitch": 0.4283972
+    },
+    {
+      "yaw": 0.0291667,
+      "pitch": 0.3336360
+    },
+    {
+      "yaw": 0.0291667,
+      "pitch": 0.2598362
+    },
+    {
+      "yaw": 0.0291667,
+      "pitch": 0.2023604
+    },
+    {
+      "yaw": 0.0291667,
+      "pitch": 0.1575985
+    },
+    {
+      "yaw": 0.0291667,
+      "pitch": 0.1227376
+    },
+    {
+      "yaw": 0.0291667,
+      "pitch": 0.0955884
+    },
+    {
+      "yaw": 0.0291667,
+      "pitch": 0.0744443
+    },
+    {
+      "yaw": 0.0291667,
+      "pitch": 0.0579774
+    }
+  ]
+}

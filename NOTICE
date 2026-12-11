@@ -1,0 +1,42 @@
+Open-Strike / Open-Strike Engine
+Copyright 2026 Open-Strike contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes third-party software. The following components are used
+or fetched at build time; each retains its own license and copyright:
+
+- GoogleTest (BSD-3-Clause), https://github.com/google/googletest
+  Used for automated tests (fetched at configure time, pinned v1.14.0).
+- SDL3 (Zlib), https://github.com/libsdl-org/SDL
+  Used for windowing, input and the temporary M1b present surface
+  (fetched at configure time, pinned release-3.4.22).
+- nlohmann/json v3.11.3 (MIT), https://github.com/nlohmann/json
+  Used for Wrench documents and runtime map documents.
+- cgltf v1.14 (MIT), https://github.com/jkuhlmann/cgltf
+  Used to import glTF static and skinned props.
+- stb_image (MIT / public domain), https://github.com/nothings/stb
+  Used to load optional material texture images.
+- GLM (MIT), https://github.com/g-truc/glm
+  Used for renderer math (GLM 1.0.1, MIT).
+- Dear ImGui v1.93.1-docking (MIT), https://github.com/ocornut/imgui
+  Used for the rendered HUD, buy menu and developer overlay.
+- Tracy Profiler (BSD-3-Clause), https://github.com/wolfpld/tracy
+  Planned profiling integration.
+- miniaudio (MIT-0 / public domain), https://github.com/mackron/miniaudio
+  Planned audio backend.
+- standalone Asio (Boost Software License 1.0), https://github.com/chriskohlhoff/asio
+  Planned networking I/O.
+- Jolt Physics (MIT), https://github.com/jrouwe/JoltPhysics
+  Planned rigid-body physics for grenades/props (not player movement).
+
+The Godot prototype under prototype/godot/ was created for this project and is
+included for reference. Godot itself is not bundled.
+
+No third-party proprietary source code, assets, maps, sounds or
+branding are included in this repository.
+- Starter material color maps from ambientCG, CC0 1.0 Universal.
+  Concrete034, Bricks075A, Metal032, Wood051, WoodFloor051, MetalPlates006.
+  https://ambientcg.com/ — see AGENTS.md.
+
+This work is based on "Ak47" (https://sketchfab.com/3d-models/ak47-831519a097d84e079fd8bc4b15e5b57d) by wburton (https://sketchfab.com/wburton95) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

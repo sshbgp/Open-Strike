@@ -1,0 +1,124 @@
+{
+  "format": "openstrike-weapon",
+  "version": 1,
+  "id": "m4a1s",
+  "name": "M4A1-S",
+  "category": 5,
+  "slot": 0,
+  "team": 2,
+  "price": 2900,
+  "kill_reward": 300,
+  "move_speed": 225,
+  "zoom_fov": 0,
+  "melee": false,
+  "viewmodel_origin": [4.6, 8.0, -0.1],
+  "damage": 38,
+  "rpm": 600,
+  "magazine": 20,
+  "reserve": 80,
+  "reload_seconds": 3.1,
+  "deploy_seconds": 1.0,
+  "range": 8192,
+  "armor_penetration": 0.7,
+  "first_shot_spread": 0.08,
+  "spread_per_shot": 0.08,
+  "max_spread": 1.8,
+  "spread_recovery_per_second": 6.0,
+  "moving_inaccuracy": 1.6,
+  "jumping_inaccuracy": 8.0,
+  "crouch_accuracy_multiplier": 0.75,
+  "recoil_recovery_per_second": 8.0,
+  "penetration_power": 2.5,
+  "pellets": 1,
+  "viewmodel": "assets/models/weapons/m4a1s.glb",
+  "skin_name": "Default",
+  "skin_texture": "",
+  "hit_multipliers": [
+    4.0,
+    1.0,
+    1.25,
+    0.75
+  ],
+  "recoil_pattern": [
+    {
+      "yaw": 0.0000000,
+      "pitch": 0.0000000
+    },
+    {
+      "yaw": -0.0479323,
+      "pitch": 0.6764541
+    },
+    {
+      "yaw": -0.0479323,
+      "pitch": 0.6398897
+    },
+    {
+      "yaw": -0.0479323,
+      "pitch": 0.6033235
+    },
+    {
+      "yaw": -0.0479323,
+      "pitch": 0.5667596
+    },
+    {
+      "yaw": -0.0479323,
+      "pitch": 0.5301938
+    },
+    {
+      "yaw": -0.1674436,
+      "pitch": 0.4936285
+    },
+    {
+      "yaw": -0.2236842,
+      "pitch": 0.4570642
+    },
+    {
+      "yaw": -0.2236843,
+      "pitch": 0.4204984
+    },
+    {
+      "yaw": -0.2236843,
+      "pitch": 0.3839335
+    },
+    {
+      "yaw": -0.2236842,
+      "pitch": 0.3473687
+    },
+    {
+      "yaw": -0.2236842,
+      "pitch": 0.3108029
+    },
+    {
+      "yaw": -0.0915930,
+      "pitch": 0.2742381
+    },
+    {
+      "yaw": 0.3767316,
+      "pitch": 0.2376733
+    },
+    {
+      "yaw": 0.3767312,
+      "pitch": 0.2011080
+    },
+    {
+      "yaw": 0.3767315,
+      "pitch": 0.1645432
+    },
+    {
+      "yaw": 0.3767312,
+      "pitch": 0.1279778
+    },
+    {
+      "yaw": 0.3767312,
+      "pitch": 0.0914125
+    },
+    {
+      "yaw": 0.3767316,
+      "pitch": 0.0548477
+    },
+    {
+      "yaw": 0.3767311,
+      "pitch": 0.0182824
+    }
+  ]
+}

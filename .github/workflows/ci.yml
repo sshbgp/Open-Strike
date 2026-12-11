@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-msys2:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+      - name: Configure
+        shell: msys2 {0}
+        run: cmake --preset windows-gcc-debug -DOS_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        shell: msys2 {0}
+        run: cmake --build --preset windows-gcc-debug
+      - name: Test
+        shell: msys2 {0}
+        run: ctest --preset windows-gcc-debug
+
+  linux-server:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GCC 14 and Ninja
+        run: sudo apt-get update && sudo apt-get install -y g++-14 ninja-build
+      - name: Configure
+        run: cmake --preset linux-server-release -DCMAKE_CXX_COMPILER=g++-14
+      - name: Build
+        run: cmake --build --preset linux-server-release
+      - name: Test
+        run: build/linux-server-release/tests/os_tests --gtest_brief=1
+
+  linux-server-sanitize:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GCC 14 and Ninja
+        run: sudo apt-get update && sudo apt-get install -y g++-14 ninja-build
+      - name: Configure
+        run: cmake --preset linux-server-sanitize -DCMAKE_CXX_COMPILER=g++-14
+      - name: Build
+        run: cmake --build --preset linux-server-sanitize
+      - name: Test
+        run: build/linux-server-sanitize/tests/os_tests --gtest_brief=1
+
+  protocol-fuzz-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clang and Ninja
+        run: sudo apt-get update && sudo apt-get install -y clang ninja-build
+      - name: Configure
+        run: cmake --preset linux-server-fuzz
+      - name: Build
+        run: cmake --build --preset linux-server-fuzz
+      - name: Smoke fuzz
+        run: build/linux-server-fuzz/tools/fuzz/protocol_fuzzer -runs=10000 -max_len=1400 -timeout=5
+
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install clang-format
+        run: pip install clang-format==19.1.7
+      - name: Check formatting
+        run: git ls-files -z '*.cpp' '*.h' '*.hpp' | xargs -0 clang-format --dry-run --Werror
+      - name: Test benchmark comparison tools
+        run: python3 -m unittest discover -s tests/tools -v
+
+  cppcheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: reference parity audit (console defaults and ranges)
+        run: python3 tools/dev/ref_cvar_audit.py
+      - name: Install cppcheck
+        run: sudo apt-get update && sudo apt-get install -y cppcheck
+      - name: Static analysis
+        run: |
+          cppcheck --enable=warning,portability --std=c++20 \
+            --suppress=missingIncludeSystem --inline-suppr \
+            -I engine -I game -I editor \
+            engine game server editor tools 2>&1 | tee cppcheck.log
+          if grep -qE '(^|: )(error|warning):' cppcheck.log; then
+            echo "cppcheck found issues"
+            exit 1
+          fi

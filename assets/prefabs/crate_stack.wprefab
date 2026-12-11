@@ -1,0 +1,79 @@
+{
+  "format": "openstrike-wmap",
+  "version": 2,
+  "name": "crate_stack",
+  "author": "Open-Strike blockout library",
+  "layers": [
+    {
+      "id": "default",
+      "name": "Default",
+      "visible": true,
+      "locked": false
+    }
+  ],
+  "objects": [
+    {
+      "id": "crate_a_000",
+      "kind": "prop_static",
+      "name": "crate_a",
+      "layer": "default",
+      "group": "",
+      "hidden": false,
+      "locked": false,
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 0,
+      "d": 0,
+      "h": 0,
+      "angle": 0,
+      "material": "dev_grey",
+      "property": "",
+      "properties": [],
+      "model": "assets/props/crate.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "crate_b_001",
+      "kind": "prop_static",
+      "name": "crate_b",
+      "layer": "default",
+      "group": "",
+      "hidden": false,
+      "locked": false,
+      "x": 64,
+      "y": 0,
+      "z": 0,
+      "w": 0,
+      "d": 0,
+      "h": 0,
+      "angle": 0,
+      "material": "dev_grey",
+      "property": "",
+      "properties": [],
+      "model": "assets/props/crate.gltf",
+      "scale": 1.0
+    },
+    {
+      "id": "crate_c_002",
+      "kind": "prop_static",
+      "name": "crate_c",
+      "layer": "default",
+      "group": "",
+      "hidden": false,
+      "locked": false,
+      "x": 32,
+      "y": 0,
+      "z": 64,
+      "w": 0,
+      "d": 0,
+      "h": 0,
+      "angle": 15,
+      "material": "dev_grey",
+      "property": "",
+      "properties": [],
+      "model": "assets/props/crate.gltf",
+      "scale": 1.0
+    }
+  ]
+}
