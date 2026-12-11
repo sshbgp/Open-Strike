@@ -76,6 +76,9 @@ class ViewmodelAnimator {
     [[nodiscard]] float previous_time() const {
         return previous_time_;
     }
+    [[nodiscard]] ClipPlayback previous_playback() const {
+        return previous_playback_;
+    }
     // 0 = previous clip only, 1 = current clip only.
     [[nodiscard]] float blend() const {
         return blend_;
@@ -91,6 +94,8 @@ class ViewmodelAnimator {
     float rate_ = 1.0f;
     int previous_clip_ = -1;
     float previous_time_ = 0.0f;
+    float previous_rate_ = 1.0f;
+    ClipPlayback previous_playback_ = ClipPlayback::loop;
     float blend_ = 1.0f;
 };
 

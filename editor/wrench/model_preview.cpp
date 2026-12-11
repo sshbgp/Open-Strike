@@ -88,8 +88,9 @@ std::vector<std::array<float, 16>> model_preview_palette(const ModelPreview& pre
                                                          float time, float yaw_degrees,
                                                          float pitch_degrees, float distance) {
     std::vector<std::array<float, 16>> palette =
-        preview.skinned ? maps::sample_skin_palette(preview.model, clip, time)
-                        : std::vector<std::array<float, 16>>{identity()};
+        preview.skinned
+            ? maps::sample_skin_palette(preview.model, clip, time, maps::ClipPlayback::clamp)
+            : std::vector<std::array<float, 16>>{identity()};
     float radius = 0.0f;
     std::array<float, 3> centre{};
     for (std::size_t i = 0; i < 3; ++i) {

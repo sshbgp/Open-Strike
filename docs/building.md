@@ -88,6 +88,7 @@ Run executables from the repository root so `assets/` resolves.
 .\build\windows-gcc-debug\game\client\openstrike.exe --map assets\maps\default.wmap
 .\build\windows-gcc-debug\game\client\openstrike.exe --connect 127.0.0.1:27015
 .\build\windows-gcc-debug\game\client\openstrike.exe --frames 90           # smoke test, then exit
+.\build\windows-gcc-debug\game\client\openstrike.exe --config-dir build\capture-profile --frames 90
 .\build\windows-gcc-debug\server\dedicated\openstrike_server.exe --port 27015
 .\scripts\run_wrench.cmd                                                    # editor
 ```
@@ -99,6 +100,10 @@ source next to it. Fast test match on the server:
 openstrike_server.exe --port 27015 --freeze-time 0 --round-time 1000 --bomb-timer 10 `
   --round-end-delay 1 --starting-money 5000
 ```
+
+`--config-dir` selects the directory for both `openstrike.cfg` and `autoexec.cfg`.
+Use an empty directory for reproducible captures with default settings. The client
+creates the directory and skips migration from the working directory for this run.
 
 **Default controls:** physical WASD (ZQSD on AZERTY — bindings use scancodes), Space
 jump, Ctrl crouch, Shift walk, Mouse1 fire, R reload, E plant/defuse, B buy menu,

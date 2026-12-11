@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -45,6 +46,9 @@ struct SkinJoint {
     std::array<float, 4> bind_rotation{0.0f, 0.0f, 0.0f, 1.0f};
     std::array<float, 3> bind_scale{1.0f, 1.0f, 1.0f};
     std::array<float, 16> inverse_bind{};
+    // Static glTF transforms between this joint and its nearest parent joint (or scene root).
+    std::optional<std::array<float, 16>> parent_bridge;
+    std::optional<std::array<float, 16>> bind_matrix;
 };
 
 struct SkinnedModel {
@@ -63,15 +67,19 @@ struct SkinnedModel {
                                      std::string& error);
 [[nodiscard]] std::string canonical_skin_joint_name(std::string_view name);
 
+enum class ClipPlayback { loop, clamp };
+
 // Computes the final skinning matrices for a clip/time. Each matrix is
 // column-major, matching glTF and the renderer's palette layout.
-[[nodiscard]] std::vector<std::array<float, 16>> sample_skin_palette(const SkinnedModel& model,
-                                                                     int clip, float time);
+[[nodiscard]] std::vector<std::array<float, 16>>
+sample_skin_palette(const SkinnedModel& model, int clip, float time,
+                    ClipPlayback playback = ClipPlayback::loop);
 
 // Raw animated joint world matrices (not multiplied by inverse bind). Use for
 // attachment sockets and editor skeleton visualisation.
 [[nodiscard]] std::vector<std::array<float, 16>>
-sample_bone_world_matrices(const SkinnedModel& model, int clip, float time);
+sample_bone_world_matrices(const SkinnedModel& model, int clip, float time,
+                           ClipPlayback playback = ClipPlayback::loop);
 
 // A clip applied on top of the base clip for masked joints only (e.g. fire/reload on the upper
 // body while the legs keep walking). Mixed per joint in local space, so the hierarchy stays intact.

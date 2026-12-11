@@ -2,9 +2,16 @@
 
 #include "game/viewmodel/skeleton.h"
 
+#include "engine/core/math.h"
+
+#include <array>
+#include <cmath>
+
 namespace ose::viewmodel {
 
 enum class Team { ct, t };
+
+inline constexpr float kClassicViewmodelFov = 68.0f;
 
 struct ViewmodelOffsets {
     // View space: +X right, +Y forward, +Z up. Classic defaults are a frozen contract.
@@ -13,9 +20,16 @@ struct ViewmodelOffsets {
     float z = -1.5f;
 };
 
+[[nodiscard]] inline float vertical_fov_from_4x3(float horizontal_degrees) {
+    const float half = horizontal_degrees * (kPi / 360.0f);
+    return 2.0f * std::atan(std::tan(half) * 0.75f) * (180.0f / kPi);
+}
+[[nodiscard]] Vec3 authored_viewmodel_position(const std::array<float, 3>& origin,
+                                               ViewmodelOffsets offsets, bool mirrored = false);
+
 struct ViewmodelController {
     // Frozen contract defaults.
-    float fov = 68.0f;
+    float fov = kClassicViewmodelFov;
     ViewmodelOffsets offsets{};
     float rot_x = 0.0f;
     float rot_y = 0.0f;

@@ -5,9 +5,18 @@
 
 namespace ose::viewmodel {
 
+Vec3 authored_viewmodel_position(const std::array<float, 3>& origin, ViewmodelOffsets offsets,
+                                 bool mirrored) {
+    const ViewmodelOffsets classic;
+    const float x = origin[0] + (offsets.x - classic.x);
+    const float y = origin[1] + offsets.y;
+    const float z = origin[2] + (offsets.z - classic.z);
+    return {mirrored ? -x : x, z, -y};
+}
+
 void ViewmodelController::set_classic_preset() {
-    fov = 68.0f;
-    offsets = {2.5f, 0.0f, -1.5f};
+    fov = kClassicViewmodelFov;
+    offsets = {};
     rot_x = rot_y = rot_z = 0.0f;
     scale = 1.0f;
 }

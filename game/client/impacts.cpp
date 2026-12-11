@@ -1,6 +1,7 @@
 #include "game/client/impacts.h"
 
 #include "engine/weapons/combat.h"
+#include "game/viewmodel/viewmodel_controller.h"
 
 #include <algorithm>
 #include <cmath>
@@ -86,8 +87,7 @@ Vec3 first_person_muzzle(const Vec3& eye, const Vec3& forward, const Vec3& right
 }
 
 float source_vertical_fov(float horizontal_4x3_degrees) {
-    const float half = horizontal_4x3_degrees * (kPi / 360.0f);
-    return 2.0f * std::atan(std::tan(half) * 0.75f) * (180.0f / kPi);
+    return viewmodel::vertical_fov_from_4x3(horizontal_4x3_degrees);
 }
 
 Vec3 viewmodel_point(const RenderViewmodel& viewmodel, const Vec3& local) {

@@ -5,6 +5,7 @@
 #include "engine/platform/platform.h"
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,6 +34,7 @@ struct ClientOptions {
     int benchmark_warmup = 120;
     std::string benchmark_out;
     std::string screenshot_path;
+    std::optional<std::filesystem::path> config_directory;
     std::vector<std::string> startup_commands;
 };
 

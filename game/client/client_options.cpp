@@ -62,6 +62,9 @@ ClientOptions parse_client_options(int argc, char** argv) {
             options.benchmark_out = argv[++i];
         } else if (arg == "--screenshot" && i + 1 < argc) {
             options.screenshot_path = argv[++i];
+        } else if (arg == "--config-dir") {
+            options.config_directory =
+                i + 1 < argc && !std::string_view{argv[i + 1]}.starts_with("--") ? argv[++i] : "";
         } else if (arg == "--help") {
             options.show_help = true;
             break;

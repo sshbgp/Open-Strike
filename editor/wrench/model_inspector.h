@@ -4,6 +4,7 @@
 #include "editor/wrench/viewmodel_hold.h"
 #include "engine/renderer/renderer.h"
 #include "game/maps/asset_validation.h"
+#include "game/viewmodel/viewmodel_controller.h"
 
 #include <array>
 #include <filesystem>
@@ -59,8 +60,9 @@ class ModelInspector {
     bool auto_spin_ = false;
     // First person: the viewmodel exactly as the game shows it (same mapping, FOV and offsets).
     bool first_person_ = false;
-    float fov_ = 60.0f;
-    std::array<float, 3> offset_{1.0f, 1.0f, -1.0f}; // viewmodel_offset_x/y/z
+    float fov_ = viewmodel::kClassicViewmodelFov;
+    viewmodel::ViewmodelOffsets offset_;
+    std::array<float, 3> weapon_origin_{};
 };
 
 } // namespace ose::editor

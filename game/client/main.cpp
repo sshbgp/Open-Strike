@@ -146,13 +146,17 @@ int main(int argc, char** argv) {
     });
 
     const client::ClientOptions options = client::parse_client_options(argc, argv);
+    if (options.config_directory && options.config_directory->empty()) {
+        log::error("--config-dir requires a directory path");
+        return 1;
+    }
     if (options.show_help) {
         log::info("usage: openstrike [--frames N] [--connect IP:PORT] [--map PATH] "
                   "[--buy-menu] [--width N] [--height N] [--sensitivity CS2_VALUE] [--m-yaw N] "
                   "[--m-pitch N] [--dpi N] "
                   "[--windowed|--fullscreen|--fullscreen-windowed] [--console] [--exec COMMAND] "
                   "[--benchmark [--benchmark-warmup N] [--benchmark-out PATH]] "
-                  "[--screenshot PATH]");
+                  "[--screenshot PATH] [--config-dir PATH]");
         return 0;
     }
     // The benchmark is a fixed scene with frozen input so two runs are comparable.
@@ -216,11 +220,22 @@ int main(int argc, char** argv) {
     platform.set_event_callback(forward_sdl_event);
     g_binding_platform = &platform;
 
-    const std::filesystem::path config_directory = client::user_config_directory();
+    const bool isolated_config = options.config_directory.has_value();
+    const std::filesystem::path config_directory =
+        isolated_config ? *options.config_directory : client::user_config_directory();
+    if (isolated_config) {
+        std::error_code directory_error;
+        std::filesystem::create_directories(config_directory, directory_error);
+        if (directory_error) {
+            log::error("Cannot create config directory {}: {}", config_directory.string(),
+                       directory_error.message());
+            return 1;
+        }
+    }
     const std::filesystem::path config_path = config_directory / "openstrike.cfg";
     const std::filesystem::path autoexec_path = config_directory / "autoexec.cfg";
     std::filesystem::path load_config_path = config_path;
-    {
+    if (!isolated_config) {
         std::error_code config_error;
         const std::filesystem::path legacy_path =
             std::filesystem::current_path() / "openstrike.cfg";
@@ -3334,11 +3349,8 @@ int main(int argc, char** argv) {
             // +x right, +y forward, +z up); the player's offsets move it from there, anchored
             // so the CS2 default 2.5 / 0 / -1.5 gives the authored look. Eye space: +x is
             // screen-right (tests/game/impact_tests.cpp checks every weapon's muzzle).
-            const auto& origin = loadout.weapon().def().viewmodel_origin;
-            const float ox = origin[0] + (offset_x - 2.5f);
-            const float oy = origin[1] + offset_y;
-            const float oz = origin[2] + (offset_z + 1.5f);
-            viewmodel_render.position = left_handed ? Vec3{-ox, oz, -oy} : Vec3{ox, oz, -oy};
+            viewmodel_render.position = viewmodel::authored_viewmodel_position(
+                loadout.weapon().def().viewmodel_origin, viewmodel_controller.offsets, left_handed);
         } else {
             viewmodel_render.position =
                 // Deeper than before: the Source-style lens is narrower (fov 60 -> 46.8 vertical).

@@ -26,6 +26,9 @@ ViewmodelClips find_viewmodel_clips(const SkinnedModel& model, std::string_view 
 void ViewmodelAnimator::start(ViewmodelAction action, int clip, float rate) {
     previous_clip_ = clip_;
     previous_time_ = time_;
+    previous_rate_ = rate_;
+    previous_playback_ =
+        action_ == ViewmodelAction::idle ? ClipPlayback::loop : ClipPlayback::clamp;
     blend_ = previous_clip_ < 0 || blend_seconds_ <= 0.0f ? 1.0f : 0.0f;
     action_ = action;
     clip_ = clip;
@@ -61,7 +64,7 @@ void ViewmodelAnimator::update(float dt, const ViewmodelClips& clips, const Skin
         return;
     }
     time_ += dt * rate_;
-    previous_time_ += dt;
+    previous_time_ += dt * previous_rate_;
     if (blend_ < 1.0f) {
         blend_ = std::min(1.0f, blend_ + dt / blend_seconds_);
     }

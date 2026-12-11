@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
+#include <numeric>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -123,22 +126,9 @@ template <typename T, std::size_t N>
     return value;
 }
 
-[[nodiscard]] Vec3 transform_point(const cgltf_float* matrix, const Vec3& point) {
-    return {matrix[0] * point.x + matrix[4] * point.y + matrix[8] * point.z + matrix[12],
-            matrix[1] * point.x + matrix[5] * point.y + matrix[9] * point.z + matrix[13],
-            matrix[2] * point.x + matrix[6] * point.y + matrix[10] * point.z + matrix[14]};
-}
-
-[[nodiscard]] Vec3 transform_direction(const cgltf_float* matrix, const Vec3& vector) {
-    return normalized({matrix[0] * vector.x + matrix[4] * vector.y + matrix[8] * vector.z,
-                       matrix[1] * vector.x + matrix[5] * vector.y + matrix[9] * vector.z,
-                       matrix[2] * vector.x + matrix[6] * vector.y + matrix[10] * vector.z});
-}
-
-void append_skinned_primitive(const cgltf_primitive& primitive, const cgltf_float* mesh_world,
-                              SkinnedModel& model) {
+[[nodiscard]] bool append_skinned_primitive(const cgltf_primitive& primitive, SkinnedModel& model) {
     if (primitive.type != cgltf_primitive_type_triangles) {
-        return;
+        return false;
     }
     const cgltf_accessor* positions = nullptr;
     const cgltf_accessor* normals = nullptr;
@@ -161,14 +151,16 @@ void append_skinned_primitive(const cgltf_primitive& primitive, const cgltf_floa
             }
             break;
         case cgltf_attribute_type_joints:
-            if (attribute.index == 0) {
-                joints = attribute.data;
+            if (attribute.index != 0) {
+                return false;
             }
+            joints = attribute.data;
             break;
         case cgltf_attribute_type_weights:
-            if (attribute.index == 0) {
-                weights = attribute.data;
+            if (attribute.index != 0) {
+                return false;
             }
+            weights = attribute.data;
             break;
         case cgltf_attribute_type_color:
             if (attribute.index == 0) {
@@ -179,8 +171,11 @@ void append_skinned_primitive(const cgltf_primitive& primitive, const cgltf_floa
             break;
         }
     }
-    if (positions == nullptr || joints == nullptr || weights == nullptr) {
-        return;
+    if (positions == nullptr || joints == nullptr || weights == nullptr ||
+        joints->type != cgltf_type_vec4 || weights->type != cgltf_type_vec4 ||
+        (joints->component_type != cgltf_component_type_r_8u &&
+         joints->component_type != cgltf_component_type_r_16u)) {
+        return false;
     }
 
     const uint32_t base = static_cast<uint32_t>(model.vertices.size());
@@ -218,16 +213,26 @@ void append_skinned_primitive(const cgltf_primitive& primitive, const cgltf_floa
         if (uvs != nullptr) {
             cgltf_accessor_read_float(uvs, i, uv.data(), 2);
         }
-        cgltf_accessor_read_uint(joints, i, joint_values.data(), 4);
-        cgltf_accessor_read_float(weights, i, weight_values.data(), 4);
+        if (!cgltf_accessor_read_uint(joints, i, joint_values.data(), 4) ||
+            !cgltf_accessor_read_float(weights, i, weight_values.data(), 4)) {
+            return false;
+        }
+        for (std::size_t j = 0; j < weight_values.size(); ++j) {
+            if (joint_values[j] >= model.joints.size() || !std::isfinite(weight_values[j]) ||
+                weight_values[j] < 0.0f || weight_values[j] > 1.0f) {
+                return false;
+            }
+        }
+        const float total_weight =
+            std::accumulate(weight_values.begin(), weight_values.end(), 0.0f);
+        if (total_weight <= 0.0f) {
+            return false;
+        }
 
+        // The inverse binds already map mesh coordinates into joint space.
         SkinVertex vertex;
-        const Vec3 world_position =
-            transform_point(mesh_world, {position[0], position[1], position[2]});
-        const Vec3 world_normal =
-            transform_direction(mesh_world, {normal[0], normal[1], normal[2]});
-        vertex.vertex.position = {world_position.x, -world_position.z, world_position.y};
-        vertex.vertex.normal = {world_normal.x, -world_normal.z, world_normal.y};
+        vertex.vertex.position = {position[0], -position[2], position[1]};
+        vertex.vertex.normal = {normal[0], -normal[2], normal[1]};
         vertex.vertex.color = color;
         if (colors != nullptr) {
             std::array<cgltf_float, 4> baked{1.0f, 1.0f, 1.0f, 1.0f};
@@ -240,39 +245,25 @@ void append_skinned_primitive(const cgltf_primitive& primitive, const cgltf_floa
         vertex.team_variant = team_variant;
         for (int j = 0; j < 4; ++j) {
             vertex.joints[static_cast<std::size_t>(j)] = joint_values[j];
-            vertex.weights[static_cast<std::size_t>(j)] = weight_values[j];
+            vertex.weights[static_cast<std::size_t>(j)] = weight_values[j] / total_weight;
         }
         model.vertices.push_back(vertex);
     }
 
     const cgltf_size index_count =
         primitive.indices != nullptr ? primitive.indices->count : positions->count;
-    for (cgltf_size i = 0; i + 2 < index_count; i += 3) {
-        for (cgltf_size j = 0; j < 3; ++j) {
-            const cgltf_size index = primitive.indices != nullptr
-                                         ? cgltf_accessor_read_index(primitive.indices, i + j)
-                                         : i + j;
-            if (index < positions->count) {
-                model.indices.push_back(base + static_cast<uint32_t>(index));
-            }
+    if (index_count % 3 != 0) {
+        return false;
+    }
+    for (cgltf_size i = 0; i < index_count; ++i) {
+        const cgltf_size index =
+            primitive.indices != nullptr ? cgltf_accessor_read_index(primitive.indices, i) : i;
+        if (index >= positions->count) {
+            return false;
         }
+        model.indices.push_back(base + static_cast<uint32_t>(index));
     }
-}
-
-void append_meshes(const cgltf_node& node, const cgltf_skin* skin, SkinnedModel& model, int depth) {
-    if (depth > 64) {
-        return;
-    }
-    if (node.mesh != nullptr && node.skin == skin) {
-        cgltf_float world[16]{};
-        cgltf_node_transform_world(&node, world);
-        for (cgltf_size i = 0; i < node.mesh->primitives_count; ++i) {
-            append_skinned_primitive(node.mesh->primitives[i], world, model);
-        }
-    }
-    for (cgltf_size i = 0; i < node.children_count; ++i) {
-        append_meshes(*node.children[i], skin, model, depth + 1);
-    }
+    return true;
 }
 
 [[nodiscard]] int joint_index_for_node(const cgltf_skin* skin, const cgltf_node* node) {
@@ -284,25 +275,14 @@ void append_meshes(const cgltf_node& node, const cgltf_skin* skin, SkinnedModel&
     return -1;
 }
 
-[[nodiscard]] int parent_joint_index(const cgltf_skin* skin, const cgltf_node* node) {
-    const cgltf_node* parent = node->parent;
-    while (parent != nullptr) {
-        const int index = joint_index_for_node(skin, parent);
-        if (index >= 0) {
-            return index;
-        }
-        parent = parent->parent;
-    }
-    return -1;
-}
-
 struct LocalPose {
     std::vector<std::array<float, 3>> translations;
     std::vector<std::array<float, 4>> rotations;
     std::vector<std::array<float, 3>> scales;
 };
 
-[[nodiscard]] LocalPose sample_local_pose(const SkinnedModel& model, int clip_index, float time) {
+[[nodiscard]] LocalPose sample_local_pose(const SkinnedModel& model, int clip_index, float time,
+                                          ClipPlayback playback = ClipPlayback::loop) {
     LocalPose pose;
     pose.translations.resize(model.joints.size());
     pose.rotations.resize(model.joints.size());
@@ -318,7 +298,11 @@ struct LocalPose {
 
     if (clip_index >= 0 && clip_index < static_cast<int>(model.clips.size())) {
         const AnimationClip& clip = model.clips[static_cast<std::size_t>(clip_index)];
-        const float t = std::fmod(std::max(time, 0.0f), std::max(clip.duration, 0.001f));
+        const float duration = std::max(clip.duration, 0.0f);
+        const float elapsed = std::isfinite(time) ? std::max(time, 0.0f) : 0.0f;
+        const float t = playback == ClipPlayback::loop && duration > 0.0f
+                            ? std::fmod(elapsed, duration)
+                            : std::min(elapsed, duration);
         for (const AnimationChannel& channel : clip.channels) {
             if (channel.joint < 0 || channel.joint >= static_cast<int>(model.joints.size()) ||
                 channel.values.empty()) {
@@ -521,8 +505,9 @@ void apply_body_pose(const SkinnedModel& model, std::vector<Mat4>& world, const 
 
 [[nodiscard]] std::vector<Mat4> compute_world_matrices(const SkinnedModel& model, int clip_index,
                                                        float time, const ClipLayer* layer = nullptr,
-                                                       const BodyPose* body = nullptr) {
-    LocalPose pose = sample_local_pose(model, clip_index, time);
+                                                       const BodyPose* body = nullptr,
+                                                       ClipPlayback playback = ClipPlayback::loop) {
+    LocalPose pose = sample_local_pose(model, clip_index, time, playback);
     if (layer != nullptr && layer->weight > 0.0f && layer->mask != nullptr &&
         layer->mask->size() == model.joints.size() && layer->clip >= 0 &&
         layer->clip < static_cast<int>(model.clips.size())) {
@@ -550,10 +535,15 @@ void apply_body_pose(const SkinnedModel& model, std::vector<Mat4>& world, const 
             return world[static_cast<std::size_t>(index)];
         }
         const SkinJoint& joint = model.joints[static_cast<std::size_t>(index)];
-        const Mat4 local = from_trs(translations[static_cast<std::size_t>(index)],
-                                    rotations[static_cast<std::size_t>(index)],
-                                    scales[static_cast<std::size_t>(index)]);
-        world[static_cast<std::size_t>(index)] = multiply(self(self, joint.parent), local);
+        const Mat4 local = joint.bind_matrix
+                               ? *joint.bind_matrix
+                               : from_trs(translations[static_cast<std::size_t>(index)],
+                                          rotations[static_cast<std::size_t>(index)],
+                                          scales[static_cast<std::size_t>(index)]);
+        const Mat4 parent_world = self(self, joint.parent);
+        world[static_cast<std::size_t>(index)] = multiply(
+            joint.parent_bridge ? multiply(parent_world, *joint.parent_bridge) : parent_world,
+            local);
         solved[static_cast<std::size_t>(index)] = true;
         return world[static_cast<std::size_t>(index)];
     };
@@ -586,8 +576,10 @@ void apply_body_pose(const SkinnedModel& model, std::vector<Mat4>& world, const 
 
 [[nodiscard]] std::vector<Mat4> compute_skin_matrices(const SkinnedModel& model, int clip_index,
                                                       float time, const ClipLayer* layer = nullptr,
-                                                      const BodyPose* body = nullptr) {
-    const std::vector<Mat4> world = compute_world_matrices(model, clip_index, time, layer, body);
+                                                      const BodyPose* body = nullptr,
+                                                      ClipPlayback playback = ClipPlayback::loop) {
+    const std::vector<Mat4> world =
+        compute_world_matrices(model, clip_index, time, layer, body, playback);
     std::vector<Mat4> skin_matrices(model.joints.size(), identity());
     for (std::size_t i = 0; i < model.joints.size(); ++i) {
         Mat4 inverse_bind{};
@@ -612,32 +604,63 @@ std::string canonical_skin_joint_name(std::string_view name) {
 
 bool load_skinned_gltf(const std::string& path, SkinnedModel& model, std::string& error) {
     cgltf_options options{};
-    cgltf_data* data = nullptr;
-    const cgltf_result result = cgltf_parse_file(&options, path.c_str(), &data);
+    cgltf_data* raw = nullptr;
+    const cgltf_result result = cgltf_parse_file(&options, path.c_str(), &raw);
     if (result != cgltf_result_success) {
         error = "cannot parse skinned glTF: " + path;
         return false;
     }
-    const cgltf_result loaded = cgltf_load_buffers(&options, data, path.c_str());
+    const std::unique_ptr<cgltf_data, decltype(&cgltf_free)> data(raw, cgltf_free);
+    const cgltf_result loaded = cgltf_load_buffers(&options, data.get(), path.c_str());
     if (loaded != cgltf_result_success) {
-        cgltf_free(data);
         error = "cannot load skinned glTF buffers: " + path;
         return false;
     }
-    if (data->skins_count == 0) {
-        cgltf_free(data);
+    if (cgltf_validate(data.get()) != cgltf_result_success) {
+        error = "invalid skinned glTF: " + path;
+        return false;
+    }
+    if (data->skins_count == 0 || data->skins[0].joints_count == 0) {
         error = "glTF has no skin: " + path;
         return false;
     }
 
     const cgltf_skin* skin = &data->skins[0];
     SkinnedModel parsed;
+    std::vector<bool> bridge_nodes(data->nodes_count);
+    std::vector<bool> seen_joints(data->nodes_count);
+    const cgltf_accessor* inverse_bind = skin->inverse_bind_matrices;
+    if (inverse_bind != nullptr && (inverse_bind->type != cgltf_type_mat4 ||
+                                    inverse_bind->component_type != cgltf_component_type_r_32f ||
+                                    inverse_bind->count < skin->joints_count)) {
+        error = "invalid inverse-bind accessor: " + path;
+        return false;
+    }
     for (cgltf_size i = 0; i < skin->joints_count; ++i) {
         const cgltf_node* node = skin->joints[i];
         SkinJoint joint;
         joint.name = canonical_skin_joint_name(
             node->name != nullptr ? node->name : "joint_" + std::to_string(i));
-        joint.parent = parent_joint_index(skin, node);
+        if (seen_joints[node - data->nodes]) {
+            error = "duplicate skin joint: " + path;
+            return false;
+        }
+        seen_joints[node - data->nodes] = true;
+        for (const cgltf_node* parent = node->parent; parent != nullptr; parent = parent->parent) {
+            joint.parent = joint_index_for_node(skin, parent);
+            if (joint.parent >= 0) {
+                break;
+            }
+            Mat4 local{};
+            cgltf_node_transform_local(parent, local.data());
+            joint.parent_bridge =
+                joint.parent_bridge ? multiply(local, *joint.parent_bridge) : local;
+            bridge_nodes[parent - data->nodes] = true;
+        }
+        if (node->has_matrix) {
+            joint.bind_matrix.emplace();
+            cgltf_node_transform_local(node, joint.bind_matrix->data());
+        }
         if (node->has_translation) {
             joint.bind_translation = {node->translation[0], node->translation[1],
                                       node->translation[2]};
@@ -649,24 +672,42 @@ bool load_skinned_gltf(const std::string& path, SkinnedModel& model, std::string
         if (node->has_scale) {
             joint.bind_scale = {node->scale[0], node->scale[1], node->scale[2]};
         }
-        if (skin->inverse_bind_matrices != nullptr) {
-            std::array<cgltf_float, 16> matrix{};
-            cgltf_accessor_read_float(skin->inverse_bind_matrices, i, matrix.data(), 16);
-            std::copy(matrix.begin(), matrix.end(), joint.inverse_bind.begin());
-        } else {
-            const Mat4 identity_matrix = identity();
-            std::copy(identity_matrix.begin(), identity_matrix.end(), joint.inverse_bind.begin());
+        joint.inverse_bind = identity();
+        if (inverse_bind != nullptr &&
+            !cgltf_accessor_read_float(inverse_bind, i, joint.inverse_bind.data(), 16)) {
+            error = "cannot read inverse-bind matrix: " + path;
+            return false;
+        }
+        if (!std::ranges::all_of(joint.inverse_bind, [](float v) { return std::isfinite(v); }) ||
+            joint.inverse_bind[3] != 0.0f || joint.inverse_bind[7] != 0.0f ||
+            joint.inverse_bind[11] != 0.0f || joint.inverse_bind[15] != 1.0f) {
+            error = "invalid inverse-bind matrix: " + path;
+            return false;
         }
         parsed.joints.push_back(joint);
     }
 
-    if (data->scene != nullptr) {
-        for (cgltf_size i = 0; i < data->scene->nodes_count; ++i) {
-            append_meshes(*data->scene->nodes[i], skin, parsed, 0);
+    for (cgltf_size i = 0; i < data->nodes_count; ++i) {
+        const cgltf_node& node = data->nodes[i];
+        if (node.mesh == nullptr || node.skin != skin) {
+            continue;
         }
-    } else {
-        for (cgltf_size i = 0; i < data->nodes_count; ++i) {
-            append_meshes(data->nodes[i], skin, parsed, 0);
+        if (data->scene != nullptr) {
+            const cgltf_node* root = &node;
+            while (root->parent != nullptr) {
+                root = root->parent;
+            }
+            if (std::find(data->scene->nodes, data->scene->nodes + data->scene->nodes_count,
+                          root) == data->scene->nodes + data->scene->nodes_count) {
+                continue;
+            }
+        }
+        for (cgltf_size j = 0; j < node.mesh->primitives_count; ++j) {
+            if (!append_skinned_primitive(node.mesh->primitives[j], parsed)) {
+                error = "invalid or unsupported skinned primitive at node " + std::to_string(i) +
+                        ": " + path;
+                return false;
+            }
         }
     }
 
@@ -678,6 +719,10 @@ bool load_skinned_gltf(const std::string& path, SkinnedModel& model, std::string
             const cgltf_animation_channel& source = animation.channels[c];
             if (source.target_node == nullptr || source.sampler == nullptr) {
                 continue;
+            }
+            if (bridge_nodes[source.target_node - data->nodes]) {
+                error = "animation of non-joint skeleton ancestors is unsupported: " + path;
+                return false;
             }
             const int joint = joint_index_for_node(skin, source.target_node);
             if (joint < 0) {
@@ -715,7 +760,6 @@ bool load_skinned_gltf(const std::string& path, SkinnedModel& model, std::string
         }
     }
 
-    cgltf_free(data);
     if (parsed.empty()) {
         error = "skinned glTF has no skinned mesh geometry: " + path;
         return false;
@@ -755,13 +799,13 @@ void sample_skinned_model(const SkinnedModel& model, int clip_index, float time,
 }
 
 std::vector<std::array<float, 16>> sample_skin_palette(const SkinnedModel& model, int clip,
-                                                       float time) {
-    return compute_skin_matrices(model, clip, time);
+                                                       float time, ClipPlayback playback) {
+    return compute_skin_matrices(model, clip, time, nullptr, nullptr, playback);
 }
 
 std::vector<std::array<float, 16>> sample_bone_world_matrices(const SkinnedModel& model, int clip,
-                                                              float time) {
-    std::vector<Mat4> world = compute_world_matrices(model, clip, time);
+                                                              float time, ClipPlayback playback) {
+    std::vector<Mat4> world = compute_world_matrices(model, clip, time, nullptr, nullptr, playback);
     for (Mat4& m : world) {
         m = gltf_to_engine(m);
     }

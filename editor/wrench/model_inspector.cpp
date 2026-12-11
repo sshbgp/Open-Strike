@@ -2,8 +2,10 @@
 
 #include "editor/wrench/interop.h"
 #include "engine/networking/control_server.h"
+#include "engine/weapons/weapon_catalog.h"
 
 #include "game/maps/viewmodel_animator.h"
+#include "game/viewmodel/sleeves.h"
 #include <format>
 
 #include <imgui.h>
@@ -48,7 +50,13 @@ void ModelInspector::open(const std::string& path, Renderer& renderer, std::stri
     }
     preview_ = std::move(loaded);
     first_person_ = path.find("viewmodels") != std::string::npos;
-    renderer.set_viewmodel_skinned(to_render(preview_.model));
+    if (first_person_) {
+        maps::SkinnedModel ct_model = preview_.model;
+        viewmodel::apply_sleeve_variant(ct_model, viewmodel::Team::ct);
+        renderer.set_viewmodel_skinned(to_render(ct_model));
+    } else {
+        renderer.set_viewmodel_skinned(to_render(preview_.model));
+    }
     clip_ = preview_.model.clips.empty() ? -1 : 0;
     // Prefer the idle clip when present.
     for (std::size_t i = 0; i < preview_.model.clips.size(); ++i) {
@@ -64,6 +72,8 @@ void ModelInspector::open(const std::string& path, Renderer& renderer, std::stri
     checks_ = {};
     maps::validate_asset_file(path, checks_);
     weapon_id_ = first_person_ ? std::filesystem::path(path).stem().string() : "";
+    const auto weapon = weapon_id_.empty() ? std::nullopt : find_weapon(weapon_id_);
+    weapon_origin_ = weapon ? weapon_def(*weapon).viewmodel_origin : std::array<float, 3>{};
     if (std::string hold_error;
         !weapon_id_.empty() && !load_hold(hold_path(weapon_id_), hold_, hold_error)) {
         notice_ = hold_error;
@@ -121,7 +131,8 @@ std::string ModelInspector::describe() const {
     }
     std::string sockets;
     if (clip_ >= -1 && preview_.skinned) {
-        const auto world = maps::sample_bone_world_matrices(m, clip_, time_);
+        const auto world =
+            maps::sample_bone_world_matrices(m, clip_, time_, maps::ClipPlayback::clamp);
         for (std::size_t i = 0; i < m.joints.size() && i < world.size(); ++i) {
             if (m.joints[i].name.starts_with("socket_")) {
                 const auto& w = world[i];
@@ -339,13 +350,13 @@ void ModelInspector::draw(Renderer& renderer, float dt) {
         if (ImGui::CollapsingHeader("View", ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::Checkbox("First person (as in game)", &first_person_);
             if (first_person_) {
-                ImGui::SliderFloat("viewmodel_fov", &fov_, 60.0f, 68.0f, "%.0f");
-                ImGui::SliderFloat("viewmodel_offset_x", &offset_[0], -2.0f, 2.5f, "%.1f");
-                ImGui::SliderFloat("viewmodel_offset_y", &offset_[1], -2.0f, 2.0f, "%.1f");
-                ImGui::SliderFloat("viewmodel_offset_z", &offset_[2], -2.0f, 2.0f, "%.1f");
+                ImGui::SliderFloat("viewmodel_fov", &fov_, 54.0f, 68.0f, "%.0f");
+                ImGui::SliderFloat("viewmodel_offset_x", &offset_.x, -2.5f, 2.5f, "%.1f");
+                ImGui::SliderFloat("viewmodel_offset_y", &offset_.y, -2.0f, 2.0f, "%.1f");
+                ImGui::SliderFloat("viewmodel_offset_z", &offset_.z, -2.0f, 2.0f, "%.1f");
                 if (ImGui::Button("Reset (game defaults)")) {
-                    fov_ = 60.0f;
-                    offset_ = {1.0f, 1.0f, -1.0f};
+                    fov_ = viewmodel::kClassicViewmodelFov;
+                    offset_ = {};
                 }
             } else {
                 ImGui::SliderFloat("Orbit", &yaw_, -180.0f, 180.0f, "%.0f deg");
@@ -357,7 +368,8 @@ void ModelInspector::draw(Renderer& renderer, float dt) {
         draw_hands();
         if (preview_.skinned && ImGui::CollapsingHeader("Sockets")) {
             // Marker bones (socket_muzzle, socket_eject, ...) at the current frame, model space.
-            const auto world = maps::sample_bone_world_matrices(model, clip_, time_);
+            const auto world =
+                maps::sample_bone_world_matrices(model, clip_, time_, maps::ClipPlayback::clamp);
             bool any = false;
             for (std::size_t i = 0; i < model.joints.size() && i < world.size(); ++i) {
                 if (model.joints[i].name.starts_with("socket_")) {
@@ -379,12 +391,11 @@ void ModelInspector::draw(Renderer& renderer, float dt) {
 
     RenderViewmodel view;
     if (first_person_) {
-        auto palette = maps::sample_skin_palette(model, clip_, time_);
+        auto palette = maps::sample_skin_palette(model, clip_, time_, maps::ClipPlayback::clamp);
         maps::to_first_person_view(palette);
         renderer.set_viewmodel_joints(palette);
-        view.fov_degrees = fov_; // same offset rule as the game uses for authored viewmodels
-        view.position = {(offset_[0] - 1.0f) * 0.6f, (offset_[2] + 1.0f) * 0.6f,
-                         -(offset_[1] - 1.0f) * 0.6f};
+        view.fov_degrees = viewmodel::vertical_fov_from_4x3(fov_);
+        view.position = viewmodel::authored_viewmodel_position(weapon_origin_, offset_);
     } else {
         renderer.set_viewmodel_joints(model_preview_palette(preview_, clip_, time_, yaw_, pitch_));
         view.fov_degrees = 50.0f;

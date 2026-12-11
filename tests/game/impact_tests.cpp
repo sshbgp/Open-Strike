@@ -3,6 +3,7 @@
 #include "game/client/impacts.h"
 #include "game/maps/skinned_gltf.h"
 #include "game/maps/viewmodel_animator.h"
+#include "game/viewmodel/viewmodel_controller.h"
 
 #include <gtest/gtest.h>
 
@@ -184,13 +185,14 @@ TEST(Viewmodel, EveryWeaponMuzzleSitsLowerRight) {
         if (!std::filesystem::exists(glb) || !maps::load_skinned_gltf(glb.string(), rig, error)) {
             continue; // static fallback mesh: placed by the generic path
         }
-        const auto clips = maps::find_viewmodel_clips(rig);
-        auto palette = maps::sample_skin_palette(rig, clips[maps::ViewmodelAction::idle], 0.0f);
+        const auto clips = maps::find_viewmodel_clips(rig, def.id);
+        const int idle = clips[maps::ViewmodelAction::idle];
+        ASSERT_GE(idle, 0) << def.id;
+        auto palette = maps::sample_skin_palette(rig, idle, 0.0f);
         maps::to_first_person_view(palette);
         RenderViewmodel vm;
-        const auto& o = def.viewmodel_origin; // same mapping as main.cpp at default offsets
-        vm.position = {o[0], o[2], -o[1]};
-        vm.fov_degrees = source_vertical_fov(68.0f);
+        vm.position = viewmodel::authored_viewmodel_position(def.viewmodel_origin, {});
+        vm.fov_degrees = source_vertical_fov(viewmodel::kClassicViewmodelFov);
         std::vector<Vec3> points;
         for (const maps::SkinVertex& s : rig.vertices) {
             const std::size_t k = static_cast<std::size_t>(
@@ -211,12 +213,14 @@ TEST(Viewmodel, EveryWeaponMuzzleSitsLowerRight) {
         const Vec3 m = viewmodel_muzzle(points);
         const float t = std::tan(vm.fov_degrees * kPi / 360.0f);
         const float sx = m.x / (-m.z * t * (16.0f / 9.0f));
+        const float sx_4x3 = m.x / (-m.z * t * (4.0f / 3.0f));
         const float sy = m.y / (-m.z * t);
         std::printf("%-14s muzzle screen %.2f %.2f depth %.2f\n", def.id.c_str(), sx, sy, -m.z);
         EXPECT_LT(m.z, 0.0f) << def.id << " muzzle behind the eye";
         // CS-style: barrel tip right of and below the crosshair, never on it.
         EXPECT_GT(sx, 0.10f) << def.id << " muzzle too close to the centre";
         EXPECT_LT(sx, 0.40f) << def.id << " muzzle too far right";
+        EXPECT_LT(sx_4x3, 1.0f) << def.id << " muzzle off the 4:3 screen";
         EXPECT_LT(sy, -0.15f) << def.id << " muzzle too high";
         EXPECT_GT(sy, -0.45f) << def.id << " muzzle too low";
         ++checked;
