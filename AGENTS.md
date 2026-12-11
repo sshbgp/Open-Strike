@@ -839,3 +839,11 @@ subdivision or bevel with weighted normals, no visible flat slabs. Keep every vi
   purchases; no hit marker. Saved configs that predate the `chat` action now get Enter bound on load
   (`Platform::bind_default_if_missing`); before this the key was unbound for existing users.
 - Not yet checked live: friendly fire, smoke holes drawn, round-over panel, stamina feel, spectating.
+
+### Fast loop (2026-12-12)
+
+`tools/dev/fast.sh [-f '<gtest filter>'] [-g] [-r "<console cmd>;<console cmd>"]` syncs only files changed
+since its last run (the old `ai-build` tars all 12 GB of assets each time), runs incremental ninja, and
+runs the filtered tests. `-g` also builds the game (after closing a running one); `-r` relaunches it and
+runs console lines. Edit, build, test and relaunch takes about 30 s; a no-change filtered test run 0.5 s.
+Use `ai-test` for the full run before a commit. Changing a CMakeLists needs one `ai-build`.
