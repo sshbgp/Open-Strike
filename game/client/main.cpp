@@ -2437,14 +2437,6 @@ int main(int argc, char** argv) {
                                      c.print("say_team: online only, 1-80 plain characters");
                                  }
                              });
-    console.register_command("say_team", "Send a team chat message",
-                             [&](Console& c, const std::vector<std::string>& args) {
-                                 std::string message;
-                                 for (std::size_t i = 1; i < args.size(); ++i) {
-                                     message += (i > 1 ? " " : "") + args[i];
-                                 }
-                                 c.print("(Team) " + player_name + " : " + message);
-                             });
     console.register_command("exit", "Exit the game",
                              [&](Console&, const std::vector<std::string>&) { running = false; });
     console.register_command("menu", "Leave the match and return to the main menu",
