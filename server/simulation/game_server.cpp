@@ -74,6 +74,8 @@ void hide_enemy_snapshot_state(net::PlayerSnapshot& player, bool audible) {
     player.grenades = {};
     player.flash_serial = 0;
     player.flash_amount = 0;
+    player.damage_serial = 0;
+    player.damage_yaw = 0;
     player.has_bomb = false;
     player.has_defuse_kit = false;
     player.helmet = false;
@@ -1579,6 +1581,17 @@ bool GameServer::wall_blocked(const Vec3& from, const Vec3& to) const {
     return segment_blocked(from, to, config_.combat_walls, combat_wall_bvh_);
 }
 
+// Records that `victim` was hurt from `source`, for the directional damage arrows.
+static void note_damage(ClientSession& victim, const Vec3& source) {
+    const Vec3 to = source - victim.state.position;
+    if (length_2d(to) > 1.0f) {
+        const float yaw = std::atan2(to.y, to.x) * (180.0f / kPi);
+        victim.damage_yaw = static_cast<uint8_t>(
+            std::lround(std::fmod(yaw + 360.0f, 360.0f) * (256.0f / 360.0f)) & 0xFF);
+    }
+    ++victim.damage_serial;
+}
+
 void GameServer::add_smoke_hole(const Vec3& position, float radius, double seconds) {
     constexpr std::size_t kMaxSmokeHoles = 64;
     for (const ServerGrenade& live : grenades_) {
@@ -1862,6 +1875,9 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
         if (target == nullptr || !target->alive) {
             continue;
         }
+        if (resolved_target.health < target->health) {
+            note_damage(*target, eye);
+        }
         target->health = resolved_target.health;
         target->armor = resolved_target.armor;
         target->helmet = resolved_target.helmet;
@@ -2006,6 +2022,7 @@ void GameServer::tick_grenades() {
                     continue;
                 }
                 session.health -= per_second * dt; // fire ignores armor
+                note_damage(session, origin);
                 if (session.health <= 0.0f) {
                     kill_session(session, live.thrower_id, kFireKillReward);
                 }
@@ -2062,6 +2079,7 @@ void GameServer::detonate(const ServerGrenade& live) {
                 }
             }
             session.health -= damage;
+            note_damage(session, origin);
             if (session.health <= 0.0f) {
                 kill_session(session, live.thrower_id, kHeKillReward);
             }
@@ -2466,6 +2484,8 @@ void GameServer::build_snapshot_into(net::WorldSnapshot& snapshot) const {
         player.grenades = session.grenades;
         player.flash_serial = session.flash_serial;
         player.flash_amount = session.flash_amount;
+        player.damage_serial = session.damage_serial;
+        player.damage_yaw = session.damage_yaw;
         player.has_bomb = match_player != nullptr && match_player->has_bomb;
         player.has_defuse_kit = session.has_defuse_kit;
         player.helmet = session.helmet;

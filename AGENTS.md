@@ -779,3 +779,17 @@ subdivision or bevel with weighted normals, no visible flat slabs. Keep every vi
   restored on reconciliation. Test: `Stamina`. `ai-test` -> 565 passed.
 - Still open: ladders are minimal, the client does not draw smoke holes, no client/server spray
   match test yet.
+
+### Directional damage arrows (2026-12-11)
+
+- The server records where each hit came from (bullet shooter eye, HE blast, fire patch) in
+  `damage_serial` / `damage_yaw` and sends them in the victim's own snapshot (protocol version 25;
+  other players' snapshots get zeros, so no position leaks). The client shows up to four red arrows
+  around the crosshair pointing at the source, fading over ~1.2 s; hits from within 25 degrees
+  refresh one arrow. Online play only: practice mode still shows the red screen edges.
+- Verified by compile and the 567-test suite; the arrows were not looked at in game (the running
+  game locked `openstrike.exe`, so only `os_tests` was rebuilt).
+- Trap hit again: building characters inside the mirror leaves `*_pants*.png` in the mirror's
+  `assets/materials`, which renumbers material layers and fails `Omap.ShippedMapsMatchTheirSourceAndLoad`.
+  Those textures are not in the repo; if the unfinished character work is committed, add them and
+  recompile all four maps.

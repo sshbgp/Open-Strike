@@ -591,7 +591,26 @@ void draw_ammo(ImDrawList* draw, const HudState& state, const Rect& r, float sca
 }
 
 void draw_feedback(ImDrawList* draw, const HudState& state, float width, float height,
-                   float /*scale*/) {
+                   float scale) {
+    for (const DamageArrow& arrow : state.damage_arrows) {
+        if (arrow.alpha <= 0.0f) {
+            continue;
+        }
+        // A red wedge on a ring around the crosshair, pointing at the source of the hit.
+        const float rad = arrow.relative_degrees * (3.14159265f / 180.0f);
+        const ImVec2 centre{width * 0.5f, height * 0.5f};
+        const float ring = 150.0f * scale;
+        const ImVec2 dir{-std::sin(rad), -std::cos(rad)};
+        const ImVec2 side{-dir.y, dir.x};
+        const ImVec2 tip{centre.x + dir.x * (ring + 26.0f * scale),
+                         centre.y + dir.y * (ring + 26.0f * scale)};
+        const ImVec2 left{centre.x + dir.x * ring + side.x * 16.0f * scale,
+                          centre.y + dir.y * ring + side.y * 16.0f * scale};
+        const ImVec2 right{centre.x + dir.x * ring - side.x * 16.0f * scale,
+                           centre.y + dir.y * ring - side.y * 16.0f * scale};
+        const int a = static_cast<int>(std::clamp(arrow.alpha, 0.0f, 1.0f) * 210.0f);
+        draw->AddTriangleFilled(tip, left, right, IM_COL32(215, 40, 35, a));
+    }
     if (state.damage_flash > 0.0f) {
         const int a = static_cast<int>(std::clamp(state.damage_flash, 0.0f, 1.0f) * 120.0f);
         const ImU32 edge = IM_COL32(200, 20, 20, a);

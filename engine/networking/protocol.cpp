@@ -419,6 +419,8 @@ void serialize_snapshot(const WorldSnapshot& snapshot, std::vector<uint8_t>& out
         writer.u16(packed_grenades);
         writer.u8(player.flash_serial);
         writer.u8(player.flash_amount);
+        writer.u8(player.damage_serial);
+        writer.u8(player.damage_yaw);
         writer.u32(player.spectate_target);
     }
     const auto dropped = static_cast<uint8_t>(
@@ -540,7 +542,8 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
         }
         uint16_t packed = 0;
         if (!reader.u16(packed) || !reader.u8(player.flash_serial) ||
-            !reader.u8(player.flash_amount) || !reader.u32(player.spectate_target) ||
+            !reader.u8(player.flash_amount) || !reader.u8(player.damage_serial) ||
+            !reader.u8(player.damage_yaw) || !reader.u32(player.spectate_target) ||
             (packed & 0xF000u) != 0) {
             return false;
         }

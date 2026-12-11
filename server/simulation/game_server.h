@@ -272,6 +272,8 @@ struct ClientSession {
         replay_windows{};
     uint8_t flash_serial = 0; // bumped each time this player is flashed
     uint8_t flash_amount = 0;
+    uint8_t damage_serial = 0; // bumped when damaged; with damage_yaw it drives the HUD arrows
+    uint8_t damage_yaw = 0;
     // Maps processed command sequence -> server tick, for shot rewind.
     FixedRingBuffer<std::pair<uint32_t, uint32_t>, kMaxCommandTicks> command_ticks;
     uint64_t commands_received = 0;

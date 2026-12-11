@@ -17,7 +17,7 @@
 namespace ose::net {
 
 inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
-inline constexpr uint8_t kProtocolVersion = 24;
+inline constexpr uint8_t kProtocolVersion = 25;
 inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
 inline constexpr std::size_t kMaxPlayerNameBytes = 10;
 inline constexpr uint32_t kSerialHalfRange = 0x80000000u;
@@ -327,9 +327,11 @@ struct PlayerSnapshot {
     uint16_t ping_ms = 0;
     uint32_t last_killer_id = 0;
     std::array<uint8_t, kGrenadeTypes> grenades{}; // carried per type; 0 for the other team
-    uint8_t flash_serial = 0;     // changes each time the server flashes this player
-    uint8_t flash_amount = 0;     // strength of the latest flash (0..255)
-    bool has_bomb = false;        // this player is carrying the bomb
+    uint8_t flash_serial = 0;  // changes each time the server flashes this player
+    uint8_t flash_amount = 0;  // strength of the latest flash (0..255)
+    uint8_t damage_serial = 0; // changes each time this player takes damage (own snapshot only)
+    uint8_t damage_yaw = 0;    // world yaw from this player toward the source, 0..255 = 0..360 deg
+    bool has_bomb = false;     // this player is carrying the bomb
     bool has_defuse_kit = false;  // counter-terrorist bought a kit; halves the defuse hold
     bool helmet = false;          // kevlar + helmet; headshots ignore armor without it
     uint32_t spectate_target = 0; // who this dead player or spectator is watching; 0 is nobody

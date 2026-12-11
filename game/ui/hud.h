@@ -61,9 +61,17 @@ struct RadarBlip {
     bool has_bomb = false;
 };
 
+// One directional damage arrow: where the hit came from relative to where the player faces
+// (0 = ahead, +90 = left), and its brightness 0..1.
+struct DamageArrow {
+    float relative_degrees = 0.0f;
+    float alpha = 0.0f;
+};
+
 struct HudState {
     float radar_scale = 0.7f; // cl_radar_scale: map zoom, larger shows more (reference 0.25-1.0)
     bool networked = false;
+    std::array<DamageArrow, 4> damage_arrows{};
     bool practice = false;
     int health = 100;
     int armor = 0;

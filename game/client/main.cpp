@@ -438,7 +438,14 @@ int main(int argc, char** argv) {
     DecalBuffer bullet_decals;
     std::vector<MuzzleFlash> muzzle_flashes;
     GrenadeSystem grenades;
-    int last_flash_serial = -1; // online: server flash counter last applied (-1 = none seen)
+    int last_flash_serial = -1;  // online: server flash counter last applied (-1 = none seen)
+    int last_damage_serial = -1; // online: server damage counter last seen
+    struct DamageArrowState {
+        float world_yaw = 0.0f;
+        double until = 0.0;
+    };
+    std::array<DamageArrowState, 4> damage_arrows{};
+    std::size_t next_damage_arrow = 0;
     struct KillFeedDisplay {
         std::string killer;
         std::string victim;
@@ -1179,6 +1186,7 @@ int main(int argc, char** argv) {
     const auto start_session = [&](SessionMode mode, std::string path) -> bool {
         grenades.clear();
         last_flash_serial = -1;
+        last_damage_serial = -1;
         if (network) {
             (void)network->send_disconnect();
             network->close();
@@ -1224,6 +1232,7 @@ int main(int argc, char** argv) {
     const auto leave_to_menu = [&]() {
         grenades.clear();
         last_flash_serial = -1;
+        last_damage_serial = -1;
         if (network) {
             (void)network->send_disconnect();
             network->close();
@@ -2862,6 +2871,26 @@ int main(int argc, char** argv) {
                     grenades.blind(static_cast<float>(me->flash_amount) / 255.0f);
                 }
                 last_flash_serial = me->flash_serial;
+                if (last_damage_serial >= 0 && me->damage_serial != last_damage_serial) {
+                    // A hit from about the same direction refreshes its arrow instead of adding
+                    // one.
+                    const float world_yaw = static_cast<float>(me->damage_yaw) * (360.0f / 256.0f);
+                    DamageArrowState* slot = nullptr;
+                    for (DamageArrowState& arrow : damage_arrows) {
+                        const float diff =
+                            std::abs(std::remainder(arrow.world_yaw - world_yaw, 360.0f));
+                        if (arrow.until > now && diff < 25.0f) {
+                            slot = &arrow;
+                            break;
+                        }
+                    }
+                    if (slot == nullptr) {
+                        slot = &damage_arrows[next_damage_arrow];
+                        next_damage_arrow = (next_damage_arrow + 1) % damage_arrows.size();
+                    }
+                    *slot = {world_yaw, now + 1.2};
+                }
+                last_damage_serial = me->damage_serial;
             }
             state = network->predicted_state();
             const auto players = network->latest_players();
@@ -4079,6 +4108,12 @@ int main(int argc, char** argv) {
                 [](const ui::RadarRect& r) { return r.kind == ui::RadarRect::Kind::floor; });
             hud.radar_geometry = &radar_geometry;
             hud.damage_flash = static_cast<float>(std::max(0.0, damage_flash_until - now) / 0.45);
+            for (std::size_t i = 0; i < damage_arrows.size(); ++i) {
+                const double left = damage_arrows[i].until - now;
+                hud.damage_arrows[i] = {
+                    std::remainder(damage_arrows[i].world_yaw - camera.yaw_degrees, 360.0f),
+                    left > 0.0 ? static_cast<float>(std::min(1.0, left / 0.6)) : 0.0f};
+            }
             hud.grenade = grenades.equipped ? grenade_name(grenades.selected) : nullptr;
             hud.buy_grenades = network != nullptr;
             hud.grenades = {};
