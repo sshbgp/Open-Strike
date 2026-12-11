@@ -1201,6 +1201,10 @@ struct SessionView {
         BuyRequest value;
         return deserialize_buy_request(data, value);
     }
+    case PacketType::chat_request: {
+        ChatRequest value;
+        return deserialize_chat_request(data, value);
+    }
     case PacketType::plant_request: {
         PlantRequest value;
         return deserialize_plant_request(data, value);

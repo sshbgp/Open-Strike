@@ -262,6 +262,7 @@ GameServer::GameServer(GameServerConfig config, MovementRules rules, CollisionWo
         snapshot_scratch_[i].dropped.reserve(DroppedWeapons::kMaxDropped);
         snapshot_scratch_[i].grenades.reserve(net::kMaxGrenadesPerSnapshot);
         snapshot_scratch_[i].smoke_holes.reserve(net::kMaxSmokeHolesPerSnapshot);
+        snapshot_scratch_[i].chat.reserve(net::kMaxChatPerSnapshot);
         snapshot_buffers_[i].reserve(16 * 1024);
     }
     map_hash_ = collision_fingerprint(world_);
@@ -652,6 +653,24 @@ std::vector<ServerMessage> GameServer::handle_packet(const net::Endpoint& from,
         if (!queue_action(*session, action)) {
             ++session->throws_rejected;
         }
+        return {};
+    }
+
+    case net::PacketType::chat_request: {
+        net::ChatRequest request;
+        if (!net::deserialize_chat_request(data, request)) {
+            return {};
+        }
+        ClientSession* session = find_session(from);
+        if (session == nullptr || !packet_allowed(*session)) {
+            return {};
+        }
+        session->last_seen = now;
+        if (!accept_action_sequence(*session, net::ActionReplayClass::economy,
+                                    request.session_generation, request.sequence)) {
+            return {};
+        }
+        handle_chat(*session, request);
         return {};
     }
 
@@ -1089,6 +1108,24 @@ void GameServer::handle_input_command(ClientSession& session, const net::InputCo
     while (session.commands.size() > kMaxQueuedCommands) {
         session.commands.pop_front();
         ++session.commands_rejected;
+    }
+}
+
+void GameServer::handle_chat(ClientSession& session, const net::ChatRequest& request) {
+    constexpr double kChatCooldownSeconds = 0.5;
+    constexpr double kChatShownSeconds = 6.0;
+    if (server_time_ < session.next_chat_time) {
+        ++session.actions_rejected;
+        return;
+    }
+    session.next_chat_time = server_time_ + kChatCooldownSeconds;
+    if (chat_.size() >= net::kMaxChatPerSnapshot) {
+        chat_.erase(chat_.begin());
+    }
+    chat_.push_back({next_chat_id_++, session.player_id, session.team, request.team_only,
+                     request.text, server_time_ + kChatShownSeconds});
+    if (next_chat_id_ == 0) {
+        next_chat_id_ = 1;
     }
 }
 
@@ -1991,6 +2028,7 @@ void GameServer::tick_grenades() {
 
     std::erase_if(smoke_holes_,
                   [this](const SmokeHole& hole) { return hole.expires <= server_time_; });
+    std::erase_if(chat_, [this](const ChatLine& line) { return line.expires <= server_time_; });
     const auto smoke_covers = [this](const Vec3& centre) {
         for (const ServerGrenade& other : grenades_) {
             if (other.grenade.type != GrenadeType::smoke || other.detonated_at < 0.0) {
@@ -2645,9 +2683,19 @@ void GameServer::build_snapshot_for_into(game::Team viewer, net::WorldSnapshot& 
 void GameServer::build_snapshot_for_viewer_into(const ClientSession& viewer,
                                                 net::WorldSnapshot& snapshot) const {
     build_snapshot_into(snapshot);
+    snapshot.chat.clear();
+    for (const ChatLine& line : chat_) {
+        if (!line.team_only || line.team == viewer.team) {
+            snapshot.chat.push_back({line.id, line.sender, line.team_only, line.text});
+        }
+    }
     for (std::size_t i = 0; i < snapshot.players.size(); ++i) {
         net::PlayerSnapshot& player = snapshot.players[i];
         const ClientSession& target = sessions_[i];
+        if (&target != &viewer) { // damage arrows are private to the player who was hit
+            player.damage_serial = 0;
+            player.damage_yaw = 0;
+        }
         if (viewer.team != game::Team::none && target.team != viewer.team) {
             player.money = net::kMoneyHidden;
             player.grenades = {};

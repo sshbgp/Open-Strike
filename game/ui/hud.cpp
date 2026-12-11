@@ -610,6 +610,17 @@ void draw_feedback(ImDrawList* draw, const HudState& state, float width, float h
         text_center(draw, width * 0.5f, panel_rect.y + 38.0f * scale, 14.0f * scale, kMuted,
                     reason);
     }
+    {
+        float line_y = height * 0.62f;
+        for (const ChatLineView& line : state.chat) {
+            const int a = static_cast<int>(std::clamp(line.alpha, 0.0f, 1.0f) * 255.0f);
+            const ImU32 colour =
+                line.team_only ? IM_COL32(120, 190, 255, a) : IM_COL32(235, 235, 235, a);
+            draw->AddText(nullptr, 15.0f * scale, {16.0f * scale, line_y}, colour,
+                          line.text.c_str());
+            line_y += 19.0f * scale;
+        }
+    }
     for (const DamageArrow& arrow : state.damage_arrows) {
         if (arrow.alpha <= 0.0f) {
             continue;

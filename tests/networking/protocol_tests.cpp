@@ -810,3 +810,31 @@ TEST(Protocol, SmokeHolesRoundTripAndRejectBadRadius) {
     EXPECT_FALSE(deserialize_snapshot(serialize_snapshot(snapshot), rejected));
 }
 } // namespace
+
+namespace {
+TEST(Protocol, ChatRoundTripsAndRejectsBadText) {
+    ChatRequest request;
+    request.sequence = 5;
+    request.session_generation = 9;
+    request.team_only = true;
+    request.text = "rush B, smoke long";
+    ChatRequest decoded;
+    ASSERT_TRUE(deserialize_chat_request(serialize_chat_request(request), decoded));
+    EXPECT_EQ(decoded.text, request.text);
+    EXPECT_TRUE(decoded.team_only);
+
+    request.text = std::string(kMaxChatLength + 1, 'a');
+    EXPECT_FALSE(deserialize_chat_request(serialize_chat_request(request), decoded));
+    request.text = "bad\x01text";
+    EXPECT_FALSE(deserialize_chat_request(serialize_chat_request(request), decoded));
+    EXPECT_FALSE(valid_chat_text(""));
+
+    WorldSnapshot snapshot;
+    snapshot.chat = {{1, 7, false, "gg"}, {2, 8, true, "eco round"}};
+    WorldSnapshot parsed;
+    ASSERT_TRUE(deserialize_snapshot(serialize_snapshot(snapshot), parsed));
+    ASSERT_EQ(parsed.chat.size(), 2u);
+    EXPECT_EQ(parsed.chat[1].text, "eco round");
+    EXPECT_TRUE(parsed.chat[1].team_only);
+}
+} // namespace

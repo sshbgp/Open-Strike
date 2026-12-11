@@ -444,6 +444,14 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> buys_this_round;
     std::vector<uint8_t> buys_last_round;
     uint8_t buy_round_seen = 0;
+    struct ChatDisplay {
+        std::string text;
+        bool team_only = false;
+        double until = 0.0;
+    };
+    std::vector<ChatDisplay> chat_display;
+    std::array<uint16_t, 16> chat_seen{}; // ids already shown (the server repeats lines)
+    std::size_t chat_seen_next = 0;
     struct DamageArrowState {
         float world_yaw = 0.0f;
         double until = 0.0;
@@ -2407,7 +2415,23 @@ int main(int argc, char** argv) {
                                  for (std::size_t i = 1; i < args.size(); ++i) {
                                      message += (i > 1 ? " " : "") + args[i];
                                  }
+                                 if (network) {
+                                     if (network->send_chat(message, false) == 0) {
+                                         c.print("chat: message not sent (1-80 plain characters)");
+                                     }
+                                     return;
+                                 }
                                  c.print(player_name + " : " + message);
+                             });
+    console.register_command("say_team", "Send a chat message to your team",
+                             [&](Console& c, const std::vector<std::string>& args) {
+                                 std::string message;
+                                 for (std::size_t i = 1; i < args.size(); ++i) {
+                                     message += (i > 1 ? " " : "") + args[i];
+                                 }
+                                 if (!network || network->send_chat(message, true) == 0) {
+                                     c.print("say_team: online only, 1-80 plain characters");
+                                 }
                              });
     console.register_command("say_team", "Send a team chat message",
                              [&](Console& c, const std::vector<std::string>& args) {
@@ -2979,6 +3003,25 @@ int main(int argc, char** argv) {
             }
             loadout.sync_from_server(network->active_weapon(), network->primary_weapon(),
                                      network->secondary_weapon(), network->equipment_weapon());
+            for (const net::ChatSnapshot& line : network->latest_chat()) {
+                if (std::ranges::find(chat_seen, line.id) != chat_seen.end()) {
+                    continue;
+                }
+                chat_seen[chat_seen_next] = line.id;
+                chat_seen_next = (chat_seen_next + 1) % chat_seen.size();
+                std::string who = "Player";
+                for (const net::PlayerSnapshot& player : network->latest_players()) {
+                    if (player.player_id == line.sender) {
+                        who = player.name;
+                    }
+                }
+                chat_display.push_back(
+                    {std::format("{}{}: {}", line.team_only ? "(Team) " : "", who, line.text),
+                     line.team_only, now + 8.0});
+                if (chat_display.size() > 6) {
+                    chat_display.erase(chat_display.begin());
+                }
+            }
             if (const uint8_t round_now = static_cast<uint8_t>(network->round_number());
                 round_now != buy_round_seen) {
                 // A new round: what was bought during the last one is what `rebuy` repeats.
@@ -4157,6 +4200,13 @@ int main(int argc, char** argv) {
                 [](const ui::RadarRect& r) { return r.kind == ui::RadarRect::Kind::floor; });
             hud.radar_geometry = &radar_geometry;
             hud.damage_flash = static_cast<float>(std::max(0.0, damage_flash_until - now) / 0.45);
+            std::erase_if(chat_display,
+                          [now](const ChatDisplay& line) { return line.until <= now; });
+            hud.chat.clear();
+            for (const ChatDisplay& line : chat_display) {
+                hud.chat.push_back({line.text, line.team_only,
+                                    static_cast<float>(std::min(1.0, (line.until - now) / 1.5))});
+            }
             for (std::size_t i = 0; i < damage_arrows.size(); ++i) {
                 const double left = damage_arrows[i].until - now;
                 hud.damage_arrows[i] = {

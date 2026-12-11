@@ -272,7 +272,8 @@ struct ClientSession {
         replay_windows{};
     uint8_t flash_serial = 0; // bumped each time this player is flashed
     uint8_t flash_amount = 0;
-    uint8_t damage_serial = 0; // bumped when damaged; with damage_yaw it drives the HUD arrows
+    double next_chat_time = 0.0; // chat rate limit
+    uint8_t damage_serial = 0;   // bumped when damaged; with damage_yaw it drives the HUD arrows
     uint8_t damage_yaw = 0;
     // Maps processed command sequence -> server tick, for shot rewind.
     FixedRingBuffer<std::pair<uint32_t, uint32_t>, kMaxCommandTicks> command_ticks;
@@ -479,6 +480,17 @@ class GameServer {
     uint64_t shot_secret_ = 0;
     std::array<ChallengeBucket, kChallengeTrackingCapacity> challenge_buckets_{};
     std::vector<ServerGrenade> grenades_;
+    struct ChatLine {
+        uint16_t id = 0;
+        uint32_t sender = 0;
+        game::Team team = game::Team::none;
+        bool team_only = false;
+        std::string text;
+        double expires = 0.0;
+    };
+    std::vector<ChatLine> chat_; // newest last; at most kMaxChatPerSnapshot
+    uint16_t next_chat_id_ = 1;
+    void handle_chat(ClientSession& session, const net::ChatRequest& request);
     std::vector<SmokeHole> smoke_holes_; // gaps from bullets and HE blasts, capped
     void add_smoke_hole(const Vec3& position, float radius, double seconds);
     bool decoy_noise_active_ = false; // a decoy fired on the previous grenade pass

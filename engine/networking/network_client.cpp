@@ -122,6 +122,23 @@ uint32_t NetworkClient::send_throw(uint8_t grenade, const Vec3& direction, uint3
     return request.sequence;
 }
 
+uint32_t NetworkClient::send_chat(std::string_view text, bool team_only) {
+    if (!welcome_received_ || !valid_chat_text(text)) {
+        return 0;
+    }
+    ChatRequest request;
+    request.sequence = next_economy_action_sequence_++;
+    request.session_generation = session_generation_;
+    request.team_only = team_only;
+    request.text = std::string{text};
+    std::string error;
+    if (!socket_.send_to(server_, serialize_chat_request(request), error)) {
+        last_error_ = error;
+        return 0;
+    }
+    return request.sequence;
+}
+
 uint32_t NetworkClient::send_buy(uint8_t item) {
     if (!welcome_received_) {
         return 0;
@@ -341,6 +358,7 @@ void NetworkClient::receive(double now) {
         latest_dropped_ = snapshot.dropped;
         latest_grenades_ = snapshot.grenades;
         latest_smoke_holes_ = snapshot.smoke_holes;
+        latest_chat_ = snapshot.chat;
         ++snapshots_received_;
 
         round_phase_ = snapshot.round_phase;

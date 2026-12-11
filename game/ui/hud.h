@@ -68,10 +68,18 @@ struct DamageArrow {
     float alpha = 0.0f;
 };
 
+// One chat line for the HUD with its brightness 0..1 (older lines fade).
+struct ChatLineView {
+    std::string text;
+    bool team_only = false;
+    float alpha = 1.0f;
+};
+
 struct HudState {
     float radar_scale = 0.7f; // cl_radar_scale: map zoom, larger shows more (reference 0.25-1.0)
     bool networked = false;
     std::array<DamageArrow, 4> damage_arrows{};
+    std::vector<ChatLineView> chat;
     uint8_t round_end_reason = 0; // game::RoundEndReason while the round is over (online)
     bool practice = false;
     int health = 100;

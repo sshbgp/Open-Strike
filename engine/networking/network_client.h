@@ -49,6 +49,7 @@ class NetworkClient {
     // Throws a carried grenade; the server decides everything but the aim. Returns the sequence.
     uint32_t send_throw(uint8_t grenade, const Vec3& direction, uint32_t client_tick, bool lob);
     uint32_t send_buy(uint8_t item);
+    uint32_t send_chat(std::string_view text, bool team_only);
     uint32_t send_plant(const Vec3& position);
     uint32_t send_defuse();
     uint32_t send_reload();
@@ -156,6 +157,9 @@ class NetworkClient {
     [[nodiscard]] const std::vector<PlayerSnapshot>& latest_players() const {
         return latest_players_;
     }
+    [[nodiscard]] const std::vector<ChatSnapshot>& latest_chat() const {
+        return latest_chat_;
+    }
     [[nodiscard]] const std::vector<SmokeHoleSnapshot>& latest_smoke_holes() const {
         return latest_smoke_holes_;
     }
@@ -246,6 +250,7 @@ class NetworkClient {
     std::vector<DroppedWeaponSnapshot> latest_dropped_;
     std::vector<GrenadeSnapshot> latest_grenades_;
     std::vector<SmokeHoleSnapshot> latest_smoke_holes_;
+    std::vector<ChatSnapshot> latest_chat_;
     uint32_t next_throw_sequence_ = 1;
     uint8_t active_weapon_ = 0xFF;
     uint8_t primary_weapon_ = 0xFF;

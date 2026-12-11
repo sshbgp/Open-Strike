@@ -17,7 +17,7 @@
 namespace ose::net {
 
 inline constexpr uint32_t kProtocolMagic = 0x4F53324E; // "OS2N"
-inline constexpr uint8_t kProtocolVersion = 25;
+inline constexpr uint8_t kProtocolVersion = 26;
 inline constexpr uint16_t kMaxPlayersPerSnapshot = 64;
 inline constexpr std::size_t kMaxPlayerNameBytes = 10;
 inline constexpr uint32_t kSerialHalfRange = 0x80000000u;
@@ -107,6 +107,7 @@ enum class PacketType : uint8_t {
     throw_grenade = 16,
     team_request = 17,
     disconnect = 18,
+    chat_request = 19,
 };
 
 // TeamRequest::team. 255 cycles who a dead player or spectator is watching.
@@ -182,6 +183,8 @@ struct ThrowRequest {
 
 inline constexpr uint8_t kMaxGrenadesPerSnapshot = 32;
 inline constexpr uint8_t kMaxSmokeHolesPerSnapshot = 16;
+inline constexpr uint8_t kMaxChatPerSnapshot = 3;
+inline constexpr std::size_t kMaxChatLength = 80;
 enum class GrenadeState : uint8_t {
     flying = 0,
     exploded = 1,
@@ -201,6 +204,21 @@ struct GrenadeSnapshot {
 struct SmokeHoleSnapshot {
     Vec3 position{};
     float radius = 0.0f;
+};
+
+// A chat line shown for a few seconds; snapshots repeat it so a lost packet does not drop it.
+struct ChatSnapshot {
+    uint16_t id = 0;
+    uint32_t sender = 0;
+    bool team_only = false;
+    std::string text;
+};
+
+struct ChatRequest {
+    uint32_t sequence = 0;
+    uint64_t session_generation = 0;
+    bool team_only = false;
+    std::string text; // 1..kMaxChatLength printable ASCII
 };
 
 struct BuyRequest {
@@ -353,6 +371,7 @@ struct WorldSnapshot {
     std::vector<DroppedWeaponSnapshot> dropped;
     std::vector<GrenadeSnapshot> grenades;
     std::vector<SmokeHoleSnapshot> smoke_holes;
+    std::vector<ChatSnapshot> chat;
 };
 
 class ByteWriter {
@@ -562,6 +581,9 @@ void serialize_snapshot(const WorldSnapshot& snapshot, std::vector<uint8_t>& out
 [[nodiscard]] std::vector<uint8_t> serialize_throw_request(const ThrowRequest& request);
 [[nodiscard]] bool deserialize_throw_request(std::span<const uint8_t> data, ThrowRequest& request);
 
+[[nodiscard]] bool valid_chat_text(std::string_view text);
+[[nodiscard]] std::vector<uint8_t> serialize_chat_request(const ChatRequest& request);
+[[nodiscard]] bool deserialize_chat_request(std::span<const uint8_t> data, ChatRequest& request);
 [[nodiscard]] std::vector<uint8_t> serialize_buy_request(const BuyRequest& request);
 [[nodiscard]] bool deserialize_buy_request(std::span<const uint8_t> data, BuyRequest& request);
 

@@ -451,6 +451,15 @@ void serialize_snapshot(const WorldSnapshot& snapshot, std::vector<uint8_t>& out
         writer.vec3(snapshot.smoke_holes[i].position);
         writer.f32(snapshot.smoke_holes[i].radius);
     }
+    const auto chats =
+        static_cast<uint8_t>(std::min<std::size_t>(snapshot.chat.size(), kMaxChatPerSnapshot));
+    writer.u8(chats);
+    for (uint8_t i = 0; i < chats; ++i) {
+        writer.u16(snapshot.chat[i].id);
+        writer.u32(snapshot.chat[i].sender);
+        writer.boolean(snapshot.chat[i].team_only);
+        writer.string(snapshot.chat[i].text);
+    }
 }
 
 bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot) {
@@ -599,6 +608,17 @@ bool deserialize_snapshot(std::span<const uint8_t> data, WorldSnapshot& snapshot
         if (!reader.finite_vec3(hole.position) || !reader.f32(hole.radius) ||
             !bounded_world_position(hole.position) || !finite_float(hole.radius) ||
             hole.radius < 0.0f || hole.radius > 256.0f) {
+            return false;
+        }
+    }
+    uint8_t chats = 0;
+    if (!reader.u8(chats) || chats > kMaxChatPerSnapshot) {
+        return false;
+    }
+    parsed.chat.resize(chats);
+    for (ChatSnapshot& line : parsed.chat) {
+        if (!reader.u16(line.id) || !reader.u32(line.sender) || !reader.boolean(line.team_only) ||
+            !reader.string(line.text, kMaxChatLength) || !valid_chat_text(line.text)) {
             return false;
         }
     }
@@ -776,6 +796,45 @@ bool deserialize_throw_request(std::span<const uint8_t> data, ThrowRequest& requ
     }
     parsed.lob = lob == 1;
     request = parsed;
+    return true;
+}
+
+bool valid_chat_text(std::string_view text) {
+    if (text.empty() || text.size() > kMaxChatLength) {
+        return false;
+    }
+    return std::ranges::all_of(text, [](char ch) { return ch >= 32 && ch <= 126; });
+}
+
+std::vector<uint8_t> serialize_chat_request(const ChatRequest& request) {
+    ByteWriter writer;
+    writer.u32(kProtocolMagic);
+    writer.u8(kProtocolVersion);
+    writer.u8(static_cast<uint8_t>(PacketType::chat_request));
+    writer.u32(request.sequence);
+    writer.u64(request.session_generation);
+    writer.boolean(request.team_only);
+    writer.string(request.text);
+    return writer.take();
+}
+
+bool deserialize_chat_request(std::span<const uint8_t> data, ChatRequest& request) {
+    ByteReader reader{data};
+    uint32_t magic = 0;
+    uint8_t version = 0;
+    uint8_t type = 0;
+    ChatRequest parsed;
+    if (!reader.u32(magic) || !reader.u8(version) || !reader.u8(type) ||
+        !reader.u32(parsed.sequence) || !reader.u64(parsed.session_generation) ||
+        !reader.boolean(parsed.team_only) || !reader.string(parsed.text, kMaxChatLength)) {
+        return false;
+    }
+    if (magic != kProtocolMagic || version != kProtocolVersion ||
+        type != static_cast<uint8_t>(PacketType::chat_request) || !valid_chat_text(parsed.text) ||
+        !reader.at_end()) {
+        return false;
+    }
+    request = std::move(parsed);
     return true;
 }
 
@@ -1043,6 +1102,7 @@ std::optional<PacketType> peek_packet_type(std::span<const uint8_t> data) {
     case PacketType::drop_request:
     case PacketType::team_request:
     case PacketType::disconnect:
+    case PacketType::chat_request:
         return static_cast<PacketType>(type);
     }
     return std::nullopt;
