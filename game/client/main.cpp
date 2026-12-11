@@ -440,6 +440,10 @@ int main(int argc, char** argv) {
     GrenadeSystem grenades;
     int last_flash_serial = -1;  // online: server flash counter last applied (-1 = none seen)
     int last_damage_serial = -1; // online: server damage counter last seen
+    // `rebuy`: purchases made this round, and the previous round's list to repeat.
+    std::vector<uint8_t> buys_this_round;
+    std::vector<uint8_t> buys_last_round;
+    uint8_t buy_round_seen = 0;
     struct DamageArrowState {
         float world_yaw = 0.0f;
         double until = 0.0;
@@ -2379,7 +2383,19 @@ int main(int argc, char** argv) {
                 }
             }
             (void)network->send_buy(static_cast<uint8_t>(code));
+            buys_this_round.push_back(static_cast<uint8_t>(code));
         });
+    console.register_command("rebuy", "Buy the same items as last round",
+                             [&](Console& c, const std::vector<std::string>&) {
+                                 if (!network) {
+                                     c.print("rebuy: online only");
+                                     return;
+                                 }
+                                 for (const uint8_t code : buys_last_round) {
+                                     (void)network->send_buy(code);
+                                 }
+                                 c.print(std::format("Rebought {} items", buys_last_round.size()));
+                             });
     console.register_command("buymenu", "Open the buy menu",
                              [&](Console&, const std::vector<std::string>&) {
                                  buy_menu_open = !buy_menu_open;
@@ -2963,6 +2979,15 @@ int main(int argc, char** argv) {
             }
             loadout.sync_from_server(network->active_weapon(), network->primary_weapon(),
                                      network->secondary_weapon(), network->equipment_weapon());
+            if (const uint8_t round_now = static_cast<uint8_t>(network->round_number());
+                round_now != buy_round_seen) {
+                // A new round: what was bought during the last one is what `rebuy` repeats.
+                if (!buys_this_round.empty()) {
+                    buys_last_round = std::move(buys_this_round);
+                    buys_this_round.clear();
+                }
+                buy_round_seen = round_now;
+            }
             const float health_now = network->health();
             if (health_now < last_network_health - 0.5f) {
                 damage_flash_until = now + 0.45;
@@ -4204,6 +4229,7 @@ int main(int argc, char** argv) {
                 if (actions.buy_item >= 0) {
                     if (network) {
                         (void)network->send_buy(static_cast<uint8_t>(actions.buy_item));
+                        buys_this_round.push_back(static_cast<uint8_t>(actions.buy_item));
                     } else if (actions.buy_item < ui::kHudBuyDecoy) {
                         loadout.give(static_cast<WeaponId>(actions.buy_item), true);
                     }
