@@ -351,3 +351,11 @@ TEST(MovementRules, DefaultsMatchCurrentBaseline) {
     EXPECT_FLOAT_EQ(rules.walk_speed_factor, 0.52f);
     EXPECT_FLOAT_EQ(rules.walkable_normal_z, 0.7f);
 }
+
+TEST(FallDamage, SafeSpeedIsHarmlessAndLethalSpeedKills) {
+    EXPECT_EQ(ose::fall_damage(0.0f), 0.0f);
+    EXPECT_EQ(ose::fall_damage(ose::kFallSafeSpeed), 0.0f);
+    EXPECT_NEAR(ose::fall_damage(ose::kFallFatalSpeed), 100.0f, 1.0e-3f);
+    EXPECT_NEAR(ose::fall_damage((ose::kFallSafeSpeed + ose::kFallFatalSpeed) * 0.5f), 50.0f,
+                1.0e-3f);
+}

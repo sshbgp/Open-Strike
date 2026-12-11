@@ -761,3 +761,11 @@ subdivision or bevel with weighted normals, no visible flat slabs. Keep every vi
 - Not done: clients do not see the holes (no snapshot field yet), so the visual cloud still looks
   whole. A hole entity in the snapshot and a render cut-out are the next step.
 - `ai-test` -> 563 passed.
+
+### Hit marker removed, fall damage added (2026-12-11)
+
+- The on-screen hit marker is gone (HUD, client state). Hit and kill sounds stay.
+- Fall damage: the server hurts a player who lands faster than 526.5 u/s downward, linearly to
+  lethal at 922.5 u/s (`fall_damage` in `movement.h`); armor does not reduce it, a fatal fall is a
+  suicide (no kill credit). The formula is tested in `FallDamage`; the server hook itself has no
+  end-to-end test. `ai-test` -> 564 passed.

@@ -58,6 +58,16 @@ struct MovementStep {
     Vec3 ground_normal{0.0f, 0.0f, 1.0f};
 };
 
+// Fall damage: landing faster than the safe speed hurts, linearly up to a lethal speed.
+inline constexpr float kFallSafeSpeed = 526.5f; // units / second, downward
+inline constexpr float kFallFatalSpeed = 922.5f;
+[[nodiscard]] inline float fall_damage(float downward_speed) {
+    if (!(downward_speed > kFallSafeSpeed)) {
+        return 0.0f;
+    }
+    return (downward_speed - kFallSafeSpeed) * (100.0f / (kFallFatalSpeed - kFallSafeSpeed));
+}
+
 // Low-level rules, exposed so they can be unit-tested in isolation.
 void apply_ground_friction(Vec3& velocity, float dt, const MovementRules& rules,
                            float surface_friction = 1.0f);

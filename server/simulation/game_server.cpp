@@ -2321,6 +2321,13 @@ void GameServer::tick(double now) {
                 const MovementStep step = movement_.step(session.state, input, world_);
                 world_.truncate_boxes(static_boxes);
                 session.state = step.state;
+                if (step.landed) {
+                    // Hard landings hurt (armor does not help). A fall that kills credits no one.
+                    session.health -= fall_damage(-previous.velocity.z);
+                    if (session.health <= 0.0f && session.alive) {
+                        kill_session(session, session.player_id, 0);
+                    }
+                }
 
                 const MovementValidationResult validation =
                     validate_tick(previous, session.state, movement_.rules());
