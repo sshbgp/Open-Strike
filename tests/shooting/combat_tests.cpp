@@ -1,4 +1,5 @@
 #include "engine/weapons/combat.h"
+#include "engine/weapons/weapon_catalog.h"
 #include "game/maps/map_geometry.h"
 
 #include <gtest/gtest.h>
@@ -388,4 +389,24 @@ TEST(WallBvh, SegmentBlockedAndShotResolutionMatchLinearScan) {
         EXPECT_NEAR(a.damage, b.damage, 1.0e-3f);
         EXPECT_NEAR(a.distance, b.distance, 1.0e-3f);
     }
+}
+
+TEST(Combat, FriendlyTargetsTakeReducedBulletDamage) {
+    auto damage_to = [](float scale) {
+        CombatWorld world;
+        CombatTarget target;
+        target.id = 7;
+        target.damage_taken_scale = scale;
+        target.hitboxes = make_player_hitboxes({100.0f, 0.0f, 0.0f});
+        world.targets.push_back(target);
+        WeaponDef weapon = make_default_rifle();
+        ShotEvent shot;
+        shot.origin = {0.0f, 0.0f, 40.0f};
+        shot.direction = {1.0f, 0.0f, 0.0f};
+        const ResolvedShot result = resolve_shot(shot, weapon, world);
+        EXPECT_TRUE(result.hit_target);
+        return result.damage;
+    };
+    const float enemy = damage_to(1.0f);
+    EXPECT_NEAR(damage_to(0.33f), enemy * 0.33f, enemy * 0.02f);
 }

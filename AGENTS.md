@@ -802,3 +802,14 @@ subdivision or bevel with weighted normals, no visible flat slabs. Keep every vi
   bomb defused, time). Practice mode has none. Both compiled and covered only by the 567-test suite; not
   looked at in game.
 - Already present, so not added: money change popups (`money_delta`) and alive counters.
+
+### Friendly fire (2026-12-11)
+
+- Before this, a teammate's bullets did full damage. Now teammates take reduced damage: bullets x0.33,
+  grenades x0.85, fire x0.4 (`kFriendly*Scale` in `game_server.cpp`; `CombatTarget::damage_taken_scale`).
+  Your own grenade still does full damage to you, and players with no team (free-for-all) take full
+  damage. Teamkill money penalties are unchanged. Test: `Combat.FriendlyTargetsTakeReducedBulletDamage`.
+  `ai-test` -> 568 passed.
+- Audit of the old gap list against the code (2026-12-11): present = directional/money/alive HUD,
+  spectating target, defuse kits, overtime. Truly missing = text chat, radio, votes, MVP and
+  round-damage stats, killcam/freeze panel, team timeouts, admin (rcon/kick), autobuy/rebuy.

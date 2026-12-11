@@ -1582,6 +1582,11 @@ bool GameServer::wall_blocked(const Vec3& from, const Vec3& to) const {
 }
 
 // Records that `victim` was hurt from `source`, for the directional damage arrows.
+// Friendly-fire damage multipliers (a teammate hurts you less than an enemy does).
+constexpr float kFriendlyBulletScale = 0.33f;
+constexpr float kFriendlyGrenadeScale = 0.85f;
+constexpr float kFriendlyFireScale = 0.4f;
+
 static void note_damage(ClientSession& victim, const Vec3& source) {
     const Vec3 to = source - victim.state.position;
     if (length_2d(to) > 1.0f) {
@@ -1818,6 +1823,10 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
         target.armor = other.armor;
         target.helmet = other.helmet;
         target.alive = other.alive;
+        // Friendly fire is on but reduced; the shooter never gets here.
+        target.damage_taken_scale = other.team != game::Team::none && other.team == shooter.team
+                                        ? kFriendlyBulletScale
+                                        : 1.0f;
         target.hitboxes = make_player_hitboxes(target_state.position, target_state.ducking);
         world.targets.push_back(target);
     }
@@ -2021,7 +2030,15 @@ void GameServer::tick_grenades() {
                 if (wall_blocked(origin + Vec3{0.0f, 0.0f, 36.0f}, body)) {
                     continue;
                 }
-                session.health -= per_second * dt; // fire ignores armor
+                float scale = 1.0f;
+                if (session.player_id != live.thrower_id) {
+                    const ClientSession* thrower = find_session_by_id(sessions_, live.thrower_id);
+                    if (thrower != nullptr && thrower->team != game::Team::none &&
+                        thrower->team == session.team) {
+                        scale = kFriendlyFireScale;
+                    }
+                }
+                session.health -= per_second * dt * scale; // fire ignores armor
                 note_damage(session, origin);
                 if (session.health <= 0.0f) {
                     kill_session(session, live.thrower_id, kFireKillReward);
@@ -2070,6 +2087,13 @@ void GameServer::detonate(const ServerGrenade& live) {
                 continue;
             }
             float damage = damage_raw;
+            if (session.player_id != live.thrower_id) {
+                const ClientSession* thrower = find_session_by_id(sessions_, live.thrower_id);
+                if (thrower != nullptr && thrower->team != game::Team::none &&
+                    thrower->team == session.team) {
+                    damage *= kFriendlyGrenadeScale;
+                }
+            }
             if (session.armor > 0.0f) { // same armour rule as bullets with no penetration
                 const float absorbed = damage * 0.5f;
                 damage -= absorbed;

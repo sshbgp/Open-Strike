@@ -319,7 +319,7 @@ ResolvedShot resolve_shot(const ShotEvent& shot, const WeaponDef& weapon, Combat
             CombatTarget& target = world.targets[target_hit.target_index];
             const auto group_index = hit_group_index(target_hit.group);
             float damage = static_cast<float>(weapon.damage) * weapon.hit_multipliers[group_index] *
-                           damage_scale;
+                           damage_scale * target.damage_taken_scale;
 
             float armor_damage = 0.0f;
             if (target.armor > 0.0f && target_hit.group != HitGroup::legs &&

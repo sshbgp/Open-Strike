@@ -28,6 +28,7 @@ struct CombatTarget {
     float armor = 0.0f;
     bool helmet = false; // headshots ignore armor unless this is set
     bool alive = true;
+    float damage_taken_scale = 1.0f; // < 1 for teammates (friendly fire is reduced)
 };
 
 struct WallHit {
