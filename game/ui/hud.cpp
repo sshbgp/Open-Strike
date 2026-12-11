@@ -591,7 +591,7 @@ void draw_ammo(ImDrawList* draw, const HudState& state, const Rect& r, float sca
 }
 
 void draw_feedback(ImDrawList* draw, const HudState& state, float width, float height,
-                   float scale) {
+                   float /*scale*/) {
     if (state.damage_flash > 0.0f) {
         const int a = static_cast<int>(std::clamp(state.damage_flash, 0.0f, 1.0f) * 120.0f);
         const ImU32 edge = IM_COL32(200, 20, 20, a);
@@ -602,20 +602,6 @@ void draw_feedback(ImDrawList* draw, const HudState& state, float width, float h
                                       edge);
         draw->AddRectFilledMultiColor({0, 0}, {band, height}, edge, clear, clear, edge);
         draw->AddRectFilledMultiColor({width - band, 0}, {width, height}, clear, edge, edge, clear);
-    }
-    if (state.hit_marker > 0.0f) {
-        ImDrawList* fg = ImGui::GetForegroundDrawList();
-        const float t = std::clamp(state.hit_marker, 0.0f, 1.0f);
-        const ImU32 c = state.hit_marker_kill ? IM_COL32(255, 70, 60, static_cast<int>(255 * t))
-                                              : IM_COL32(255, 255, 255, static_cast<int>(235 * t));
-        const ImVec2 m{width * 0.5f, height * 0.5f};
-        const float in = 6.0f * scale;
-        const float out = (state.hit_marker_kill ? 15.0f : 12.0f) * scale;
-        const float th = 2.0f * scale;
-        fg->AddLine({m.x - in, m.y - in}, {m.x - out, m.y - out}, c, th);
-        fg->AddLine({m.x + in, m.y - in}, {m.x + out, m.y - out}, c, th);
-        fg->AddLine({m.x - in, m.y + in}, {m.x - out, m.y + out}, c, th);
-        fg->AddLine({m.x + in, m.y + in}, {m.x + out, m.y + out}, c, th);
     }
 }
 

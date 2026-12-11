@@ -116,8 +116,6 @@ struct HudState {
     const char* grenade = nullptr;     // equipped grenade name (replaces the ammo readout)
     std::array<uint8_t, 6> grenades{}; // carried per type; matches GrenadeType::count
     bool buy_grenades = false;         // online: the server sells grenades
-    float hit_marker = 0.0f;
-    bool hit_marker_kill = false;
 
     // Practice stats.
     int practice_kills = 0;

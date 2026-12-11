@@ -455,8 +455,6 @@ int main(int argc, char** argv) {
 
     client::LocalLoadout loadout;
     // HUD feedback: hit markers, damage flash and practice stats.
-    double hit_marker_until = 0.0;
-    bool hit_marker_kill = false;
     double damage_flash_until = 0.0;
     float last_network_health = 100.0f;
     int practice_shots = 0;
@@ -3079,8 +3077,6 @@ int main(int argc, char** argv) {
                         }
                         if (hit.hit_target) {
                             any_hit = true;
-                            hit_marker_until = now + 0.25;
-                            hit_marker_kill = false;
                             game_audio.play(hit.group == HitGroup::head ? "hit_head" : "hit_body",
                                             0.7f);
                             last_shot_status =
@@ -3116,7 +3112,6 @@ int main(int argc, char** argv) {
                                             challenge_goal, time, best));
                                     }
                                     ++local_kills;
-                                    hit_marker_kill = true;
                                     game_audio.play("kill", 0.6f);
                                     if (hit.group == HitGroup::head) {
                                         ++practice_headshots;
@@ -4083,8 +4078,6 @@ int main(int argc, char** argv) {
                 [](const ui::RadarRect& r) { return r.kind == ui::RadarRect::Kind::floor; });
             hud.radar_geometry = &radar_geometry;
             hud.damage_flash = static_cast<float>(std::max(0.0, damage_flash_until - now) / 0.45);
-            hud.hit_marker = static_cast<float>(std::max(0.0, hit_marker_until - now) / 0.25);
-            hud.hit_marker_kill = hit_marker_kill;
             hud.grenade = grenades.equipped ? grenade_name(grenades.selected) : nullptr;
             hud.buy_grenades = network != nullptr;
             hud.grenades = {};
