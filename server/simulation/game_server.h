@@ -477,6 +477,8 @@ class GameServer {
     uint64_t shot_secret_ = 0;
     std::array<ChallengeBucket, kChallengeTrackingCapacity> challenge_buckets_{};
     std::vector<ServerGrenade> grenades_;
+    std::vector<SmokeHole> smoke_holes_; // gaps from bullets and HE blasts, capped
+    void add_smoke_hole(const Vec3& position, float radius, double seconds);
     bool decoy_noise_active_ = false; // a decoy fired on the previous grenade pass
     Vec3 decoy_noise_{};
     uint16_t next_grenade_id_ = 1;

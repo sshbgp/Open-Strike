@@ -702,3 +702,16 @@ TEST(GrenadeServer, ThrowThroughSimulatedNetworkDamagesTheOtherPlayer) {
     EXPECT_LT(arena.B().health, 100.0f);
     EXPECT_EQ(arena.B().last_killer_id, 0u); // hurt, not killed, at 80 units
 }
+
+TEST(SmokeHoles, HolesOpenTheSightLineAndOnlyWhereTheyCover) {
+    const Vec3 centre{0.0f, 0.0f, 0.0f};
+    const std::array<Vec3, 1> centres{centre};
+    const Vec3 from{-300.0f, 0.0f, 0.0f};
+    const Vec3 to{300.0f, 0.0f, 0.0f};
+    EXPECT_TRUE(smoke_blocks_sight(from, to, centres, std::span<const SmokeHole>{}));
+    // A hole covering the whole crossing opens the line; a small one does not.
+    const std::array<SmokeHole, 1> big{SmokeHole{centre, 160.0f, 10.0}};
+    EXPECT_FALSE(smoke_blocks_sight(from, to, centres, big));
+    const std::array<SmokeHole, 1> small{SmokeHole{centre, 14.0f, 10.0}};
+    EXPECT_TRUE(smoke_blocks_sight(from, to, centres, small));
+}

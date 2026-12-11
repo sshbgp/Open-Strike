@@ -124,4 +124,40 @@ bool smoke_blocks_sight(const Vec3& from, const Vec3& to, std::span<const Vec3> 
     return false;
 }
 
+bool smoke_blocks_sight(const Vec3& from, const Vec3& to, std::span<const Vec3> centres,
+                        std::span<const SmokeHole> holes, float radius) {
+    if (holes.empty()) {
+        return smoke_blocks_sight(from, to, centres, radius);
+    }
+    constexpr float kStep = 6.0f; // finer than the smallest hole
+    const Vec3 segment = to - from;
+    const float seg_length = length(segment);
+    const int steps = std::max(1, static_cast<int>(std::ceil(seg_length / kStep)));
+    const float radius_sq = radius * radius;
+    for (int i = 0; i <= steps; ++i) {
+        const Vec3 point = from + segment * (static_cast<float>(i) / static_cast<float>(steps));
+        bool in_smoke = false;
+        for (const Vec3& centre : centres) {
+            if (length_squared(centre - point) < radius_sq) {
+                in_smoke = true;
+                break;
+            }
+        }
+        if (!in_smoke) {
+            continue;
+        }
+        bool in_hole = false;
+        for (const SmokeHole& hole : holes) {
+            if (length_squared(hole.position - point) <= hole.radius * hole.radius) {
+                in_hole = true;
+                break;
+            }
+        }
+        if (!in_hole) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace ose

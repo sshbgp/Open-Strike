@@ -752,3 +752,12 @@ subdivision or bevel with weighted normals, no visible flat slabs. Keep every vi
 - Still different from the real game: the persistent penalty decays linearly, not exponentially
   toward a stance target; no ladder, stamina or landing-speed penalties; no client/server spray
   bit-exact test; no fall damage.
+
+### Smoke holes (2026-12-11)
+
+- A bullet through a smoke cloud opens a 14-unit gap for 1 s; an HE blast inside one clears a
+  110-unit gap for 3 s. The server keeps up to 64 holes (`smoke_holes_`) and `smoke_blocks_sight`
+  takes them into account for bot sight and flash visibility. Tested in `SmokeHoles`.
+- Not done: clients do not see the holes (no snapshot field yet), so the visual cloud still looks
+  whole. A hole entity in the snapshot and a render cut-out are the next step.
+- `ai-test` -> 563 passed.

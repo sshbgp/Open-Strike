@@ -73,6 +73,10 @@ inline constexpr float kSmokeDuration = 18.0f;    // seconds the cloud lasts
 inline constexpr float kSmokeRadius = 144.0f;     // fully blocks sight inside this radius
 inline constexpr float kSmokeBloomSeconds = 0.6f; // after it pops, before it blocks sight
 inline constexpr float kSmokeFadeSeconds = 1.5f;  // the tail of the cloud no longer blocks sight
+inline constexpr float kSmokeBulletHoleRadius = 14.0f; // a bullet through a cloud opens a gap
+inline constexpr float kSmokeBulletHoleSeconds = 1.0f;
+inline constexpr float kSmokeHeHoleRadius = 110.0f; // an HE blast inside a cloud clears a large gap
+inline constexpr float kSmokeHeHoleSeconds = 3.0f;
 inline constexpr float kHeRadius = 350.0f;
 inline constexpr float kHeMaxDamage = 98.0f;
 inline constexpr float kFlashRange = 1500.0f;
@@ -129,5 +133,19 @@ bool step_grenade(Grenade& grenade, float dt, const CollisionWorld& world);
 // bots use, and the one the server uses for bot sight and flashbangs.
 [[nodiscard]] bool smoke_blocks_sight(const Vec3& from, const Vec3& to,
                                       std::span<const Vec3> centres, float radius = kSmokeRadius);
+
+// A temporary gap in a smoke cloud, left by a bullet or an HE blast.
+struct SmokeHole {
+    Vec3 position{};
+    float radius = 0.0f;
+    double expires = 0.0; // server time
+};
+
+// Like smoke_blocks_sight, but the cloud no longer blocks where a hole covers it: the segment is
+// blocked only if some point of it inside a cloud lies outside every hole.
+[[nodiscard]] bool smoke_blocks_sight(const Vec3& from, const Vec3& to,
+                                      std::span<const Vec3> centres,
+                                      std::span<const SmokeHole> holes,
+                                      float radius = kSmokeRadius);
 
 } // namespace ose

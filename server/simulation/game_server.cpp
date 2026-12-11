@@ -1577,6 +1577,20 @@ bool GameServer::wall_blocked(const Vec3& from, const Vec3& to) const {
     return segment_blocked(from, to, config_.combat_walls, combat_wall_bvh_);
 }
 
+void GameServer::add_smoke_hole(const Vec3& position, float radius, double seconds) {
+    constexpr std::size_t kMaxSmokeHoles = 64;
+    for (const ServerGrenade& live : grenades_) {
+        if (live.grenade.type == GrenadeType::smoke && live.detonated_at >= 0.0 &&
+            length(live.grenade.position - position) < kSmokeRadius + radius) {
+            if (smoke_holes_.size() >= kMaxSmokeHoles) {
+                smoke_holes_.erase(smoke_holes_.begin());
+            }
+            smoke_holes_.push_back({position, radius, server_time_ + seconds});
+            return;
+        }
+    }
+}
+
 bool GameServer::bot_can_see(const Vec3& from, const Vec3& to) const {
     std::array<Vec3, net::kMaxGrenadesPerSnapshot> centres{};
     std::size_t count = 0;
@@ -1589,7 +1603,8 @@ bool GameServer::bot_can_see(const Vec3& from, const Vec3& to) const {
             centres[count++] = live.grenade.position;
         }
     }
-    if (count > 0 && smoke_blocks_sight(from, to, std::span<const Vec3>{centres.data(), count})) {
+    if (count > 0 && smoke_blocks_sight(from, to, std::span<const Vec3>{centres.data(), count},
+                                        std::span<const SmokeHole>{smoke_holes_})) {
         return false;
     }
     return !wall_blocked(from, to);
@@ -1802,6 +1817,20 @@ void GameServer::handle_shot(ClientSession& shooter, const net::ShotRequest& sho
         uint64_t seed;
     } pellet_context{&world,       &weapon.def(), rewind_tick, shooter.player_id,
                      server_time_, eye,           fired.seed};
+    {
+        // The bullet opens a small gap where it crosses a cloud (closest approach to its centre).
+        for (const ServerGrenade& live : grenades_) {
+            if (live.grenade.type != GrenadeType::smoke || live.detonated_at < 0.0) {
+                continue;
+            }
+            const float t = dot(live.grenade.position - eye, fired.direction);
+            const Vec3 closest = eye + fired.direction * std::max(t, 0.0f);
+            if (t > 0.0f && length(closest - live.grenade.position) < kSmokeRadius) {
+                add_smoke_hole(closest, kSmokeBulletHoleRadius,
+                               static_cast<double>(kSmokeBulletHoleSeconds));
+            }
+        }
+    }
     weapon.for_each_pellet_direction(
         fired, &pellet_context, [](void* opaque, const Vec3& pellet_direction) {
             auto& context = *static_cast<PelletContext*>(opaque);
@@ -1933,6 +1962,8 @@ void GameServer::tick_grenades() {
         }
     }
 
+    std::erase_if(smoke_holes_,
+                  [this](const SmokeHole& hole) { return hole.expires <= server_time_; });
     const auto smoke_covers = [this](const Vec3& centre) {
         for (const ServerGrenade& other : grenades_) {
             if (other.grenade.type != GrenadeType::smoke || other.detonated_at < 0.0) {
@@ -2006,6 +2037,9 @@ void GameServer::tick_grenades() {
 
 void GameServer::detonate(const ServerGrenade& live) {
     const Vec3 origin = live.grenade.position + Vec3{0.0f, 0.0f, 4.0f};
+    if (live.grenade.type == GrenadeType::he) {
+        add_smoke_hole(origin, kSmokeHeHoleRadius, static_cast<double>(kSmokeHeHoleSeconds));
+    }
     for (ClientSession& session : sessions_) {
         if (!session.alive) {
             continue;
