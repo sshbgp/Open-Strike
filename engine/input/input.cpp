@@ -63,6 +63,8 @@ const char* input_action_name(InputAction action) {
         return "Scoreboard";
     case InputAction::console:
         return "Console";
+    case InputAction::chat:
+        return "Chat";
     case InputAction::count:
         break;
     }
@@ -115,6 +117,8 @@ const char* input_action_config_name(InputAction action) {
         return "+scoreboard";
     case InputAction::console:
         return "toggleconsole";
+    case InputAction::chat:
+        return "messagemode";
     case InputAction::count:
         break;
     }
@@ -189,6 +193,9 @@ std::optional<InputAction> input_action_from_config_name(std::string_view name) 
     }
     if (key == "console" || key == "toggleconsole" || key == "+console") {
         return InputAction::console;
+    }
+    if (key == "messagemode" || key == "chat" || key == "+chat") {
+        return InputAction::chat;
     }
     return std::nullopt;
 }

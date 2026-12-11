@@ -35,6 +35,7 @@ enum class InputAction : int {
     zoom,
     drop,         // G: drop the held weapon
     quick_switch, // Q: CS `lastinv`, back to the previous weapon
+    chat,         // Enter: open the chat box (Tab inside it switches all/team)
     count,
 };
 
@@ -77,6 +78,7 @@ struct InputFrame {
     ButtonState quick_switch;   // Q (lastinv)
     ButtonState scoreboard;     // Tab
     ButtonState console;        // ~ / grave
+    ButtonState chat;           // Enter (open chat)
 
     bool quit = false;
 

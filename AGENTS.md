@@ -819,8 +819,9 @@ subdivision or bevel with weighted normals, no visible flat slabs. Keep every vi
 - Online chat: console `say <text>` (everyone) and `say_team <text>` (your team). 1-80 plain ASCII
   characters; the server limits one line per 0.5 s per player, keeps the last 3 lines for 6 s and
   repeats them in each snapshot (protocol version 26) so a lost packet does not drop one. Team lines
-  are only sent to that team. Lines show at the left of the HUD for 8 s. No chat key or chat box yet:
-  bind a key to a console command, e.g. `bind y "say_team "`-style binds are not wired.
+  are only sent to that team. Lines show at the left of the HUD for 8 s. Press Enter (action `chat`,
+  rebindable) online to open the chat box: public by default, Tab switches [ALL]/[TEAM], Enter sends,
+  Esc cancels. Not seen in a live game.
 - Damage arrow fields are now zeroed for every player except the viewer in each snapshot.
 - `rebuy` repeats last round's purchases (online).
 - Tests: `Protocol.ChatRoundTripsAndRejectsBadText`; the server-side chat rate limit and team filter

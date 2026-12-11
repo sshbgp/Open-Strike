@@ -425,6 +425,10 @@ int main(int argc, char** argv) {
     bool inventory_open = false;
     bool settings_open = false;
     bool console_open = start_console;
+    bool chat_open = false;
+    bool chat_team = false;
+    bool chat_fresh = false;
+    std::string chat_text;
     bool console_focus = start_console;
     bool console_scroll_to_bottom = start_console;
     bool console_window_placed = false;
@@ -2575,7 +2579,8 @@ int main(int argc, char** argv) {
     double next_frame_time = now_seconds();
     while (running) {
         control.poll(control_handler);
-        const bool ui_frame = settings_open || console_open || main_menu_open || pause_open;
+        const bool ui_frame =
+            settings_open || console_open || main_menu_open || pause_open || chat_open;
         float fps_limit = ui_frame ? console.get_float("fps_max_ui", 144.0f)
                                    : console.get_float("fps_max", 400.0f);
         if (ui_frame) {
@@ -2642,9 +2647,18 @@ int main(int argc, char** argv) {
                 training_open = false;
             }
         }
+        if (frame.chat.pressed && !chat_open && network && !console_open && !settings_open &&
+            !main_menu_open && !pause_open) {
+            chat_open = true;
+            chat_fresh = true;
+            chat_team = false;
+            chat_text.clear();
+        }
         if (frame.quit) {
-            // Esc closes the top-most layer: buy menu > console > settings > pause menu.
-            if (buy_menu_open || training_open) {
+            // Esc closes the top-most layer: buy menu > chat > console > settings > pause menu.
+            if (chat_open) {
+                chat_open = false;
+            } else if (buy_menu_open || training_open) {
                 buy_menu_open = false;
                 training_open = false;
             } else if (console_open) {
@@ -2657,9 +2671,10 @@ int main(int argc, char** argv) {
             }
             console_focus = console_open;
         }
-        const bool menu_layer = settings_open || console_open || main_menu_open || pause_open;
+        const bool menu_layer =
+            settings_open || console_open || main_menu_open || pause_open || chat_open;
         platform.set_relative_mouse(!(menu_layer || buy_menu_open || training_open));
-        platform.set_text_input(console_open || main_menu_open);
+        platform.set_text_input(console_open || main_menu_open || chat_open);
         if (menu_layer) {
             frame = InputFrame{};
         }
@@ -4357,6 +4372,34 @@ int main(int argc, char** argv) {
                                                  g_binding_action,
                                                  &save_bindings_now};
                 draw_settings_screen(settings_context);
+            }
+
+            if (chat_open) {
+                const ImVec2 display = ImGui::GetIO().DisplaySize;
+                ImGui::SetNextWindowPos(ImVec2(display.x * 0.02f, display.y * 0.55f));
+                ImGui::SetNextWindowSize(ImVec2(display.x * 0.35f, 0.0f));
+                ImGui::Begin("##chat", nullptr,
+                             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                 ImGuiWindowFlags_NoSavedSettings);
+                if (!chat_fresh && ImGui::IsKeyPressed(ImGuiKey_Tab, false)) {
+                    chat_team = !chat_team;
+                }
+                ImGui::TextUnformatted(chat_team ? "[TEAM] Tab: all chat" : "[ALL] Tab: team chat");
+                ImGui::SetKeyboardFocusHere();
+                ImGui::SetNextItemWidth(-1.0f);
+                char buffer[96]{};
+                std::snprintf(buffer, sizeof(buffer), "%s", chat_text.c_str());
+                const bool entered = ImGui::InputText("##chat_text", buffer, sizeof(buffer),
+                                                      ImGuiInputTextFlags_EnterReturnsTrue);
+                chat_text = buffer;
+                if (entered && !chat_fresh) {
+                    if (!chat_text.empty() && network) {
+                        network->send_chat(chat_text, chat_team);
+                    }
+                    chat_open = false;
+                }
+                chat_fresh = false;
+                ImGui::End();
             }
 
             if (console_open) {

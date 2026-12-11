@@ -56,6 +56,7 @@ void apply_default_bindings(std::array<int, SDL_SCANCODE_COUNT>& bindings) {
     bind(SDL_SCANCODE_Q, InputAction::quick_switch);
     bind(SDL_SCANCODE_TAB, InputAction::scoreboard);
     bind(SDL_SCANCODE_GRAVE, InputAction::console);
+    bind(SDL_SCANCODE_RETURN, InputAction::chat);
 }
 
 [[nodiscard]] std::string detect_keyboard_layout() {
@@ -297,6 +298,7 @@ bool Platform::poll(InputFrame& frame) {
     frame.quick_switch = impl_->button(static_cast<int>(InputAction::quick_switch));
     frame.scoreboard = impl_->button(static_cast<int>(InputAction::scoreboard));
     frame.console = impl_->button(static_cast<int>(InputAction::console));
+    frame.chat = impl_->button(static_cast<int>(InputAction::chat));
     frame.quit = impl_->quit;
     return true;
 }
