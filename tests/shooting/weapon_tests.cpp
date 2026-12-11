@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstring>
 
 namespace {
 
@@ -408,4 +409,50 @@ TEST(WeaponMovementInaccuracy, RunningRisesFastWalkingRisesGently) {
     // Just above walking pace the run curve takes over and is already most of the penalty.
     EXPECT_GT(ose::movement_inaccuracy_fraction(0.60f), 0.6f);
     EXPECT_LT(ose::movement_inaccuracy_fraction(0.60f), 1.0f);
+}
+
+// The client predicts a shot and the server resolves it from the same seed. Two independent
+// weapon instances fed the same inputs must give bit-identical bullet directions, for every
+// catalog weapon, over a long spray with varying movement.
+TEST(WeaponDeterminism, ClientAndServerSprayAreBitIdentical) {
+    for (const WeaponDef& def : weapon_catalog()) {
+        Weapon client{def};
+        Weapon server{def};
+        WeaponState client_state;
+        WeaponState server_state;
+        client.reset(client_state);
+        server.reset(server_state);
+        double now = 0.0;
+        for (int shot = 0; shot < 400; ++shot) {
+            // Refill so the test sprays far past one magazine.
+            client_state.ammo_in_mag = server_state.ammo_in_mag = def.magazine;
+            FireContext ctx;
+            ctx.origin = {static_cast<float>(shot), 2.0f, 64.0f};
+            ctx.direction = normalized(Vec3{1.0f, 0.1f * static_cast<float>(shot % 7), 0.05f});
+            ctx.horizontal_speed = static_cast<float>((shot * 37) % 260);
+            ctx.grounded = shot % 11 != 0;
+            ctx.crouched = shot % 5 == 0;
+            ctx.scoped = shot % 3 == 0;
+            ctx.rng_seed = 0xC0FFEEull + static_cast<uint64_t>(shot / 40);
+            now +=
+                60.0 / static_cast<double>(std::max(def.rpm, 1.0f)) * (shot % 17 == 0 ? 8.0 : 1.0);
+            client.tick(client_state, now);
+            server.tick(server_state, now);
+            ShotEvent a;
+            ShotEvent b;
+            const bool fired_a = client.try_fire(client_state, now, ctx, a);
+            const bool fired_b = server.try_fire(server_state, now, ctx, b);
+            ASSERT_EQ(fired_a, fired_b) << def.name << " shot " << shot;
+            if (!fired_a) {
+                continue;
+            }
+            const auto pa = client.pellet_directions(a);
+            const auto pb = server.pellet_directions(b);
+            ASSERT_EQ(pa.size(), pb.size()) << def.name;
+            for (std::size_t i = 0; i < pa.size(); ++i) {
+                ASSERT_EQ(std::memcmp(&pa[i], &pb[i], sizeof(Vec3)), 0)
+                    << def.name << " shot " << shot << " pellet " << i;
+            }
+        }
+    }
 }
