@@ -39,8 +39,6 @@ REFERENCE = {
     "sv_accelerate": ("5.5", None, None, "CS2 default"),
     "sv_airaccelerate": ("12", None, None, "CS2 default"),
     "sv_friction": ("5.2", None, None, "CS2 default"),
-    "sv_autobunnyhopping": ("0", None, None, "CS2 competitive"),
-    "sv_enablebunnyhopping": ("0", None, None, "CS2 competitive"),
     # Competitive rules (gamemode_competitive.cfg values, emeraldhost / steamanalyst guides).
     "mp_freezetime": ("15", None, None, "gamemode_competitive"),
     "mp_roundtime": ("1.92", None, None, "gamemode_competitive"),
@@ -50,6 +48,10 @@ REFERENCE = {
     "mp_c4timer": ("40", None, None, "gamemode_competitive"),
     "mp_maxmoney": ("16000", None, None, "gamemode_competitive"),
 }
+
+# Open-Strike fixes competitive bunny-hop behavior in movement rules and exposes no switches
+# to enable the alternate behavior (8a18f05).
+FIXED_MOVEMENT_CVARS = {"sv_autobunnyhopping", "sv_enablebunnyhopping"}
 
 # Names CS2 does not have, allowed only as hidden aliases of the CS2 name.
 OLD_NAMES = {
@@ -92,6 +94,8 @@ def registrations():
 def main():
     found = registrations()
     problems = []
+    for name in sorted(FIXED_MOVEMENT_CVARS & found.keys()):
+        problems.append(f"{name}: must remain unregistered under fixed competitive movement rules")
     for name, (default, lo, hi, source) in REFERENCE.items():
         if name not in found:
             problems.append(f"{name}: missing (CS2 has it; {source})")
@@ -113,6 +117,9 @@ def main():
     cfg = ROOT / "cfg/gamemode_competitive.cfg"
     for number, line in enumerate(cfg.read_text(encoding="utf-8").splitlines(), 1):
         parts = line.split("//")[0].split()
+        if parts and parts[0] in FIXED_MOVEMENT_CVARS:
+            problems.append(f"cfg/gamemode_competitive.cfg:{number} {parts[0]}: "
+                            "must remain absent under fixed competitive movement rules")
         if len(parts) >= 2 and parts[0] in REFERENCE:
             want = REFERENCE[parts[0]][0]
             if not same_number(parts[1].strip('"'), want):

@@ -10,15 +10,7 @@
 
 namespace ose::client {
 
-enum class SessionMode {
-    none,
-    practice,
-    deathmatch,
-    team_deathmatch,
-    duel,
-    freeplay,
-    competitive
-};
+enum class SessionMode { none, practice, deathmatch, team_deathmatch, duel, freeplay, competitive };
 
 // Client state the main menu reads and edits (all owned by main()).
 struct MainMenuContext {

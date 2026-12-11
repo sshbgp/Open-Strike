@@ -23,17 +23,16 @@ using ose::viewmodel::Bone;
 using ose::viewmodel::Skeleton;
 
 bool has_weighted_vertices(const ose::maps::SkinnedModel& model, int joint) {
-    return std::any_of(model.vertices.begin(), model.vertices.end(),
-                       [&](const ose::maps::SkinVertex& vertex) {
-                           for (std::size_t influence = 0; influence < vertex.joints.size();
-                                ++influence) {
-                               if (vertex.joints[influence] == static_cast<std::uint32_t>(joint) &&
-                                   vertex.weights[influence] > 0.0f) {
-                                   return true;
-                               }
-                           }
-                           return false;
-                       });
+    return std::any_of(
+        model.vertices.begin(), model.vertices.end(), [&](const ose::maps::SkinVertex& vertex) {
+            for (std::size_t influence = 0; influence < vertex.joints.size(); ++influence) {
+                if (vertex.joints[influence] == static_cast<std::uint32_t>(joint) &&
+                    vertex.weights[influence] > 0.0f) {
+                    return true;
+                }
+            }
+            return false;
+        });
 }
 
 TEST(ViewmodelSkeleton, DefinesHumanoidAndFiveThreeJointFingerChains) {
@@ -188,8 +187,7 @@ TEST(ViewmodelAssets, AuthoredRigsHaveCanonicalWeightedArmsAndTeamSleeves) {
         EXPECT_TRUE(std::filesystem::exists(materials / (texture + "_orm.png")));
     }
 
-    constexpr std::array<std::string_view, 5> kFingers{"thumb", "index", "middle", "ring",
-                                                       "pinky"};
+    constexpr std::array<std::string_view, 5> kFingers{"thumb", "index", "middle", "ring", "pinky"};
     std::size_t rig_count = 0;
     for (const std::filesystem::directory_entry& entry :
          std::filesystem::directory_iterator{directory}) {
@@ -209,8 +207,7 @@ TEST(ViewmodelAssets, AuthoredRigsHaveCanonicalWeightedArmsAndTeamSleeves) {
         bool has_ct_sleeve = false;
         bool has_t_sleeve = false;
         for (const std::string_view team : {"ct", "t"}) {
-            const std::string panel_material =
-                "patch_viewmodel_sleeve_" + std::string{team};
+            const std::string panel_material = "patch_viewmodel_sleeve_" + std::string{team};
             EXPECT_NE(glb_bytes.find(panel_material), std::string::npos)
                 << entry.path() << " has no " << team << " sleeve reinforcement";
         }
@@ -237,9 +234,8 @@ TEST(ViewmodelAssets, AuthoredRigsHaveCanonicalWeightedArmsAndTeamSleeves) {
             }
             for (const std::string_view finger : kFingers) {
                 for (int segment = 1; segment <= 3; ++segment) {
-                    const std::string name = std::string{finger} + "_0" +
-                                             std::to_string(segment) + "_" +
-                                             std::string{side};
+                    const std::string name = std::string{finger} + "_0" + std::to_string(segment) +
+                                             "_" + std::string{side};
                     const int joint = ose::maps::find_joint(model, name);
                     ASSERT_GE(joint, 0) << entry.path() << " missing " << name;
                     EXPECT_TRUE(has_weighted_vertices(model, joint))
@@ -267,9 +263,8 @@ TEST(CharacterAssets, ExportsCanonicalThreeJointFingerChains) {
             int parent = ose::maps::find_joint(model, hand);
             ASSERT_GE(parent, 0) << hand;
             for (int segment = 1; segment <= 3; ++segment) {
-                const std::string name = std::string{finger} + "_0" +
-                                         std::to_string(segment) + "_" +
-                                         std::string{side};
+                const std::string name =
+                    std::string{finger} + "_0" + std::to_string(segment) + "_" + std::string{side};
                 const int joint = ose::maps::find_joint(model, name);
                 ASSERT_GE(joint, 0) << "missing " << name;
                 EXPECT_EQ(model.joints[static_cast<std::size_t>(joint)].parent, parent)

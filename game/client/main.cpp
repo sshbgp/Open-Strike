@@ -39,8 +39,8 @@
 #include "game/maps/skinned_gltf.h"
 #include "game/maps/viewmodel_animator.h"
 #include "game/maps/wmap_loader.h"
-#include "game/viewmodel/viewmodel_controller.h"
 #include "game/ui/front_end.h"
+#include "game/viewmodel/viewmodel_controller.h"
 #include "server/simulation/listen_server.h"
 
 #include "game/ui/hud.h"
@@ -1960,12 +1960,9 @@ int main(int argc, char** argv) {
         "Start a mode: start_mode <competitive|deathmatch|tdm|duel|practice|freeplay> [map]",
         [&, map_path_for](Console& c, const std::vector<std::string>& args) {
             static const std::map<std::string, SessionMode> kModes{
-                {"competitive", SessionMode::competitive},
-                {"deathmatch", SessionMode::deathmatch},
-                {"tdm", SessionMode::team_deathmatch},
-                {"duel", SessionMode::duel},
-                {"practice", SessionMode::practice},
-                {"freeplay", SessionMode::freeplay}};
+                {"competitive", SessionMode::competitive}, {"deathmatch", SessionMode::deathmatch},
+                {"tdm", SessionMode::team_deathmatch},     {"duel", SessionMode::duel},
+                {"practice", SessionMode::practice},       {"freeplay", SessionMode::freeplay}};
             const auto it = args.size() > 1 ? kModes.find(args[1]) : kModes.end();
             if (it == kModes.end()) {
                 c.print("usage: start_mode "

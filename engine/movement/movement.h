@@ -17,15 +17,15 @@ struct MovementInput {
 };
 
 struct MovementRules {
-    float max_speed = 250.0f;        // units / second (knife/base movement speed)
-    float accelerate = 5.5f;         // sv_accelerate
-    float friction = 5.2f;           // sv_friction
-    float stop_speed = 80.0f;        // sv_stopspeed
-    float gravity = 800.0f;          // sv_gravity, units / second^2
-    float jump_velocity = 301.993f;  // sqrt(2 * 800 * 57)
-    float air_accelerate = 12.0f;    // sv_airaccelerate
+    float max_speed = 250.0f;       // units / second (knife/base movement speed)
+    float accelerate = 5.5f;        // sv_accelerate
+    float friction = 5.2f;          // sv_friction
+    float stop_speed = 80.0f;       // sv_stopspeed
+    float gravity = 800.0f;         // sv_gravity, units / second^2
+    float jump_velocity = 301.993f; // sqrt(2 * 800 * 57)
+    float air_accelerate = 12.0f;   // sv_airaccelerate
     float air_max_wishspeed = 30.0f;
-    float max_velocity = 3500.0f;    // sv_maxvelocity, per-axis clamp
+    float max_velocity = 3500.0f; // sv_maxvelocity, per-axis clamp
     float walk_speed_factor = 0.52f;
     float walkable_normal_z = 0.7f; // Source walkable floor threshold
     float standing_height = 72.0f;

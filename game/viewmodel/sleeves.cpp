@@ -26,13 +26,15 @@ void apply_sleeve_variant(maps::SkinnedModel& model, Team team) {
     for (std::size_t i = 0; i + 2 < model.indices.size(); i += 3) {
         const std::array<std::uint32_t, 3> triangle{model.indices[i], model.indices[i + 1],
                                                     model.indices[i + 2]};
-        const bool visible = std::all_of(triangle.begin(), triangle.end(), [&](std::uint32_t index) {
-            if (index >= model.vertices.size()) {
-                return false;
-            }
-            const maps::SkinVertex::TeamVariant variant = model.vertices[index].team_variant;
-            return variant == maps::SkinVertex::TeamVariant::shared || variant == selected_variant;
-        });
+        const bool visible =
+            std::all_of(triangle.begin(), triangle.end(), [&](std::uint32_t index) {
+                if (index >= model.vertices.size()) {
+                    return false;
+                }
+                const maps::SkinVertex::TeamVariant variant = model.vertices[index].team_variant;
+                return variant == maps::SkinVertex::TeamVariant::shared ||
+                       variant == selected_variant;
+            });
         if (visible) {
             visible_indices.insert(visible_indices.end(), triangle.begin(), triangle.end());
         }
