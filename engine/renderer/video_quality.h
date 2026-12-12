@@ -11,7 +11,7 @@ enum class VideoPreset : int { low = 0, medium, high, very_high, custom };
 
 struct VideoQuality {
     int anti_aliasing = 1;     // 0 none, 1 2x MSAA, 2 4x MSAA, 3 8x MSAA
-    int shadow_quality = 3;    // 0 low .. 3 very high
+    int shadow_quality = 2;    // 0 low .. 3 very high
     int dynamic_shadows = 1;   // 0 off, 1 all
     int model_detail = 2;      // 0 low, 1 medium, 2 high (mip bias)
     int texture_filtering = 4; // 0 bilinear .. 5 anisotropic 16x
@@ -22,6 +22,20 @@ struct VideoQuality {
     int hdr = 1;               // 0 performance (Reinhard), 1 quality (ACES)
     int fsr = 0;               // 0 native, 1 ultra quality .. 4 performance
 };
+
+// Only the blurred lobby background is downscaled. ImGui still uses the backbuffer.
+[[nodiscard]] inline VideoQuality lobby_quality(VideoQuality quality) {
+    quality.anti_aliasing = 0;
+    quality.fsr = std::max(quality.fsr, 2);
+    quality.ambient_occlusion = 0;
+    quality.parallax = 0;
+    return quality;
+}
+
+[[nodiscard]] inline float menu_frame_limit(float gameplay, float menu) {
+    const float cap = menu > 0.0f ? std::min(menu, 240.0f) : 60.0f;
+    return gameplay > 0.0f ? std::min(gameplay, cap) : cap;
+}
 
 inline constexpr VideoQuality kVideoPresets[] = {
     {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4},

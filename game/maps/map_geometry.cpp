@@ -376,24 +376,23 @@ std::vector<GeometryChunk> build_map_chunks(const RuntimeMap& map) {
         }
     }
 
-    std::unordered_map<std::string, GeometryMesh> cache;
+    std::unordered_map<std::string, std::vector<GeometryMesh>> cache;
     for (const MapProp& prop : map.props) {
         auto found = cache.find(prop.model);
         if (found == cache.end()) {
-            GeometryMesh loaded;
+            std::vector<GeometryMesh> loaded;
             std::string error;
-            if (!load_gltf_mesh(prop.model, loaded, error)) {
+            if (!load_gltf_parts(prop.model, loaded, error)) {
                 continue;
             }
             found = cache.emplace(prop.model, std::move(loaded)).first;
         }
-        GeometryChunk chunk;
-        append_prop(chunk.mesh, prop, found->second);
-        if (chunk.mesh.empty()) {
-            continue;
+        for (const GeometryMesh& part : found->second) {
+            GeometryChunk chunk;
+            append_prop(chunk.mesh, prop, part);
+            chunk.bounds = mesh_bounds(chunk.mesh);
+            chunks.push_back(std::move(chunk));
         }
-        chunk.bounds = mesh_bounds(chunk.mesh);
-        chunks.push_back(std::move(chunk));
     }
     return chunks;
 }

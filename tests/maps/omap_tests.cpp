@@ -152,7 +152,7 @@ TEST(Omap, CorruptedBodiesNeverCrashAndRespectReservedSections) {
 
 TEST(Omap, ShippedMapsMatchTheirSourceAndLoad) {
 #ifdef OS_SOURCE_DIR
-    for (const char* name : {"default", "de_small", "aim_trainer", "render_bench"}) {
+    for (const char* name : {"default", "de_small", "masilia", "aim_trainer", "render_bench"}) {
         const std::string path = std::string{OS_SOURCE_DIR} + "/assets/maps/" + name + ".omap";
         CompiledMap compiled;
         std::string error;
@@ -262,7 +262,7 @@ void expect_map_collision_matches_brute_force(const std::string& name) {
 
 TEST(Omap, EveryShippedMapStoresANonEmptyBvhSection) {
 #ifdef OS_SOURCE_DIR
-    for (const char* name : {"default", "de_small", "aim_trainer", "render_bench"}) {
+    for (const char* name : {"default", "de_small", "masilia", "aim_trainer", "render_bench"}) {
         std::ifstream in{std::string{OS_SOURCE_DIR} + "/assets/maps/" + name + ".omap",
                          std::ios::binary};
         const std::string on_disk{std::istreambuf_iterator<char>{in},
@@ -276,7 +276,7 @@ TEST(Omap, EveryShippedMapStoresANonEmptyBvhSection) {
 
 TEST(Omap, ShippedMapsCollideLikeBruteForce) {
 #ifdef OS_SOURCE_DIR
-    for (const char* name : {"default", "de_small", "aim_trainer", "render_bench"}) {
+    for (const char* name : {"default", "de_small", "masilia", "aim_trainer", "render_bench"}) {
         SCOPED_TRACE(name);
         expect_map_collision_matches_brute_force(name);
     }
@@ -400,7 +400,7 @@ TEST(Omap, BakedLightmapRoundTripsAndLitMapsHaveTexels) {
 
 TEST(Omap, ShippedMapsWithBakedLightStoreALightmap) {
 #ifdef OS_SOURCE_DIR
-    for (const char* name : {"default", "de_small", "aim_trainer", "render_bench"}) {
+    for (const char* name : {"default", "de_small", "masilia", "aim_trainer", "render_bench"}) {
         SCOPED_TRACE(name);
         CompiledMap compiled;
         std::string error;

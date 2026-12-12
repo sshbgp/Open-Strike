@@ -120,25 +120,27 @@ void append_primitive(const cgltf_primitive& primitive, const cgltf_float* world
     }
 }
 
-void append_node(const cgltf_node& node, GeometryMesh& mesh, int depth) {
+void append_node(const cgltf_node& node, std::vector<GeometryMesh>& meshes, bool split, int depth) {
     if (depth > 64) {
         return;
     }
     if (node.mesh != nullptr) {
+        if (split && !meshes.back().empty()) {
+            meshes.emplace_back();
+        }
         cgltf_float world[16]{};
         cgltf_node_transform_world(&node, world);
         for (cgltf_size i = 0; i < node.mesh->primitives_count; ++i) {
-            append_primitive(node.mesh->primitives[i], world, mesh);
+            append_primitive(node.mesh->primitives[i], world, meshes.back());
         }
     }
     for (cgltf_size i = 0; i < node.children_count; ++i) {
-        append_node(*node.children[i], mesh, depth + 1);
+        append_node(*node.children[i], meshes, split, depth + 1);
     }
 }
 
-} // namespace
-
-bool load_gltf_mesh(const std::string& path, GeometryMesh& mesh, std::string& error) {
+bool load_meshes(const std::string& path, std::vector<GeometryMesh>& meshes, bool split,
+                 std::string& error) {
     cgltf_options options{};
     cgltf_data* data = nullptr;
     const cgltf_result result = cgltf_parse_file(&options, path.c_str(), &data);
@@ -153,23 +155,41 @@ bool load_gltf_mesh(const std::string& path, GeometryMesh& mesh, std::string& er
         return false;
     }
 
-    GeometryMesh parsed;
+    std::vector<GeometryMesh> parsed(1);
     if (data->scene != nullptr) {
         for (cgltf_size i = 0; i < data->scene->nodes_count; ++i) {
-            append_node(*data->scene->nodes[i], parsed, 0);
+            append_node(*data->scene->nodes[i], parsed, split, 0);
         }
     } else {
         for (cgltf_size i = 0; i < data->nodes_count; ++i) {
-            append_node(data->nodes[i], parsed, 0);
+            append_node(data->nodes[i], parsed, split, 0);
         }
     }
     cgltf_free(data);
 
+    if (parsed.back().empty()) {
+        parsed.pop_back();
+    }
     if (parsed.empty()) {
         error = "glTF contains no triangle geometry: " + path;
         return false;
     }
-    mesh = std::move(parsed);
+    meshes = std::move(parsed);
+    return true;
+}
+
+} // namespace
+
+bool load_gltf_parts(const std::string& path, std::vector<GeometryMesh>& parts, std::string& error) {
+    return load_meshes(path, parts, true, error);
+}
+
+bool load_gltf_mesh(const std::string& path, GeometryMesh& mesh, std::string& error) {
+    std::vector<GeometryMesh> meshes;
+    if (!load_meshes(path, meshes, false, error)) {
+        return false;
+    }
+    mesh = std::move(meshes.front());
     return true;
 }
 

@@ -209,3 +209,35 @@ TEST(ViewmodelAnimator, PlaysOneShotsThenReturnsToIdle) {
     animator.update(0.02f, clips, model);
     EXPECT_FLOAT_EQ(animator.previous_time(), 2.01f);
 }
+
+#ifdef OS_SOURCE_DIR
+TEST(ViewmodelGrip, AnimatedHandsFollowTargetsAcrossTheRoster) {
+    using namespace ose::maps;
+    const auto dir = std::filesystem::path{OS_SOURCE_DIR} / "assets/models/viewmodels";
+    std::size_t checked = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+        if (entry.path().extension() != ".glb")
+            continue;
+        SCOPED_TRACE(entry.path().filename().string());
+        SkinnedModel model;
+        std::string error;
+        ASSERT_TRUE(load_skinned_gltf(entry.path().string(), model, error)) << error;
+        configure_viewmodel_grips(model);
+        for (const auto& grip : model.grips)
+            ASSERT_GE(grip.hand, 0);
+        for (std::size_t clip = 0; clip < model.clips.size(); ++clip) {
+            for (float fraction : {0.0f, 0.25f, 0.5f, 0.75f}) {
+                const auto palette = sample_skin_palette(model, static_cast<int>(clip),
+                                                         model.clips[clip].duration * fraction);
+                for (const auto& grip : model.grips)
+                    for (int col = 0; col < 3; ++col)
+                        for (int row = 0; row < 3; ++row)
+                            ASSERT_NEAR(palette[grip.hand][4 * col + row],
+                                        palette[grip.target][4 * col + row], 0.001f);
+            }
+        }
+        ++checked;
+    }
+    EXPECT_GT(checked, 0u);
+}
+#endif

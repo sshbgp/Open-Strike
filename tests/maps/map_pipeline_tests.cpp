@@ -256,12 +256,13 @@ TEST_F(MapPipelineTest, AssetValidationRejectsCorruptModelAndMissingProp) {
   "version": 2,
   "name": "missing_prop",
   "objects": [
+    {"kind": "prop_static", "name": "second", "model": "assets/models/does_not_exist.glb"},
     {"kind": "prop_static", "name": "missing", "model": "assets/models/does_not_exist.glb"}
   ]
 })");
     ose::maps::AssetValidationReport map_report;
     ose::maps::validate_asset_file(dir_ / "missing_prop.wprefab", map_report);
-    EXPECT_FALSE(map_report.ok());
+    EXPECT_EQ(map_report.error_count(), 1u);
 }
 
 TEST_F(MapPipelineTest, ResolvesMaterialPathsAndCombatResistance) {

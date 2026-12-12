@@ -76,16 +76,16 @@ std::optional<int> run_startup_command(const StartupOptions& options) {
         for (const std::string& issue : result.issues) {
             std::fprintf(stderr, "error: %s\n", issue.c_str());
         }
-        std::printf("brushes=%zu spawns=%zu zones=%zu lights=%zu props=%zu checksum=%016llx\n",
+        std::printf("brushes=%zu spawns=%zu zones=%zu lights=%zu props=%zu chunks=%zu triangles=%zu checksum=%016llx\n",
                     result.stats.brushes, result.stats.spawns, result.stats.zones,
-                    result.stats.lights, result.stats.props,
+                    result.stats.lights, result.stats.props, result.stats.chunks, result.stats.triangles,
                     static_cast<unsigned long long>(result.checksum));
         if (!options.compile_input.empty()) {
             if (!result.ok) {
                 return 2;
             }
             std::string write_error;
-            if (!write_compiled_document(options.compile_output, map, write_error)) {
+            if (!write_compiled_document(options.compile_output, result, write_error)) {
                 std::fprintf(stderr, "Compile failed: %s\n", write_error.c_str());
                 return 1;
             }

@@ -22,7 +22,7 @@ cbuffer ObjectConstants : register(b1) {
 };
 
 Texture2DArray MaterialTexture : register(t0);
-Texture2D ShadowMap : register(t1);
+Texture2D<float> ShadowMap : register(t1);
 StructuredBuffer<float4x4> BoneMatrices : register(t2);
 Texture2DArray NormalTexture : register(t3);
 // glTF packing: R = ambient occlusion, G = roughness, B = metallic ("<name>_orm" maps).
@@ -167,24 +167,22 @@ float shadow_factor(float3 normal, float3 world) {
         return 1.0;
     }
     float quality = shadow_params.w;
+    float reference = projected.z - bias;
     if (quality < 0.5) {
-        return projected.z - bias <= ShadowMap.SampleLevel(MaterialSampler, projected.xy, 0).r ? 1.0 : 0.0;
+        return ShadowMap.SampleCmpLevelZero(ShadowSampler, projected.xy, reference);
     }
-    float softness = max(shadow_params.y, 0.25);
-    if (quality < 1.5) softness *= 0.65;
-    else if (quality > 2.5) softness *= 1.5;
-    float2 texel = float2(max(shadow_params.x, 0.000001), max(shadow_params.x, 0.000001)) * softness;
+    // Each tap filters four depth comparisons. Spread nine taps across the penumbra.
+    float spacing = max(shadow_params.y, 0.25) * shadow_params.x;
+    spacing *= quality < 1.5 ? 1.0 : (quality > 2.5 ? 2.25 : 1.5);
     float lit = 0.0;
-    float weight = 0.0;
-    [unroll] for (int y = -2; y <= 2; ++y) {
-        [unroll] for (int x = -2; x <= 2; ++x) {
-            float sample_weight = 1.0 / (1.0 + 0.35 * float(x * x + y * y));
-            float depth = ShadowMap.SampleLevel(MaterialSampler, projected.xy + float2(x, y) * texel, 0).r;
-            lit += (projected.z - bias <= depth ? 1.0 : 0.0) * sample_weight;
-            weight += sample_weight;
+    [unroll] for (int y = -1; y <= 1; ++y) {
+        [unroll] for (int x = -1; x <= 1; ++x) {
+            float weight = (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0);
+            float2 uv = projected.xy + float2(x, y) * spacing;
+            lit += weight * ShadowMap.SampleCmpLevelZero(ShadowSampler, uv, reference);
         }
     }
-    return weight > 0.0 ? lit / weight : 1.0;
+    return lit * (1.0 / 16.0);
 }
 
 float3 sky_irradiance(float3 normal) {

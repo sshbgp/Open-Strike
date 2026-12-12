@@ -544,6 +544,17 @@ void apply_body_pose(const SkinnedModel& model, std::vector<Mat4>& world, const 
         world[static_cast<std::size_t>(index)] = multiply(
             joint.parent_bridge ? multiply(parent_world, *joint.parent_bridge) : parent_world,
             local);
+        for (const auto& grip : model.grips) {
+            if (index == grip.hand) {
+                // Keep the baked elbow and wrist reach. Orient fingers in the moving
+                // grip frame, including when a reload moves the target off the gun.
+                const Mat4 aligned = multiply(self(self, grip.target), grip.hand_in_target);
+                auto& hand = world[static_cast<std::size_t>(index)];
+                for (int col = 0; col < 3; ++col) {
+                    std::copy_n(aligned.begin() + 4 * col, 3, hand.begin() + 4 * col);
+                }
+            }
+        }
         solved[static_cast<std::size_t>(index)] = true;
         return world[static_cast<std::size_t>(index)];
     };
@@ -600,6 +611,25 @@ std::string canonical_skin_joint_name(std::string_view name) {
         return "lowerarm_r";
     }
     return std::string{name};
+}
+
+void configure_viewmodel_grips(SkinnedModel& model) {
+    model.grips = {};
+    const int weapon = find_joint(model, "weapon");
+    if (weapon < 0)
+        return;
+    const auto rest = compute_world_matrices(model, -1, 0);
+    for (int i = 0; i < 2; ++i) {
+        const int hand = find_joint(model, i ? "hand_l" : "hand_r");
+        const int target = find_joint(model, i ? "ik_hand_l" : "ik_hand_r");
+        if (hand < 0 || target < 0 || model.joints[target].parent != weapon)
+            continue;
+        bool cycle = false;
+        for (int parent = weapon; parent >= 0; parent = model.joints[parent].parent)
+            cycle |= parent == hand;
+        if (!cycle)
+            model.grips[i] = {hand, target, multiply(model.joints[target].inverse_bind, rest[hand])};
+    }
 }
 
 bool load_skinned_gltf(const std::string& path, SkinnedModel& model, std::string& error) {

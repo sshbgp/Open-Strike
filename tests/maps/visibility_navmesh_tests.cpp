@@ -1,3 +1,5 @@
+#include "game/maps/gltf_loader.h"
+#include "engine/movement/movement.h"
 #include "engine/collision/collision.h"
 #include "game/bots/bots.h"
 #include "game/maps/omap.h"
@@ -20,7 +22,7 @@ using ose::maps::CompiledMap;
 using ose::maps::Pvs;
 
 #ifdef OS_SOURCE_DIR
-constexpr const char* kShipped[] = {"default", "de_small", "aim_trainer", "render_bench"};
+constexpr const char* kShipped[] = {"default", "de_small", "masilia", "aim_trainer", "render_bench"};
 
 CompiledMap load_shipped(const char* name) {
     CompiledMap compiled;
@@ -169,3 +171,100 @@ TEST(Navmesh, BotsCanPathBetweenSpawnsOnShippedMaps) {
     }
 #endif
 }
+
+#ifdef OS_SOURCE_DIR
+TEST(Navmesh, MasiliaBothTeamsCanReachBothSites) {
+    const auto compiled = load_shipped("masilia");
+    const auto& map = compiled.map;
+    NavGraph graph;
+    ASSERT_TRUE(graph.assign(compiled.baked.navmesh));
+    ASSERT_EQ(map.bombsites.size(), 2u);
+    const auto inside = [](Vec3 p, const Aabb& b) {
+        return p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y &&
+               p.z >= b.min.z && p.z <= b.max.z;
+    };
+    const auto check_team = [&](const auto& spawns, const char* team) {
+        ASSERT_EQ(spawns.size(), 5u);
+        for (const auto& spawn : spawns) {
+            bool can_buy = false;
+            for (const auto& zone : map.buyzones) {
+                can_buy |= zone.property == team && inside(spawn.position, zone.box);
+            }
+            EXPECT_TRUE(can_buy) << team;
+            const int start = graph.nearest(spawn.position);
+            ASSERT_GE(start, 0);
+            for (const auto& site : map.bombsites) {
+                bool reachable = false;
+                for (int i = 0; i < static_cast<int>(graph.nodes().size()); ++i) {
+                    if (inside(graph.nodes()[i].position, site.box) &&
+                        !graph.find_path(start, i).empty()) {
+                        reachable = true;
+                        break;
+                    }
+                }
+                EXPECT_TRUE(reachable) << team << " to " << site.property;
+            }
+        }
+    };
+    check_team(map.terrorist_spawns, "t");
+    check_team(map.counter_terrorist_spawns, "ct");
+}
+#endif
+
+#ifdef OS_SOURCE_DIR
+TEST(Movement, MasiliaTunnelWalksBothWaysWithoutJumping) {
+    auto compiled = load_shipped("masilia");
+    CollisionWorld world;
+    std::string error;
+    ASSERT_TRUE(ose::maps::build_compiled_collision(compiled, world, error)) << error;
+    ose::MovementRules rules;
+    rules.fixed_dt = 1.0f / 128.0f;
+    ose::Movement movement{rules};
+    for (float direction : {-1.0f, 1.0f}) {
+        ose::MovementState state;
+        state.position = {-850.0f * direction, -270.0f, 144.0f};
+        ose::MovementInput input;
+        input.wish_dir = {direction, 0.0f, 0.0f};
+        bool under_street = false;
+        for (int tick = 0; tick < 128 * 15 && state.position.x * direction < 840; ++tick) {
+            state = movement.step(state, input, world).state;
+            under_street |= state.position.z < 34 && state.position.x > -50 && state.position.x < 50;
+        }
+        EXPECT_TRUE(under_street);
+        EXPECT_GE(state.position.x * direction, 840);
+        EXPECT_NEAR(state.position.z, 144, 1);
+    }
+}
+#endif
+
+#ifdef OS_SOURCE_DIR
+TEST(Visibility, MasiliaSceneryHasSeparateBoundsAndPreservesTriangles) {
+    const auto compiled = load_shipped("masilia");
+    ASSERT_EQ(compiled.map.props.size(), 1u);
+    const auto& prop = compiled.map.props.front();
+    const auto path = std::string{OS_SOURCE_DIR} + "/" + prop.model;
+    ose::maps::GeometryMesh combined;
+    std::string error;
+    ASSERT_TRUE(ose::maps::load_gltf_mesh(path, combined, error)) << error;
+    ose::maps::RuntimeMap scenery;
+    scenery.props.push_back(prop);
+    scenery.props.back().model = path;
+    const auto chunks = ose::maps::build_map_chunks(scenery);
+    ASSERT_GT(chunks.size(), 20u);
+    ASSERT_GE(compiled.chunks.size(), chunks.size());
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < chunks.size(); ++i) {
+        const auto& chunk = compiled.chunks[compiled.chunks.size() - chunks.size() + i];
+        EXPECT_EQ(chunk.mesh.indices.size(), chunks[i].mesh.indices.size());
+        EXPECT_LT(chunk.mesh.indices.size(), combined.indices.size() / 2);
+        count += chunk.mesh.indices.size();
+        for (const auto& v : chunk.mesh.vertices) {
+            const auto& p = v.position;
+            const auto& b = chunk.bounds;
+            ASSERT_TRUE(p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y &&
+                        p.y <= b.max.y && p.z >= b.min.z && p.z <= b.max.z);
+        }
+    }
+    EXPECT_EQ(count, combined.indices.size());
+}
+#endif

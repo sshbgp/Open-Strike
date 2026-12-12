@@ -285,6 +285,7 @@ int main(int argc, char** argv) {
     bool has_map = false;
     // Baked visibility, navigation graph and per-chunk bounds (chunk order = renderer order).
     maps::Pvs runtime_pvs;
+    int visibility_cell = -2; // -1 is outside the grid
     std::vector<bots::NavNode> runtime_navmesh;
     std::vector<Aabb> chunk_bounds;
     std::string current_map_path;
@@ -347,6 +348,7 @@ int main(int argc, char** argv) {
             render_chunks.push_back(std::move(render_chunk));
         }
         renderer.set_world_chunks(render_chunks);
+        visibility_cell = -2;
         chunk_bounds.clear();
         for (const maps::GeometryChunk& chunk : chunks) {
             chunk_bounds.push_back(chunk.bounds);
@@ -538,6 +540,7 @@ int main(int argc, char** argv) {
             maps::SkinnedModel rig;
             const bool loaded_rig = maps::load_skinned_gltf(authored_path, rig, authored_error);
             if (loaded_rig && !rig.joints.empty() && has_viewmodel_arms(rig)) {
+                maps::configure_viewmodel_grips(rig);
                 viewmodel_rig_clips[id] = maps::find_viewmodel_clips(rig, def.id);
                 viewmodel_rigs[id] = std::move(rig);
                 viewmodel_authored[id] = true;
@@ -620,6 +623,7 @@ int main(int argc, char** argv) {
                 std::string reload_error;
                 if (maps::load_skinned_gltf(path, rig, reload_error) && !rig.joints.empty() &&
                     has_viewmodel_arms(rig)) {
+                    maps::configure_viewmodel_grips(rig);
                     viewmodel_rig_clips[held] =
                         maps::find_viewmodel_clips(rig, weapon_catalog()[held].id);
                     viewmodel_rigs[held] = std::move(rig);
@@ -1542,7 +1546,7 @@ int main(int argc, char** argv) {
     console.register_cvar("fps_max", "400", "Frame limit (0 = uncapped, max 1000)",
                           CvarFlags::archive | CvarFlags::not_connected, {},
                           CvarRange{true, 0.0f, true, 1000.0f});
-    console.register_cvar("fps_max_ui", "144", "Menu/UI frame limit (capped at 240)",
+    console.register_cvar("fps_max_ui", "60", "Menu/UI frame limit (capped at 240)",
                           CvarFlags::archive, {}, CvarRange{true, 0.0f, true, 1000.0f});
     console.register_cvar("vsync", "0", "Vertical sync", CvarFlags::archive);
     console.register_cvar("r_player_contrast", "1", "Boost player contrast: 0 off, 1 on",
@@ -1557,7 +1561,7 @@ int main(int argc, char** argv) {
                           CvarFlags::archive);
     console.register_cvar("r_anti_aliasing", "1", "0 none, 1 2x MSAA, 2 4x MSAA, 3 8x MSAA",
                           CvarFlags::archive);
-    console.register_cvar("r_shadow_quality", "3", "0 low, 1 medium, 2 high, 3 ultra",
+    console.register_cvar("r_shadow_quality", "2", "0 low, 1 medium, 2 high, 3 ultra",
                           CvarFlags::archive);
     console.register_cvar("r_dynamic_shadows", "1", "Dynamic shadows: 0 off, 1 all",
                           CvarFlags::archive);
@@ -2617,14 +2621,12 @@ int main(int argc, char** argv) {
         }
         const bool ui_frame =
             settings_open || console_open || main_menu_open || pause_open || chat_open;
-        float fps_limit = ui_frame ? console.get_float("fps_max_ui", 144.0f)
-                                   : console.get_float("fps_max", 400.0f);
+        float fps_limit = console.get_float("fps_max", 400.0f);
         if (ui_frame) {
-            // Menus never need more than this; 0 ("unlimited") would spin the GPU at 100%.
-            fps_limit = fps_limit <= 0.0f ? 144.0f : std::min(fps_limit, 240.0f);
+            fps_limit = menu_frame_limit(fps_limit, console.get_float("fps_max_ui", 60.0f));
         }
         if (!platform.foreground() && max_frames == 0) {
-            fps_limit = 30.0f; // alt-tabbed / minimised
+            fps_limit = fps_limit > 0.0f ? std::min(fps_limit, 30.0f) : 30.0f;
         }
         const double frame_start = now_seconds();
         if (fps_limit > 0.0f) {
@@ -3454,8 +3456,12 @@ int main(int argc, char** argv) {
         }
         renderer.set_camera(camera);
         if (has_map) {
-            renderer.set_world_visibility(
-                maps::pvs_chunk_visibility(runtime_pvs, camera.position, chunk_bounds));
+            const int cell = runtime_pvs.cell_at(camera.position);
+            if (cell != visibility_cell) {
+                renderer.set_world_visibility(
+                    maps::pvs_chunk_visibility(runtime_pvs, camera.position, chunk_bounds));
+                visibility_cell = cell;
+            }
         }
         game_audio.set_volume(console.get_float("volume", 1.0f), console.get_bool("snd_mute"));
         game_audio.set_listener(camera.position, camera.yaw_degrees);
@@ -3495,10 +3501,10 @@ int main(int argc, char** argv) {
             renderer.set_backdrop_blur(blur_amount, 0.25f * blur_amount);
         }
         renderer.set_sun(sun);
-        renderer.set_shadow_quality(console.get_int("r_shadow_quality", 3));
+        renderer.set_shadow_quality(console.get_int("r_shadow_quality", 2));
         ose::VideoQuality quality;
         quality.anti_aliasing = console.get_int("r_anti_aliasing", 1);
-        quality.shadow_quality = console.get_int("r_shadow_quality", 3);
+        quality.shadow_quality = console.get_int("r_shadow_quality", 2);
         quality.dynamic_shadows = console.get_int("r_dynamic_shadows", 1) > 0 ? 1 : 0;
         quality.model_detail = console.get_int("r_model_detail", 2);
         quality.texture_filtering = console.get_int("r_texture_filtering", 4);
@@ -3508,7 +3514,7 @@ int main(int argc, char** argv) {
         quality.parallax = console.get_int("r_parallax", 0);
         quality.hdr = console.get_int("r_hdr", 1);
         quality.fsr = console.get_int("r_fsr", 0);
-        renderer.set_video_quality(quality);
+        renderer.set_video_quality(main_menu_open ? lobby_quality(quality) : quality);
         renderer.set_hero_textures(console.get_int("r_hero_textures", 1) > 0,
                                    console.get_int("r_hero_budget_mb", 64));
         renderer.set_player_contrast(console.get_bool("r_player_contrast", true));
@@ -4728,7 +4734,7 @@ int main(int argc, char** argv) {
         meta.height = window_height;
         meta.render_scale = fsr_render_scale(console.get_int("r_fsr", 0));
         meta.msaa = renderer.msaa_samples();
-        meta.shadow_size = 1 << (9 + std::clamp(console.get_int("r_shadow_quality", 3), 0, 3));
+        meta.shadow_size = 1 << (9 + std::clamp(console.get_int("r_shadow_quality", 2), 0, 3));
         meta.texture_bytes = renderer.texture_memory_bytes();
         meta.mesh_bytes = renderer.mesh_memory_bytes();
         meta.material_layers = static_cast<std::uint32_t>(material_layer_names().size());
@@ -4761,7 +4767,7 @@ int main(int argc, char** argv) {
 
     log::info("Main loop ended; shutting down");
     std::string config_save_error;
-    if (!console.save_config(config_save_error)) {
+    if (!benchmark_mode && !console.save_config(config_save_error)) {
         log::warn("Could not save config: {}", config_save_error);
     }
 

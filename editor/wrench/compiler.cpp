@@ -253,6 +253,10 @@ CompileResult compile_document(const WrenchMap& source) {
     if (!maps::bake_map(runtime, chunks, baked, bake_error)) {
         issue(bake_error);
     }
+    result.stats.chunks = chunks.size();
+    for (const auto& chunk : chunks) {
+        result.stats.triangles += chunk.mesh.indices.size() / 3;
+    }
     result.document = maps::encode_omap(runtime, chunks, baked);
     result.checksum = fnv1a(result.document);
     result.ok = result.issues.empty();
@@ -260,7 +264,10 @@ CompileResult compile_document(const WrenchMap& source) {
 }
 
 bool write_compiled_document(const std::string& path, const WrenchMap& map, std::string& error) {
-    const CompileResult compiled = compile_document(map);
+    return write_compiled_document(path, compile_document(map), error);
+}
+
+bool write_compiled_document(const std::string& path, const CompileResult& compiled, std::string& error) {
     if (!compiled.ok) {
         if (compiled.issues.empty()) {
             error = "map compilation failed";

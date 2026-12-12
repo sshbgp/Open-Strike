@@ -52,6 +52,12 @@ struct SkinJoint {
 };
 
 struct SkinnedModel {
+    struct WristGrip {
+        int hand = -1;
+        int target = -1;
+        std::array<float, 16> hand_in_target{};
+    };
+    std::array<WristGrip, 2> grips{};
     std::vector<SkinVertex> vertices;
     std::vector<std::uint32_t> indices;
     std::vector<SkinJoint> joints;
@@ -61,6 +67,8 @@ struct SkinnedModel {
         return vertices.empty();
     }
 };
+
+void configure_viewmodel_grips(SkinnedModel& model);
 
 // Loads a skinned glTF 2.0 mesh, skeleton and animation clips.
 [[nodiscard]] bool load_skinned_gltf(const std::string& path, SkinnedModel& model,

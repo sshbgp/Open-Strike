@@ -304,6 +304,45 @@ Layout maths is tested in `tests/editor/layout_tests.cpp`.
 - Shared occluders: `add_visual_occluders` (wmap_loader.h) is every brush except clip, nodraw and
   playerclip. Lighting, PVS and the sight tests all use it.
 
+### Masilia
+
+- Open `assets_src/maps/Masilia.blend` in Blender 5.3. The three PNGs beside it are Workbench
+  previews. Launch the compiled level with `map masilia`. Five starts per team share two
+  buy zones. A is in Le Panier and B is beside the fort. The port and basilica are scenery.
+- Edit footprints in `masilia()` in `tools/dev/make_small_maps.py`. Regenerate only this map with
+  `python3 -c 'from tools.dev.make_small_maps import *; print(json.dumps(masilia(), indent=2))' > assets/maps/masilia.wmap`.
+  Sync the source to the Windows mirror. From its root run
+  `blender.exe -b --factory-startup --python-exit-code 1 --python tools/blender/build_masilia.py`
+  with the pipeline Blender. This regenerates `assets/models/map/masilia.glb` and writes the
+  blend and previews one directory above the mirror. Preserve manual edits before regenerating.
+  Run `wrench.exe --compile assets/maps/masilia.wmap assets/maps/masilia.omap` and copy the
+  GLB, compiled map and previews with the blend back to their source paths.
+- Decisions. The map uses a single decorative prop and matching nodraw collision brushes.
+  Wrench supplies streets, stair treads and tunnel structure. The preview copies stay in Blender.
+  Street height is 144 and the tunnel floor is at 24, above the engine ground plane. Access is via two stairwells with fixed open doors. Five lamps light the passage.
+  `Movement.MasiliaTunnelWalksBothWaysWithoutJumping` exercises both directions.
+  Buildings have closed interiors. The dressing has no separate collision or baked occlusion.
+  Test `Navmesh.MasiliaBothTeamsCanReachBothSites` checks buy zones and paths from each start.
+
+Headless Wrench compilation bakes once, reports render chunk and triangle counts, and writes the compiled bytes atomically.
+Map and prefab asset validation checks each distinct static prop model path once per file.
+
+### Client GPU workload
+
+- Defaults and video reset use `fps_max 400`, `fps_max_ui 60`, `r_anti_aliasing 1` (2x MSAA)
+  and `r_shadow_quality 2` (2048). A zero menu cap falls back to 60. Menus respect a lower
+  gameplay limit. The background window limit is 30. The main lobby renders its blurred
+  background at most at two-thirds linear resolution without MSAA, parallax or ambient
+  occlusion. UI stays at native resolution. Gameplay restores the selected quality.
+- Decisions. Wrench compiles static glTF props into one chunk per mesh node. Recompile large
+  scenes to pick up finer culling. The renderer keeps bounds and GPU buffers after upload.
+  The static directional shadow map is reused until geometry, sun direction, shadow resolution,
+  material sampling or hero layers change. Camera motion does not invalidate it. If dynamic
+  casters are added, they need a separate pass or explicit invalidation. Shadow filtering uses
+  nine hardware comparison taps above low quality and one on low.
+- Benchmark runs skip the normal shutdown config write so pinned benchmark overrides stay
+  temporary. Keep using isolated `--config-dir` paths for repeatable comparisons.
+
 ### Visibility (Phase 4, PVS)
 
 - Grid: the map's bounds cut into cubes of 256 units (grown until at most 4096 cells). Cell pairs
@@ -315,8 +354,8 @@ Layout maths is tested in `tests/editor/layout_tests.cpp`.
   test below and the one-cell margin below cover the shipped maps.
 - Runtime: `pvs_chunk_visibility` keeps a render chunk when any cell it touches, plus a one-cell
   margin, is visible from the camera's cell. A camera outside the grid sees everything. The client
-  sets it every frame with `Renderer::set_world_visibility`; the renderer skips culled chunks in the
-  camera pass only (shadows draw every chunk). Wrench's preview draws everything.
+  updates `Renderer::set_world_visibility` on map load and camera cell changes. Frustum
+  tests still run every frame. Shadow rebuilds include all chunks. Wrench omits PVS filtering.
 - Shipped maps: `default` culls about 21% of cell pairs, `de_small` 14%; `render_bench` and
   `aim_trainer` are open arenas and cull nothing.
 - Tests: `tests/maps/visibility_navmesh_tests.cpp`. Presence on every shipped map, no false
@@ -374,7 +413,7 @@ Layout maths is tested in `tests/editor/layout_tests.cpp`.
 - Edit a `.wmap` and the shipped `.omap` goes stale: recompile it (the omap test will fail).
 - Adding or removing a texture in `assets/materials/` renumbers the extra material layers (they
   are sorted by name), so every shipped `.omap` that uses a later layer goes stale. Recompile all
-  four shipped maps with `wrench.exe --compile assets/maps/<m>.wmap assets/maps/<m>.omap`. Compile
+  five shipped maps with `wrench.exe --compile assets/maps/<m>.wmap assets/maps/<m>.omap`. Compile
   from a mirror that has no leftover files: the sync does not delete them, and a stale
   `ak47*` set in the mirror shifted the indices (2026-12-11). Remove mirror leftovers first.
 - Console changes made by `--exec` persist to the user config. Restore test cvars afterwards.
@@ -847,3 +886,7 @@ since its last run (the old `ai-build` tars all 12 GB of assets each time), runs
 runs the filtered tests. `-g` also builds the game (after closing a running one); `-r` relaunches it and
 runs console lines. Edit, build, test and relaunch takes about 30 s; a no-change filtered test run 0.5 s.
 Use `ai-test` for the full run before a commit. Changing a CMakeLists needs one `ai-build`.
+
+Authored first-person rigs bind each wrist orientation to its animated hand target
+when loaded or hot reloaded. Fingers inherit the wrist transform. Wrist position
+still follows the baked forearm so reaching the magazine does not stretch the arm.

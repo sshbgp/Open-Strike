@@ -392,7 +392,7 @@ void draw_settings_screen(SettingsContext& ctx) {
         const auto current_quality = [&] {
             ose::VideoQuality quality;
             quality.anti_aliasing = console.get_int("r_anti_aliasing", 1);
-            quality.shadow_quality = console.get_int("r_shadow_quality", 3);
+            quality.shadow_quality = console.get_int("r_shadow_quality", 2);
             quality.dynamic_shadows = console.get_int("r_dynamic_shadows", 1) > 0 ? 1 : 0;
             quality.model_detail = console.get_int("r_model_detail", 2);
             quality.texture_filtering = console.get_int("r_texture_filtering", 4);
@@ -445,7 +445,7 @@ void draw_settings_screen(SettingsContext& ctx) {
                 ImGui::EndDisabled();
             });
             float_row("Maximum FPS In Menus", "Cap while a menu is open.", "fps_max_ui",
-                      console.get_float("fps_max_ui", 144.0f), 0.0f, 1000.0f, 0, 0);
+                      console.get_float("fps_max_ui", 60.0f), 0.0f, 1000.0f, 0, 0);
             row("Current Video Values Preset", "Low through Very High set the rows below.", [&] {
                 static constexpr const char* names[] = {"Low", "Medium", "High", "Very High",
                                                         "Custom"};
@@ -463,7 +463,7 @@ void draw_settings_screen(SettingsContext& ctx) {
             static constexpr const char* shadow_quality_modes[] = {"Low", "Medium", "High",
                                                                    "Very High"};
             combo_row("Global Shadow Quality", "Shadow map resolution.", "r_shadow_quality",
-                      console.get_int("r_shadow_quality", 3), shadow_quality_modes, 4);
+                      console.get_int("r_shadow_quality", 2), shadow_quality_modes, 4);
             static constexpr const char* dynamic_shadow_modes[] = {"Off", "All"};
             combo_row("Dynamic Shadows", "Sun shadows from the world and from players.",
                       "r_dynamic_shadows", console.get_int("r_dynamic_shadows", 1) > 0 ? 1 : 0,
@@ -708,9 +708,9 @@ void draw_settings_screen(SettingsContext& ctx) {
             set_default("r_vrr", "0");
             set_default("r_low_latency", "1");
             set_default("fps_max", "400");
-            set_default("fps_max_ui", "144");
+            set_default("fps_max_ui", "60");
             set_default("r_anti_aliasing", "1");
-            set_default("r_shadow_quality", "3");
+            set_default("r_shadow_quality", "2");
             set_default("r_dynamic_shadows", "1");
             set_default("r_model_detail", "2");
             set_default("r_texture_filtering", "4");

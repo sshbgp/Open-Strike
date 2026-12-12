@@ -378,6 +378,7 @@ struct Renderer::Impl {
     std::vector<HeroSourceInfo> hero_sources;
     bool hero_dirty = false;
     ID3D11SamplerState* material_sampler = nullptr;
+    ID3D11SamplerState* shadow_sampler = nullptr;
     ID3D11Buffer* frame_cb = nullptr;
     ID3D11Buffer* object_cb = nullptr;
     ID3D11Buffer* bone_buffer = nullptr;
@@ -550,7 +551,12 @@ struct Renderer::Impl {
     }
 
     GpuMesh world_mesh;
-    std::vector<RenderChunk> world_chunks_cpu;
+    struct ChunkBounds {
+        Vec3 min;
+        Vec3 max;
+    };
+    std::vector<ChunkBounds> world_chunk_bounds;
+    bool shadow_dirty = true;
     std::vector<GpuMesh> world_chunk_meshes;
     std::vector<uint8_t> world_chunk_visible; // empty = all
     bool use_world_chunks = false;
@@ -749,7 +755,7 @@ struct Renderer::Impl {
         context->OMSetRenderTargets(1, &backbuffer_rtv, nullptr);
     }
     bool viewmodel_visible = true;
-    int msaa_request = 4;
+    int msaa_request = 2;
     bool vsync = false;
     bool vrr = false;
     bool player_contrast = true;
@@ -761,8 +767,8 @@ struct Renderer::Impl {
     uint32_t sample_count = 1;
     uint32_t scene_w = 1;
     uint32_t scene_h = 1;
-    uint32_t shadow_quality = 3;
-    uint32_t shadow_size = 4096;
+    uint32_t shadow_quality = 2;
+    uint32_t shadow_size = 2048;
     uint32_t width = 0;
     uint32_t height = 0;
     bool imgui_context_created = false;
@@ -785,7 +791,8 @@ struct Renderer::Impl {
             destroy_mesh(mesh);
         }
         world_chunk_meshes.clear();
-        world_chunks_cpu.clear();
+        world_chunk_bounds.clear();
+        shadow_dirty = true;
         use_world_chunks = false;
     }
 
@@ -866,6 +873,7 @@ struct Renderer::Impl {
     }
 
     bool create_shadow_resources(std::string& error) {
+        shadow_dirty = true;
         release(shadow_srv);
         release(shadow_dsv);
         release(shadow_texture);
@@ -1463,12 +1471,22 @@ struct Renderer::Impl {
             error = "CreateDepthStencilState failed";
             return false;
         }
+        D3D11_SAMPLER_DESC comparison{};
+        comparison.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+        comparison.AddressU = comparison.AddressV = comparison.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        comparison.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL;
+        comparison.MaxAnisotropy = 1;
+        if (FAILED(device->CreateSamplerState(&comparison, &shadow_sampler))) {
+            error = "Shadow comparison sampler creation failed";
+            return false;
+        }
         return create_material_sampler(error);
     }
 
     // Default 8x anisotropic (16x measured ~0.2 ms dearer for no visible gain).
     int texture_filtering = 4;
     bool create_material_sampler(std::string& error) {
+        shadow_dirty = true;
         release(material_sampler);
         D3D11_SAMPLER_DESC sampler{};
         sampler.Filter = texture_filtering == 0   ? D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT
@@ -2092,6 +2110,7 @@ struct Renderer::Impl {
 
     void draw_world(GpuPass pass) {
         const glm::mat4 identity{1.0f};
+        update_object_constants(identity, glm::vec4(1.0f), 0);
         if (use_world_chunks) {
             for (std::size_t i = 0; i < world_chunk_meshes.size(); ++i) {
                 const GpuMesh& mesh = world_chunk_meshes[i];
@@ -2104,17 +2123,15 @@ struct Renderer::Impl {
                     if (i < world_chunk_visible.size() && world_chunk_visible[i] == 0) {
                         continue;
                     }
-                    const RenderChunk& chunk = world_chunks_cpu[i];
-                    if (!aabb_in_frustum(glm::value_ptr(current_view_proj), chunk.bounds_min,
-                                         chunk.bounds_max)) {
+                    const ChunkBounds& chunk = world_chunk_bounds[i];
+                    if (!aabb_in_frustum(glm::value_ptr(current_view_proj), chunk.min,
+                                         chunk.max)) {
                         continue;
                     }
                 }
-                update_object_constants(identity, glm::vec4{1.0f}, 0);
                 draw_gpu_mesh(mesh, pass);
             }
         } else {
-            update_object_constants(identity, glm::vec4{1.0f}, 0);
             draw_gpu_mesh(world_mesh, pass);
         }
     }
@@ -2135,6 +2152,7 @@ struct Renderer::Impl {
             // Rebuild between frames: unbind the hero slots first so no in-flight draw keeps a
             // released texture alive, then recreate the arrays and the slice buffers.
             hero_dirty = false;
+            shadow_dirty = true;
             ID3D11ShaderResourceView* unbound_hero[4]{};
             context->PSSetShaderResources(6, 4, unbound_hero);
             std::string hero_error;
@@ -2154,13 +2172,17 @@ struct Renderer::Impl {
         context->VSSetShaderResources(0, 3, null_srv);
         context->OMSetRenderTargets(0, nullptr, nullptr);
 
-        if (shadow_dsv != nullptr && world_bounds_valid && sun.shadows_enabled && scene_visible) {
+        // The orthographic sun projection is independent of the camera. Only static
+        // world geometry contributes to this texture, including alpha-tested surfaces.
+        if (shadow_dirty && shadow_dsv && world_bounds_valid && sun.shadows_enabled &&
+            scene_visible) {
             D3D11_VIEWPORT viewport{};
             viewport.Width = static_cast<float>(shadow_size);
             viewport.Height = static_cast<float>(shadow_size);
             viewport.MaxDepth = 1.0f;
             context->RSSetViewports(1, &viewport);
             context->OMSetRenderTargets(0, nullptr, shadow_dsv);
+            context->OMSetDepthStencilState(depth_write, 0);
             context->ClearDepthStencilView(shadow_dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
             context->RSSetState(shadow_rasterizer);
             context->IASetInputLayout(shadow_layout);
@@ -2172,7 +2194,9 @@ struct Renderer::Impl {
             bind_hero_resources();
             context->VSSetConstantBuffers(0, 1, &frame_cb);
             context->VSSetConstantBuffers(1, 1, &object_cb);
+            context->PSSetConstantBuffers(0, 1, &frame_cb);
             draw_world(GpuPass::shadow);
+            shadow_dirty = false;
         }
         mark_gpu_pass(1);
 
@@ -2207,6 +2231,8 @@ struct Renderer::Impl {
         context->PSSetConstantBuffers(0, 1, &frame_cb);
         context->PSSetSamplers(0, 1, &material_sampler);
         context->PSSetShaderResources(0, 1, &material_srv);
+        context->PSSetSamplers(1, 1, &shadow_sampler);
+        context->PSSetSamplers(2, 1, &linear_sampler);
         context->PSSetShaderResources(1, 1, &shadow_srv);
         context->PSSetShaderResources(3, 1, &normal_srv);
         context->PSSetShaderResources(4, 1, &orm_srv);
@@ -2215,7 +2241,6 @@ struct Renderer::Impl {
         context->PSSetShaderResources(11, 1, &lightmap_srv);
         if (scene_visible) {
             draw_world(GpuPass::world);
-            update_object_constants(glm::mat4(1.0f), glm::vec4(1.0f), 0);
             draw_gpu_mesh(effect_mesh, GpuPass::world);
         }
         mark_gpu_pass(2);
@@ -2525,6 +2550,7 @@ struct Renderer::Impl {
         release(sky_ps);
         release(upscale_ps);
         release(linear_sampler);
+        release(shadow_sampler);
         release(mesh_ps);
         release(mesh_layout);
         release(skinned_layout);
@@ -2569,8 +2595,14 @@ void Renderer::set_camera(const RenderCamera& camera) {
         impl_->camera = camera;
 }
 void Renderer::set_sun(const RenderSun& sun) {
-    if (impl_)
-        impl_->sun = sun;
+    if (!impl_)
+        return;
+    const Vec3 previous = impl_->sun.direction;
+    if (previous.x != sun.direction.x || previous.y != sun.direction.y ||
+        previous.z != sun.direction.z) {
+        impl_->shadow_dirty = true;
+    }
+    impl_->sun = sun;
 }
 void Renderer::set_texture_filtering(int mode) {
     if (!impl_)
@@ -2597,8 +2629,9 @@ void Renderer::set_shadow_quality(int quality) {
         if (!impl_->create_shadow_resources(error)) {
             log::error("{}", error);
         }
-    } else {
+    } else if (impl_->shadow_quality != static_cast<uint32_t>(clamped)) {
         impl_->shadow_quality = static_cast<uint32_t>(clamped);
+        impl_->shadow_dirty = true; // comparison filter footprint changes with the preset
     }
 }
 void Renderer::set_msaa_samples(int samples) {
@@ -2699,12 +2732,13 @@ void Renderer::set_world_chunks(std::span<const RenderChunk> chunks) {
         return;
     impl_->world_chunk_visible.clear();
     impl_->destroy_chunks();
-    impl_->world_chunks_cpu.assign(chunks.begin(), chunks.end());
+    impl_->world_chunk_bounds.reserve(chunks.size());
     impl_->use_world_chunks = true;
     impl_->world_bounds_valid = false;
     impl_->world_chunk_meshes.resize(chunks.size());
     for (std::size_t i = 0; i < chunks.size(); ++i) {
         const RenderChunk& chunk = chunks[i];
+        impl_->world_chunk_bounds.push_back({chunk.bounds_min, chunk.bounds_max});
         std::string error;
         if (!impl_->create_mesh(chunk.mesh, impl_->world_chunk_meshes[i], error)) {
             log::error("World chunk upload failed: {}", error);

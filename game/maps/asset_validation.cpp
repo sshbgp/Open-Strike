@@ -344,9 +344,13 @@ void validate_map(const std::filesystem::path& path, AssetValidationReport& repo
             }
         }
     }
+    std::set<std::string> checked_models;
     for (const MapProp& prop : map.props) {
         if (prop.model.empty()) {
             report.add(AssetSeverity::error, path.generic_string(), "prop has no model path");
+            continue;
+        }
+        if (!checked_models.insert(prop.model).second) {
             continue;
         }
         if (!std::filesystem::exists(prop.model)) {

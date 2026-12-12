@@ -32,3 +32,22 @@ TEST(VideoQuality, AChangedRowBecomesCustom) {
 }
 
 } // namespace
+
+TEST(VideoQuality, MenuRespectsLowerGameCapAndLimitsUnlimitedProfiles) {
+    EXPECT_FLOAT_EQ(ose::menu_frame_limit(0, 0), 60);
+    EXPECT_FLOAT_EQ(ose::menu_frame_limit(30, 60), 30);
+    EXPECT_FLOAT_EQ(ose::menu_frame_limit(144, 90), 90);
+    EXPECT_FLOAT_EQ(ose::menu_frame_limit(0, 1000), 240);
+}
+
+TEST(VideoQuality, LobbyOnlyReducesBackgroundCost) {
+    const auto game = ose::kVideoPresets[3];
+    const auto lobby = ose::lobby_quality(game);
+    EXPECT_EQ(ose::msaa_sample_count(lobby.anti_aliasing), 1);
+    EXPECT_EQ(lobby.fsr, 2);
+    EXPECT_EQ(lobby.parallax, 0);
+    EXPECT_EQ(lobby.ambient_occlusion, 0);
+    EXPECT_EQ(lobby.shadow_quality, game.shadow_quality);
+    EXPECT_EQ(ose::lobby_quality(ose::kVideoPresets[0]).fsr, 4);
+    EXPECT_EQ(game.anti_aliasing, 3);
+}

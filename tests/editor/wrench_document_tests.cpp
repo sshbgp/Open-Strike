@@ -227,6 +227,8 @@ TEST(WrenchDocument, CompileValidatesAndIsDeterministic) {
     ASSERT_TRUE(first.ok) << (first.issues.empty() ? "" : first.issues.front());
     EXPECT_EQ(first.checksum, second.checksum);
     EXPECT_EQ(first.stats.brushes, 1u);
+    EXPECT_EQ(first.stats.chunks, 1u);
+    EXPECT_EQ(first.stats.triangles, 12u);
     EXPECT_EQ(first.stats.spawns, 2u);
     EXPECT_FALSE(first.document.empty());
 }
