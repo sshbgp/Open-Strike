@@ -45,6 +45,19 @@ class BenchmarkComparisonTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn(f"workload differs: {field}", result.stdout)
 
+    def test_schema_two_is_readable_but_not_mixed_silently(self):
+        report = {"schema": 2, "frames": 1200, "timing_window": "full_run", "frame_avg_ms": 2.0}
+        result = self.compare(report, report)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = self.compare(report, {"schema": 1, "frame_avg_ms": 2.0})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("workload differs: schema 2 -> 1", result.stdout)
+
+    def test_unknown_schema_is_rejected(self):
+        result = self.compare({"schema": 1}, {"schema": 99})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unsupported schema", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

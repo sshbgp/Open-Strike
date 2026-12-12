@@ -125,7 +125,7 @@ struct Spec {
     } else if (def.id == "usp_s") {
         def.viewmodel_origin = {1.73f, 4.0f, -0.85f};
     } else if (def.id == "glock17") {
-        def.viewmodel_origin = {0.45f, 4.0f, 1.38f};
+        def.viewmodel_origin = {0.45f, 4.0f, 1.5f};
     } else if (def.id == "rifle") {
         def.viewmodel_origin = {3.5f, 8.0f, 2.4f};
     } else if (def.id == "smg") {

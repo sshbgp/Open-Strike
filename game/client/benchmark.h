@@ -18,7 +18,7 @@
 
 namespace ose {
 
-inline constexpr int kBenchmarkSchema = 1;
+inline constexpr int kBenchmarkSchema = 2;
 
 struct BenchmarkMeta {
     std::string timestamp; // caller supplies a UTC string; empty is written as null

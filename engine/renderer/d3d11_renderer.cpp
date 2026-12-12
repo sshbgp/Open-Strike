@@ -91,6 +91,8 @@ struct FrameConstants {
     glm::vec4 hero_params{0.0f};
     // x: world light count, y: lightmap bound.
     glm::vec4 light_params{};
+    // x: ACES exposure, yzw reserved.
+    glm::vec4 post_params{};
 };
 
 struct ObjectConstants {
@@ -353,6 +355,7 @@ struct Renderer::Impl {
     ID3D11RenderTargetView* msaa_rtv = nullptr;
     ID3D11Texture2D* depth_texture = nullptr;
     ID3D11DepthStencilView* depth_dsv = nullptr;
+    ID3D11ShaderResourceView* depth_srv = nullptr;
     ID3D11Texture2D* shadow_texture = nullptr;
     ID3D11DepthStencilView* shadow_dsv = nullptr;
     ID3D11ShaderResourceView* shadow_srv = nullptr;
@@ -396,6 +399,7 @@ struct Renderer::Impl {
     ID3D11VertexShader* sky_vs = nullptr;
     ID3D11PixelShader* sky_ps = nullptr;
     ID3D11PixelShader* upscale_ps = nullptr;
+    ID3D11PixelShader* tonemap_ps = nullptr;
     ID3D11Texture2D* scene_texture = nullptr;
     ID3D11RenderTargetView* scene_rtv = nullptr;
     ID3D11ShaderResourceView* scene_srv = nullptr;
@@ -763,6 +767,7 @@ struct Renderer::Impl {
     bool tearing_supported = false; // flip model + ALLOW_TEARING: uncapped, lowest latency
     float render_scale = 1.0f;
     float lod_bias = -0.25f;
+    float exposure = 2.3f;
     VideoQuality video{};
     uint32_t sample_count = 1;
     uint32_t scene_w = 1;
@@ -1361,6 +1366,7 @@ struct Renderer::Impl {
         ID3DBlob* sky_vs_blob = nullptr;
         ID3DBlob* sky_ps_blob = nullptr;
         ID3DBlob* upscale_ps_blob = nullptr;
+        ID3DBlob* tonemap_ps_blob = nullptr;
         if (!compile_shader(shader_name, "MeshVS", "vs_5_0", &mesh_vs_blob, error) ||
             !compile_shader(shader_name, "SkinnedVS", "vs_5_0", &skinned_vs_blob, error) ||
             !compile_shader(shader_name, "ShadowVS", "vs_5_0", &shadow_vs_blob, error) ||
@@ -1368,9 +1374,11 @@ struct Renderer::Impl {
             !compile_shader(shader_name, "MeshPS", "ps_5_0", &mesh_ps_blob, error) ||
             !compile_shader(shader_name, "SkyVS", "vs_5_0", &sky_vs_blob, error) ||
             !compile_shader(shader_name, "SkyPS", "ps_5_0", &sky_ps_blob, error) ||
-            !compile_shader(shader_name, "UpscalePS", "ps_5_0", &upscale_ps_blob, error)) {
+            !compile_shader(shader_name, "UpscalePS", "ps_5_0", &upscale_ps_blob, error) ||
+            !compile_shader(shader_name, "TonemapPS", "ps_5_0", &tonemap_ps_blob, error)) {
             for (ID3DBlob* blob : {mesh_vs_blob, skinned_vs_blob, shadow_vs_blob, shadow_ps_blob,
-                                   mesh_ps_blob, sky_vs_blob, sky_ps_blob, upscale_ps_blob}) {
+                                   mesh_ps_blob, sky_vs_blob, sky_ps_blob, upscale_ps_blob,
+                                   tonemap_ps_blob}) {
                 release(blob);
             }
             return false;
@@ -1387,7 +1395,8 @@ struct Renderer::Impl {
             create_vs(mesh_vs_blob, &mesh_vs) && create_vs(skinned_vs_blob, &skinned_vs) &&
             create_vs(shadow_vs_blob, &shadow_vs) && create_ps(shadow_ps_blob, &shadow_ps) &&
             create_ps(mesh_ps_blob, &mesh_ps) && create_vs(sky_vs_blob, &sky_vs) &&
-            create_ps(sky_ps_blob, &sky_ps) && create_ps(upscale_ps_blob, &upscale_ps);
+            create_ps(sky_ps_blob, &sky_ps) && create_ps(upscale_ps_blob, &upscale_ps) &&
+            create_ps(tonemap_ps_blob, &tonemap_ps);
 
         const std::array<D3D11_INPUT_ELEMENT_DESC, 8> mesh_elements{{
             {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(GpuVertex, position),
@@ -1426,6 +1435,7 @@ struct Renderer::Impl {
             release(sky_vs_blob);
             release(sky_ps_blob);
             release(upscale_ps_blob);
+            release(tonemap_ps_blob);
             return false;
         }
         release(mesh_vs_blob);
@@ -1436,6 +1446,7 @@ struct Renderer::Impl {
         release(sky_vs_blob);
         release(sky_ps_blob);
         release(upscale_ps_blob);
+        release(tonemap_ps_blob);
         return ok;
     }
 
@@ -1625,6 +1636,8 @@ struct Renderer::Impl {
             return TextureFormatClass::bc7;
         case DXGI_FORMAT_BC5_UNORM:
             return TextureFormatClass::bc5;
+        case DXGI_FORMAT_R16G16B16A16_FLOAT:
+            return TextureFormatClass::rgba16f;
         case DXGI_FORMAT_R32_TYPELESS:
         case DXGI_FORMAT_D32_FLOAT:
             return TextureFormatClass::depth32;
@@ -1710,6 +1723,7 @@ struct Renderer::Impl {
     }
 
     bool create_render_targets(std::string& error) {
+        release(depth_srv);
         release(depth_dsv);
         release(depth_texture);
         release(msaa_rtv);
@@ -1741,13 +1755,13 @@ struct Renderer::Impl {
             std::max(1u, static_cast<uint32_t>(static_cast<float>(width) * render_scale + 0.5f));
         scene_h =
             std::max(1u, static_cast<uint32_t>(static_cast<float>(height) * render_scale + 0.5f));
-        const bool scaled = render_scale < 0.999f;
 
         sample_count = 1;
         if (msaa_request > 1) {
             UINT levels = 0;
+            // The scene target is linear HDR; check support for that format, not the old UNORM.
             if (SUCCEEDED(device->CheckMultisampleQualityLevels(
-                    DXGI_FORMAT_R8G8B8A8_UNORM, static_cast<UINT>(msaa_request), &levels)) &&
+                    DXGI_FORMAT_R16G16B16A16_FLOAT, static_cast<UINT>(msaa_request), &levels)) &&
                 levels > 0) {
                 sample_count = static_cast<UINT>(msaa_request);
             }
@@ -1758,7 +1772,7 @@ struct Renderer::Impl {
             desc.Height = scene_h;
             desc.MipLevels = 1;
             desc.ArraySize = 1;
-            desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
             desc.SampleDesc.Count = sample_count;
             desc.Usage = D3D11_USAGE_DEFAULT;
             desc.BindFlags = D3D11_BIND_RENDER_TARGET;
@@ -1769,36 +1783,57 @@ struct Renderer::Impl {
             }
         }
 
-        D3D11_TEXTURE2D_DESC depth{};
-        if (scaled) {
-            D3D11_TEXTURE2D_DESC scene{};
-            scene.Width = scene_w;
-            scene.Height = scene_h;
-            scene.MipLevels = 1;
-            scene.ArraySize = 1;
-            scene.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-            scene.SampleDesc.Count = 1;
-            scene.Usage = D3D11_USAGE_DEFAULT;
-            scene.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-            if (FAILED(device->CreateTexture2D(&scene, nullptr, &scene_texture)) ||
-                FAILED(device->CreateRenderTargetView(scene_texture, nullptr, &scene_rtv)) ||
-                FAILED(device->CreateShaderResourceView(scene_texture, nullptr, &scene_srv))) {
-                error = "scene target creation failed";
-                return false;
-            }
+        // Linear HDR scene target. It is the MSAA resolve destination and the post-process source,
+        // so it exists even at native scale with MSAA off.
+        D3D11_TEXTURE2D_DESC scene{};
+        scene.Width = scene_w;
+        scene.Height = scene_h;
+        scene.MipLevels = 1;
+        scene.ArraySize = 1;
+        scene.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        scene.SampleDesc.Count = 1;
+        scene.Usage = D3D11_USAGE_DEFAULT;
+        scene.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(device->CreateTexture2D(&scene, nullptr, &scene_texture)) ||
+            FAILED(device->CreateRenderTargetView(scene_texture, nullptr, &scene_rtv)) ||
+            FAILED(device->CreateShaderResourceView(scene_texture, nullptr, &scene_srv))) {
+            error = "scene target creation failed";
+            return false;
         }
 
+        // Typeless depth so it can be both a depth-stencil view and a shader resource. Screen-space
+        // effects (SSAO, volumetric smoke) read it; the DSV must be unbound before sampling.
+        D3D11_TEXTURE2D_DESC depth{};
         depth.Width = scene_w;
         depth.Height = scene_h;
         depth.MipLevels = 1;
         depth.ArraySize = 1;
-        depth.Format = DXGI_FORMAT_D32_FLOAT;
+        depth.Format = DXGI_FORMAT_R32_TYPELESS;
         depth.SampleDesc.Count = sample_count;
         depth.Usage = D3D11_USAGE_DEFAULT;
-        depth.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-        if (FAILED(device->CreateTexture2D(&depth, nullptr, &depth_texture)) ||
-            FAILED(device->CreateDepthStencilView(depth_texture, nullptr, &depth_dsv))) {
+        depth.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(device->CreateTexture2D(&depth, nullptr, &depth_texture))) {
             error = "depth target creation failed";
+            return false;
+        }
+        D3D11_DEPTH_STENCIL_VIEW_DESC dsv{};
+        dsv.Format = DXGI_FORMAT_D32_FLOAT;
+        dsv.ViewDimension = sample_count > 1 ? D3D11_DSV_DIMENSION_TEXTURE2DMS
+                                             : D3D11_DSV_DIMENSION_TEXTURE2D;
+        if (FAILED(device->CreateDepthStencilView(depth_texture, &dsv, &depth_dsv))) {
+            error = "depth target creation failed";
+            return false;
+        }
+        D3D11_SHADER_RESOURCE_VIEW_DESC dsrv{};
+        dsrv.Format = DXGI_FORMAT_R32_FLOAT;
+        dsrv.ViewDimension = sample_count > 1 ? D3D11_SRV_DIMENSION_TEXTURE2DMS
+                                              : D3D11_SRV_DIMENSION_TEXTURE2D;
+        if (sample_count <= 1) {
+            dsrv.Texture2D.MostDetailedMip = 0;
+            dsrv.Texture2D.MipLevels = 1;
+        }
+        if (FAILED(device->CreateShaderResourceView(depth_texture, &dsrv, &depth_srv))) {
+            error = "depth SRV creation failed";
             return false;
         }
         return true;
@@ -1816,6 +1851,7 @@ struct Renderer::Impl {
         context->OMSetRenderTargets(0, nullptr, nullptr);
         release(capture_staging);
         capture_ready = false;
+        release(depth_srv);
         release(depth_dsv);
         release(depth_texture);
         release(msaa_rtv);
@@ -2014,6 +2050,7 @@ struct Renderer::Impl {
                              static_cast<float>(hero_plan.normal_layers.size()), 0.0f};
         frame.light_params = {static_cast<float>(world_light_count),
                               lightmap_srv != nullptr ? 1.0f : 0.0f, 0.0f, 0.0f};
+        frame.post_params = {exposure, 0.0f, 0.0f, 0.0f};
         frame.present_params = {static_cast<float>(scene_w), static_cast<float>(scene_h),
                                 1.0f / static_cast<float>(std::max(1u, width)),
                                 1.0f / static_cast<float>(std::max(1u, height))};
@@ -2200,9 +2237,8 @@ struct Renderer::Impl {
         }
         mark_gpu_pass(1);
 
-        const bool scaled = scene_srv != nullptr;
-        ID3D11RenderTargetView* target =
-            sample_count > 1 ? msaa_rtv : (scaled ? scene_rtv : backbuffer_rtv);
+        const bool scaled = render_scale < 0.999f;
+        ID3D11RenderTargetView* target = sample_count > 1 ? msaa_rtv : scene_rtv;
         context->OMSetRenderTargets(1, &target, depth_dsv);
         const float clear[4]{red, green, blue, 1.0f};
         context->ClearRenderTargetView(target, clear);
@@ -2305,6 +2341,9 @@ struct Renderer::Impl {
             }
         }
         mark_gpu_pass(3);
+        // Empty for now; SSAO and the volumetric smoke pass fill these spans in the next steps.
+        mark_gpu_pass(4);
+        mark_gpu_pass(5);
 
         if (viewmodel_visible && (viewmodel_mesh.index_count > 0 || skinned_viewmodel)) {
             context->ClearDepthStencilView(depth_dsv, D3D11_CLEAR_DEPTH, 1.0f, 0);
@@ -2356,13 +2395,20 @@ struct Renderer::Impl {
                 draw_gpu_mesh(viewmodel_mesh, GpuPass::viewmodel);
             }
         }
-        mark_gpu_pass(4);
+        mark_gpu_pass(6);
 
+        // MSAA resolve into the linear HDR scene target. The depth target is dropped from the
+        // pipeline now so the following fullscreen passes can sample the scene without a hazard.
         if (sample_count > 1) {
-            context->ResolveSubresource(scaled ? scene_texture : backbuffer_texture, 0,
-                                        msaa_texture, 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+            context->ResolveSubresource(scene_texture, 0, msaa_texture, 0,
+                                        DXGI_FORMAT_R16G16B16A16_FLOAT);
         }
-        if (scaled && upscale_ps != nullptr) {
+        ID3D11ShaderResourceView* no_srv = nullptr;
+        context->PSSetShaderResources(5, 1, &no_srv);
+
+        // Present: tone map, plus a spatial upscale first when the scene is rendered below native.
+        // Both variants end in the same ACES curve so the image matches at native scale.
+        if (tonemap_ps != nullptr) {
             context->OMSetRenderTargets(0, nullptr, nullptr);
             context->OMSetRenderTargets(1, &backbuffer_rtv, nullptr);
             D3D11_VIEWPORT full{};
@@ -2374,16 +2420,15 @@ struct Renderer::Impl {
             context->IASetInputLayout(nullptr);
             context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             context->VSSetShader(sky_vs, nullptr, 0);
-            context->PSSetShader(upscale_ps, nullptr, 0);
+            context->PSSetShader(scaled ? upscale_ps : tonemap_ps, nullptr, 0);
             context->VSSetConstantBuffers(0, 1, &frame_cb);
             context->PSSetConstantBuffers(0, 1, &frame_cb);
             context->PSSetShaderResources(5, 1, &scene_srv);
             context->PSSetSamplers(2, 1, &linear_sampler);
             draw_fullscreen(GpuPass::post);
-            ID3D11ShaderResourceView* unbound = nullptr;
-            context->PSSetShaderResources(5, 1, &unbound);
+            context->PSSetShaderResources(5, 1, &no_srv);
         }
-        mark_gpu_pass(5);
+        mark_gpu_pass(7);
         context->OMSetRenderTargets(1, &backbuffer_rtv, nullptr);
         apply_backdrop_blur();
         if (imgui_frame_active) {
@@ -2391,7 +2436,7 @@ struct Renderer::Impl {
             ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
             imgui_frame_active = false;
         }
-        mark_gpu_pass(6);
+        mark_gpu_pass(8);
         if (gpu_timing_enabled) {
             end_gpu_timing();
             last_submit_cpu_ms = (now_seconds() - submit_start) * 1000.0;
@@ -2549,6 +2594,7 @@ struct Renderer::Impl {
         release(sky_vs);
         release(sky_ps);
         release(upscale_ps);
+        release(tonemap_ps);
         release(linear_sampler);
         release(shadow_sampler);
         release(mesh_ps);
@@ -2685,6 +2731,11 @@ void Renderer::set_video_quality(const VideoQuality& quality) {
 void Renderer::set_player_contrast(bool enabled) {
     if (impl_) {
         impl_->player_contrast = enabled;
+    }
+}
+void Renderer::set_exposure(float exposure) {
+    if (impl_) {
+        impl_->exposure = std::clamp(exposure, 0.1f, 8.0f);
     }
 }
 void Renderer::set_vrr(bool enabled) {

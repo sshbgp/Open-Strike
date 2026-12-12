@@ -22,7 +22,9 @@ TEST(RenderStats, Bc7ChainMatchesKnownFigures) {
 TEST(RenderStats, UncompressedChainsAreFourBytesPerPixel) {
     EXPECT_EQ(texture_bytes(TextureFormatClass::rgba8, 4, 4, 1, 1, 1), 64u);
     EXPECT_EQ(texture_bytes(TextureFormatClass::depth32, 4, 4, 1, 1, 1), 64u);
+    EXPECT_EQ(texture_bytes(TextureFormatClass::rgba16f, 4, 4, 1, 1, 1), 128u);
     EXPECT_EQ(texture_bytes(TextureFormatClass::rgba8, 1024, 1024, 11, 1, 1), 5592404u);
+    EXPECT_EQ(texture_bytes(TextureFormatClass::rgba16f, 1920, 1080, 1, 1, 1), 1920u * 1080u * 8u);
 }
 
 TEST(RenderStats, LayersAndSamplesMultiply) {
@@ -52,10 +54,12 @@ TEST(RenderStats, AllocationBytesUseTheSameMath) {
 }
 
 TEST(RenderStats, PassNamesAndCountAreStable) {
-    EXPECT_EQ(kGpuPassCount, 6);
+    EXPECT_EQ(kGpuPassCount, 8);
     EXPECT_EQ(gpu_pass_name(GpuPass::shadow), "shadow");
     EXPECT_EQ(gpu_pass_name(GpuPass::world), "world");
     EXPECT_EQ(gpu_pass_name(GpuPass::characters), "characters");
+    EXPECT_EQ(gpu_pass_name(GpuPass::ssao), "ssao");
+    EXPECT_EQ(gpu_pass_name(GpuPass::smoke), "smoke");
     EXPECT_EQ(gpu_pass_name(GpuPass::viewmodel), "viewmodel");
     EXPECT_EQ(gpu_pass_name(GpuPass::post), "post");
     EXPECT_EQ(gpu_pass_name(GpuPass::ui), "ui");
@@ -77,7 +81,7 @@ TEST(RenderStats, GpuPassTimesAreNegativeUntilReady) {
         value = 0.5;
     }
     EXPECT_TRUE(times.ready());
-    EXPECT_DOUBLE_EQ(times.total_ms(), 3.0);
+    EXPECT_DOUBLE_EQ(times.total_ms(), 4.0);
 }
 
 TEST(RenderStats, FrameStatsCountDrawsAndTriangles) {
@@ -105,6 +109,7 @@ TEST(RenderStats, FormattingIsHumanReadable) {
     EXPECT_EQ(texture_format_name(TextureFormatClass::bc7), "BC7");
     EXPECT_EQ(texture_format_name(TextureFormatClass::bc5), "BC5");
     EXPECT_EQ(texture_format_name(TextureFormatClass::rgba8), "RGBA8");
+    EXPECT_EQ(texture_format_name(TextureFormatClass::rgba16f), "RGBA16");
     EXPECT_EQ(texture_format_name(TextureFormatClass::depth32), "D32");
 }
 

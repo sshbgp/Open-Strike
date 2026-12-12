@@ -46,7 +46,8 @@ TEST(PerfOverlay, PassAndDrawLinesDescribeTheFrame) {
         value = 0.5;
     }
     EXPECT_EQ(ose::perf_pass_line(times),
-              "passes shadow 0.50 world 0.50 characters 0.50 viewmodel 0.50 post 0.50 ui 0.50");
+              "passes shadow 0.50 world 0.50 characters 0.50 ssao 0.50 smoke 0.50 viewmodel 0.50 "
+              "post 0.50 ui 0.50");
 
     ose::RenderFrameStats stats;
     stats.total_draw_calls = 120;

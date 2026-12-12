@@ -9,7 +9,7 @@ Vec3 authored_viewmodel_position(const std::array<float, 3>& origin, ViewmodelOf
                                  bool mirrored) {
     const ViewmodelOffsets classic;
     const float x = origin[0] + (offsets.x - classic.x);
-    const float y = origin[1] + offsets.y;
+    const float y = origin[1] + offsets.y - kViewmodelPullIn;
     const float z = origin[2] + (offsets.z - classic.z);
     return {mirrored ? -x : x, z, -y};
 }

@@ -144,6 +144,8 @@ class Renderer {
     // MSAA, texture filtering, mip bias, FSR scale, and the shader quality switches.
     void set_video_quality(const VideoQuality& quality);
     void set_player_contrast(bool enabled);
+    // ACES exposure applied once in the post tone-map. 2.3 is the shipped default.
+    void set_exposure(float exposure);
     // Keeps the tearing-capable flip present that G-Sync and FreeSync need. VSync still wins.
     void set_vrr(bool enabled);
     // 0 queues three frames, 1 queues one, 2 queues one and raises GPU thread priority.

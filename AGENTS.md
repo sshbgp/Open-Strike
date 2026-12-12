@@ -890,3 +890,17 @@ Use `ai-test` for the full run before a commit. Changing a CMakeLists needs one 
 Authored first-person rigs bind each wrist orientation to its animated hand target
 when loaded or hot reloaded. Fingers inherit the wrist transform. Wrist position
 still follows the baked forearm so reaching the magazine does not stretch the arm.
+
+## Reference weapon models and viewmodel pull-in (2026-12-12)
+
+- World models for M4A1, MP7, G3SG1, Galil and M9 Bayonet come from CC-BY-4.0 Sketchfab references
+  (`assets_src/references/sketchfab_weapons/`, `sketchfab/`). Converted to GLB with 1024 px textures,
+  scaled to the shipped model's length and centred on its bounds. Credits are in `NOTICE`. The
+  viewmodels are unchanged. The M4A1 and MP7 GLBs are large (23 and 28 MB); trim their textures if
+  repo size becomes a problem.
+- Viewmodel hold is pulled in by `kViewmodelPullIn` (4 units) so hands sit closer, as in the reference.
+  The Glock 17 origin height moved from 1.38 to 1.5 to keep its muzzle in the band.
+- `lookat_dropped [distance]` (cheats only, listen or offline): stands behind the first local dropped
+  weapon and aims at it. Use it for screenshots of world models.
+- Build mirror trap: deleted or removed assets (for example the AK-47) stay in the Windows mirror and
+  can change test results. Remove them from the mirror before trusting a failing viewmodel test.

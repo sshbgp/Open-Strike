@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare two Open-Strike renderer benchmark reports (schema 1).
+"""Compare two Open-Strike renderer benchmark reports (schema 1 or 2).
 
 Usage:
   python tools/dev/render_bench_compare.py baseline.json current.json
@@ -32,6 +32,7 @@ LOWER_IS_BETTER = (
 HIGHER_IS_BETTER = ("fps_avg", "fps_1pct_low")
 # Changing these means the two runs did not render the same workload.
 WORKLOAD_META = (
+    "schema",
     "timing_window",
     "gpu_sample_policy",
     "map",
@@ -58,7 +59,7 @@ def load(path: Path) -> dict:
         raise SystemExit(f"{path}: {error}") from error
     if not isinstance(document, dict):
         raise SystemExit(f"{path}: expected a JSON object")
-    if document.get("schema") != 1:
+    if document.get("schema") not in (1, 2):
         raise SystemExit(f"{path}: unsupported schema {document.get('schema')!r}")
     return document
 

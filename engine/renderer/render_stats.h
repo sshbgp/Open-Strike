@@ -17,10 +17,20 @@ namespace ose {
 
 // Draw passes the renderer times and counts. The order is the GPU submission order inside
 // Renderer::draw(); the names are part of the benchmark report and must stay stable.
-enum class GpuPass : int { shadow = 0, world, characters, viewmodel, post, ui, count };
-inline constexpr int kGpuPassCount = 6;
+enum class GpuPass : int {
+    shadow = 0,
+    world,
+    characters,
+    ssao,
+    smoke,
+    viewmodel,
+    post,
+    ui,
+    count
+};
+inline constexpr int kGpuPassCount = 8;
 inline constexpr std::array<std::string_view, kGpuPassCount> kGpuPassNames{
-    "shadow", "world", "characters", "viewmodel", "post", "ui"};
+    "shadow", "world", "characters", "ssao", "smoke", "viewmodel", "post", "ui"};
 
 [[nodiscard]] inline std::string_view gpu_pass_name(GpuPass pass) {
     const int index = static_cast<int>(pass);
@@ -33,7 +43,8 @@ inline constexpr std::array<std::string_view, kGpuPassCount> kGpuPassNames{
 // Milliseconds per pass for the last completed GPU frame. Negative means "not available yet"
 // (no timestamp pair has completed, a disjoint result was dropped, or timing is off).
 struct GpuPassTimes {
-    std::array<double, kGpuPassCount> ms{-1.0, -1.0, -1.0, -1.0, -1.0, -1.0};
+    std::array<double, kGpuPassCount> ms{-1.0, -1.0, -1.0, -1.0,
+                                          -1.0, -1.0, -1.0, -1.0};
 
     [[nodiscard]] bool ready() const {
         for (const double value : ms) {
@@ -85,8 +96,8 @@ struct RenderFrameStats {
 };
 
 // Storage class the texture accounting understands. BC7 and BC5 are both 16 bytes per 4x4
-// block; rgba8 and depth32 are four bytes per pixel.
-enum class TextureFormatClass { bc7 = 0, bc5, rgba8, depth32 };
+// block; rgba8 and depth32 are four bytes per pixel, rgba16f is eight.
+enum class TextureFormatClass { bc7 = 0, bc5, rgba8, rgba16f, depth32 };
 
 [[nodiscard]] inline std::string_view texture_format_name(TextureFormatClass format) {
     switch (format) {
@@ -96,6 +107,8 @@ enum class TextureFormatClass { bc7 = 0, bc5, rgba8, depth32 };
         return "BC5";
     case TextureFormatClass::rgba8:
         return "RGBA8";
+    case TextureFormatClass::rgba16f:
+        return "RGBA16";
     case TextureFormatClass::depth32:
         return "D32";
     }
@@ -115,7 +128,9 @@ enum class TextureFormatClass { bc7 = 0, bc5, rgba8, depth32 };
         if (format == TextureFormatClass::bc7 || format == TextureFormatClass::bc5) {
             total += bc_level_bytes(level_w, level_h);
         } else {
-            total += static_cast<std::uint64_t>(level_w) * level_h * 4u;
+            const std::uint64_t bytes_per_pixel =
+                format == TextureFormatClass::rgba16f ? 8u : 4u;
+            total += static_cast<std::uint64_t>(level_w) * level_h * bytes_per_pixel;
         }
     }
     return total * std::max(1u, layers) * std::max(1u, samples);

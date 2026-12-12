@@ -1584,6 +1584,8 @@ int main(int argc, char** argv) {
     console.register_cvar("r_parallax", "0", "Parallax from the normal map: 0 off, 1 on",
                           CvarFlags::archive);
     console.register_cvar("r_hdr", "1", "0 performance, 1 quality", CvarFlags::archive);
+    console.register_cvar("r_exposure", "2.3", "ACES exposure applied in the post tone-map",
+                          CvarFlags::archive, {}, CvarRange{true, 0.1f, true, 8.0f});
     console.register_cvar("r_perf_overlay", "0",
                           "Performance overlay: 0 off, 1 CPU/GPU times, 2 adds passes, draws and "
                           "texture memory");
@@ -2255,6 +2257,20 @@ int main(int argc, char** argv) {
                                  yaw_degrees = std::strtof(args[2].c_str(), nullptr);
                              });
     console.register_command(
+        "lookat_dropped", "Frame the first dropped weapon: lookat_dropped [distance]",
+        [&](Console& c, const std::vector<std::string>& args) {
+            if (!need_cheats(c) || dropped_weapons.items().empty()) {
+                return;
+            }
+            const auto& d = dropped_weapons.items().front().position;
+            const float dist = args.size() > 1 ? std::strtof(args[1].c_str(), nullptr) : 60.0f;
+            // Stand `dist` units behind the item on -X and look along +X at it, slightly down.
+            state.position = {d[0] - dist, d[1], d[2] + 40.0f};
+            state.velocity = {};
+            yaw_degrees = 0.0f;
+            pitch_degrees = -20.0f;
+        });
+    console.register_command(
         "getpos", "Print a setpos/setang line for your position",
         [&](Console& c, const std::vector<std::string>&) {
             c.print(std::format("setpos {:.6f} {:.6f} {:.6f};setang {:.6f} {:.6f} 0.000000",
@@ -2524,6 +2540,7 @@ int main(int argc, char** argv) {
         (void)console.set_cvar("r_ambient_occlusion", "2", true);
         (void)console.set_cvar("r_parallax", "0", true);
         (void)console.set_cvar("r_hdr", "1", true);
+        (void)console.set_cvar("r_exposure", "2.3", true);
         (void)console.set_cvar("r_fsr", "0", true); // native resolution
         (void)console.set_cvar("r_hero_textures", "1", true);
         (void)console.set_cvar("r_hero_budget_mb", "64", true);
@@ -3518,6 +3535,7 @@ int main(int argc, char** argv) {
         renderer.set_hero_textures(console.get_int("r_hero_textures", 1) > 0,
                                    console.get_int("r_hero_budget_mb", 64));
         renderer.set_player_contrast(console.get_bool("r_player_contrast", true));
+        renderer.set_exposure(console.get_float("r_exposure", 2.3f));
         renderer.set_vrr(console.get_bool("r_vrr"));
         renderer.set_low_latency(console.get_int("r_low_latency", 1));
         renderer.set_vsync(console.get_bool("vsync"));
@@ -3545,9 +3563,9 @@ int main(int argc, char** argv) {
         const bool authored_viewmodel = viewmodel_authored[loadout.active_id()];
         if (authored_viewmodel) {
             // Placement is authored per weapon (WeaponDef::viewmodel_origin, Source-style
-            // +x right, +y forward, +z up); the player's offsets move it from there, anchored
-            // so the reference default 2.5 / 0 / -1.5 gives the authored look. Eye space: +x is
-            // screen-right (tests/game/impact_tests.cpp checks every weapon's muzzle).
+            // +x right, +y forward, +z up). Offsets move it from the Classic anchor
+            // (2.5 / 0 / -1.5), and kViewmodelPullIn brings the hold closer to the eye.
+            // Eye space: +x is screen-right (tests/game/impact_tests.cpp checks every muzzle).
             viewmodel_render.position = viewmodel::authored_viewmodel_position(
                 loadout.weapon().def().viewmodel_origin, viewmodel_controller.offsets, left_handed);
         } else {

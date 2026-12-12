@@ -88,6 +88,14 @@ TEST(SkinnedGltf, CanonicalizesLegacyForearmNames) {
     EXPECT_EQ(ose::maps::canonical_skin_joint_name("forearm_twist_l"), "forearm_twist_l");
 }
 
+TEST(ViewmodelController, PullsTheHoldCloserThanTheAuthoredForward) {
+    const ose::Vec3 placed =
+        ose::viewmodel::authored_viewmodel_position({3.5f, 8.0f, -1.0f}, {});
+    // Renderer looks down -Z, so a larger Z is closer to the eye.
+    EXPECT_NEAR(placed.z, -(8.0f - ose::viewmodel::kViewmodelPullIn), 1.0e-4f);
+    EXPECT_GT(placed.z, -8.0f);
+}
+
 TEST(ViewmodelController, KeepsClassicDefaults) {
     ose::viewmodel::ViewmodelController controller;
     EXPECT_FLOAT_EQ(controller.fov, 68.0f);

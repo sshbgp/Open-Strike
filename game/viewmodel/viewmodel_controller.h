@@ -12,6 +12,9 @@ namespace ose::viewmodel {
 enum class Team { ct, t };
 
 inline constexpr float kClassicViewmodelFov = 68.0f;
+// Source units (~inches). The rig is already at the eye; this pulls the hold in so the
+// hands sit closer, the way the reference viewmodel does.
+inline constexpr float kViewmodelPullIn = 4.0f;
 
 struct ViewmodelOffsets {
     // View space: +X right, +Y forward, +Z up. Classic defaults are a frozen contract.

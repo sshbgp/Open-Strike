@@ -13,6 +13,7 @@ cbuffer FrameConstants : register(b0) {
     float4 present_params; // xy scene size, zw 1 / backbuffer size
     float4 hero_params;    // x hero arrays active, y colour slices, z normal slices
     float4 light_params;   // x world light count, y lightmap bound
+    float4 post_params;    // x ACES exposure, yzw reserved
 };
 
 cbuffer ObjectConstants : register(b1) {
@@ -218,13 +219,14 @@ float3 sky_radiance(float3 direction, bool with_sun) {
 
 // Filmic tone mapping (Narkowicz ACES fit). Exposure 2.3 keeps mid-grey where the old curve
 // put it; highlights roll off softly instead of flattening, and a touch of saturation restores
-// colour lost in the shoulder.
+// colour lost in the shoulder. Applied once, in the post pass, on linear HDR scene colour.
 float3 tonemap(float3 color) {
     if (quality_params.w < 0.5) {
         float3 exposed = color * 1.6;
         return saturate(exposed / (1.0 + exposed));
     }
-    float3 x = color * 2.3;
+    float exposure = post_params.x > 0.0 ? post_params.x : 2.3;
+    float3 x = color * exposure;
     float3 mapped = saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
     float luma = dot(mapped, float3(0.2126, 0.7152, 0.0722));
     return saturate(lerp(float3(luma, luma, luma), mapped, 1.06));
@@ -330,7 +332,7 @@ float3 local_light(WorldLight light, float3 world, float3 normal, float3 view_di
 
 float4 MeshPS(VSOut input) : SV_TARGET {
     if (input.material < -0.5) {
-        return float4(tonemap(input.color), 1.0); // emissive effects (muzzle flash): unlit
+        return float4(input.color, 1.0); // emissive effects (muzzle flash): unlit, linear HDR
     }
     uint layer_index = (uint)clamp((int)input.material, 0, 255);
     uint colour_slice = hero_params.x >= 0.5 ? HeroColourSlice[layer_index] : 0;
@@ -429,7 +431,7 @@ float4 MeshPS(VSOut input) : SV_TARGET {
     float distance_units = length(to_surface);
     float haze = 1.0 - exp(-max(distance_units - 600.0, 0.0) * 0.00012);
     lit = lerp(lit, sky_radiance(to_surface / max(distance_units, 1.0), false), haze * 0.85);
-    return float4(tonemap(lit), 1.0);
+    return float4(lit, 1.0); // linear HDR; tonemapped once in the post pass
 }
 
 struct SkyOut {
@@ -453,10 +455,18 @@ SkyOut SkyVS(uint id : SV_VertexID) {
 float4 SkyPS(SkyOut input) : SV_TARGET {
     float3 direction = normalize(input.ray);
     float3 sky = sky_radiance(direction, true);
-    return float4(tonemap(sky), 1.0);
+    return float4(sky, 1.0); // linear HDR
 }
 
-// Spatial upscale. The scene was rendered at an FSR 1 scale; this sharpens it to the display.
+// Native-resolution tone map from the linear HDR scene colour to the back buffer.
+float4 TonemapPS(SkyOut input) : SV_TARGET {
+    float2 uv = input.position.xy * present_params.zw;
+    float3 scene = SceneColor.Sample(LinearClamp, uv).rgb;
+    return float4(tonemap(scene), 1.0);
+}
+
+// Spatial upscale. The scene was rendered at an FSR 1 scale; this sharpens it to the display,
+// then tone maps. The sharpen runs in linear HDR so highlights keep their shape.
 float4 UpscalePS(SkyOut input) : SV_TARGET {
     float2 uv = input.position.xy * present_params.zw;
     float2 texel = 1.0 / max(present_params.xy, float2(1.0, 1.0));
@@ -469,5 +479,5 @@ float4 UpscalePS(SkyOut input) : SV_TARGET {
     float vertical = abs(dot(up - down, float3(0.2126, 0.7152, 0.0722)));
     float3 along = horizontal < vertical ? 0.5 * (left + right) : 0.5 * (up + down);
     float3 sharpened = center * 1.4 - along * 0.4;
-    return float4(saturate(sharpened + (center - along) * 0.15), 1.0);
+    return float4(tonemap(max(sharpened + (center - along) * 0.15, 0.0)), 1.0);
 }

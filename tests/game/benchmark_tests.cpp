@@ -96,7 +96,7 @@ TEST(Benchmark, JsonContainsMetaAndSamples) {
         run.add(8.0, 2.0, 6.0, ready_passes(1.0), make_stats(40, 4000), ++serial);
     }
     const std::string json = benchmark_json(meta, run);
-    EXPECT_NE(json.find("\"schema\": 1"), std::string::npos);
+    EXPECT_NE(json.find("\"schema\": 2"), std::string::npos);
     EXPECT_NE(json.find("\"gpu\": \"Test GPU\""), std::string::npos);
     EXPECT_NE(json.find("\"preset\": \"windows-gcc-release\""), std::string::npos);
     EXPECT_NE(json.find("\"map\": \"assets/maps/render_bench.wmap\""), std::string::npos);
